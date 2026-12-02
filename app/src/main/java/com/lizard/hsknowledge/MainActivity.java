@@ -925,6 +925,31 @@ public class MainActivity extends Activity {
         root.postDelayed(new Runnable() {
             public void run() { checkDailyForToday(); }
         }, 1600);
+        // 今日还没背单词就提醒一次；比检查更新晚，避免两个弹窗抢着弹
+        root.postDelayed(new Runnable() {
+            public void run() { maybeWordRemind(); }
+        }, 2600);
+    }
+
+    /**
+     * 打开软件时提醒背单词：开关开着、今天没打过卡、更新弹窗没占着屏，才弹。
+     * 一天只提醒一次，点「去背单词」直接进背单词主页。
+     */
+    private void maybeWordRemind() {
+        if (!prefs.getBoolean("word_remind_on", false)) return;
+        if (screen != S_SUBJECT) return;
+        if (updateDialog != null && updateDialog.isShowing()) return;   // 别和更新提示叠在一起
+        if (prefs.getInt("word_ci_last", 0) == todayDay()) return;       // 今天已经背过（打过卡）
+        if (prefs.getInt("word_remind_shown", 0) == todayDay()) return;  // 一天只提醒一次
+
+        prefs.edit().putInt("word_remind_shown", todayDay()).apply();
+        confirmAction("今天还没背单词", "花几分钟过一组，别断了",
+                "去背单词", C_PRIMARY, new Runnable() {
+                    public void run() {
+                        wordHomeBack = S_SUBJECT;
+                        showScreen(S_WORD_HOME);
+                    }
+                });
     }
 
     /** 收藏星这一列的宽度（标题左边也留同宽，保证标题相对整行居中）。 */
@@ -12884,6 +12909,9 @@ public class MainActivity extends Activity {
                         askDailyNew();
                     }
                 }), wrapGap(5));
+
+        // 打开软件时如果今天还没背，弹一次提醒（一天只弹一次）
+        wordSettingInner.addView(toggleRow("背单词提醒", "word_remind_on", false), wrapGap(5));
 
         wordSettingInner.addView(grayTip("点上面那一行改数量（1～200）。到期复习优先，新词按这个数量追加；"
                 + "一天没背不会惩罚，到期词顺延。"), wrap());
