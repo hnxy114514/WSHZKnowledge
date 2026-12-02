@@ -477,6 +477,9 @@ public class MainActivity extends Activity {
     private ScrollView detailScroll, settingsScroll, extraScroll;
     private LinearLayout detailInner, settingsInner, extraInner;
     private FrameLayout fullscreenView;
+    /** 全屏看图时自动隐藏顶/底悬浮层用的计时器。 */
+    private Handler fsChromeHandler;
+    private Runnable fsChromeHide;
 
     // ---------- 反馈 ----------
     // 反馈类型：按「用户看到什么现象」分类，方便一眼对上号。
@@ -8016,6 +8019,7 @@ public class MainActivity extends Activity {
         zv.setImageBitmap(bm);
         full.addView(zv, fp());
 
+        // 关闭按钮：顶部正中，圆屏上也点得到
         TextView close = new TextView(this);
         close.setText("‹ 关闭");
         close.setTextSize(m.backSize);
@@ -8032,28 +8036,64 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         clp.topMargin = m.topPad + m.roundSafe + dp(2);
-        clp.leftMargin = m.sidePad + m.roundSafe + dp(2);
         full.addView(close, clp);
 
+        // 提示分两行，圆屏两侧才不会被裁掉
         TextView hint = new TextView(this);
-        hint.setText("双指缩放 · 单指拖动 · 点‹关闭返回");
+        hint.setText("双指缩放 · 单指拖动\n点顶部「关闭」返回");
         hint.setTextSize(m.subtitleSize - 2f);
         hint.setTextColor(0xFF9A9A9A);
         hint.setGravity(Gravity.CENTER);
+        hint.setLineSpacing(dp(1), 1.05f);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hlp.bottomMargin = m.bottomPad;
+        hlp.bottomMargin = m.bottomPad + m.roundSafe + dp(4);
         full.addView(hint, hlp);
+
+        // 2 秒没操作，顶/底悬浮层淡出；手指一碰再出来
+        fsChromeHandler = new Handler(Looper.getMainLooper());
+        fsChromeHide = new Runnable() {
+            public void run() {
+                fadeOutChrome(close);
+                fadeOutChrome(hint);
+            }
+        };
+        zv.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    close.setVisibility(View.VISIBLE);
+                    hint.setVisibility(View.VISIBLE);
+                    close.animate().alpha(1f).setDuration(150).start();
+                    hint.animate().alpha(1f).setDuration(150).start();
+                    if (fsChromeHandler != null && fsChromeHide != null) {
+                        fsChromeHandler.removeCallbacks(fsChromeHide);
+                        fsChromeHandler.postDelayed(fsChromeHide, 2000);
+                    }
+                }
+                return false;   // 不消费，缩放拖动仍交给 ZoomPanView
+            }
+        });
+        fsChromeHandler.postDelayed(fsChromeHide, 2000);
 
         root.addView(full, fp());
         full.setAlpha(0f);
         full.animate().alpha(1f).setDuration(200).start();
     }
 
+    private void fadeOutChrome(final View v) {
+        v.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
+            public void run() { v.setVisibility(View.INVISIBLE); }
+        }).start();
+    }
+
     private void closeFullscreen() {
+        if (fsChromeHandler != null) {
+            if (fsChromeHide != null) fsChromeHandler.removeCallbacks(fsChromeHide);
+            fsChromeHandler = null;
+        }
         if (fullscreenView != null) {
             root.removeView(fullscreenView);
             fullscreenView = null;
