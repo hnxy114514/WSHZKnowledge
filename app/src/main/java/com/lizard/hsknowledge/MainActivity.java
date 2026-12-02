@@ -4563,6 +4563,18 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        // 取消在左、保存在右
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(m.subtitleSize - 1f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setTextColor(C_SUB);
+        cancel.setPadding(dp(8), dp(11), dp(8), dp(11));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        clp.rightMargin = dp(6);
+        bar.addView(cancel, clp);
+
         TextView save = new TextView(this);
         save.setText("保存");
         save.setTextSize(m.backSize);
@@ -4573,17 +4585,6 @@ public class MainActivity extends Activity {
         save.setBackgroundDrawable(pill(0xFF14384A));
         bar.addView(save, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
-
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextSize(m.subtitleSize - 1f);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setTextColor(C_SUB);
-        cancel.setPadding(dp(8), dp(11), dp(8), dp(11));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = dp(6);
-        bar.addView(cancel, clp);
         LinearLayout.LayoutParams blp = wrap();
         blp.topMargin = dp(6);
         box.addView(bar, blp);
@@ -5635,6 +5636,19 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        // 取消在左、发送在右：确认类按钮放右边才顺手
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(m.subtitleSize - 1f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setTextColor(C_SUB);
+        cancel.setPadding(dp(8), dp(11), dp(8), dp(11));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        clp.rightMargin = dp(6);
+        bar.addView(cancel, clp);
+
         TextView send = new TextView(this);
         send.setText("发送");
         send.setTextSize(m.backSize);
@@ -5645,16 +5659,7 @@ public class MainActivity extends Activity {
         send.setBackgroundDrawable(pill(0xFF14384A));
         bar.addView(send, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextSize(m.subtitleSize - 1f);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setTextColor(C_SUB);
-        cancel.setPadding(dp(8), dp(11), dp(8), dp(11));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = dp(6);
-        bar.addView(cancel, clp);
+
         LinearLayout.LayoutParams blp = wrap();
         blp.topMargin = dp(6);
         box.addView(bar, blp);
@@ -17482,17 +17487,7 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12), dp(4), dp(12), dp(10));
 
-        final TextView save = new TextView(this);
-        save.setText("保存修改");
-        save.setTextSize(m.backSize);
-        save.setTypeface(Typeface.DEFAULT_BOLD);
-        save.setGravity(Gravity.CENTER);
-        save.setTextColor(C_PRIMARY);
-        save.setPadding(dp(10), dp(11), dp(10), dp(11));
-        save.setBackgroundDrawable(pill(0xFF14384A));
-        bar.addView(save, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
-
+        // 取消在左、保存在右
         TextView cancel = new TextView(this);
         cancel.setText("取消");
         cancel.setTextSize(m.subtitleSize - 1f);
@@ -17504,8 +17499,19 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = dp(8);
+        clp.rightMargin = dp(8);
         bar.addView(cancel, clp);
+
+        final TextView save = new TextView(this);
+        save.setText("保存修改");
+        save.setTextSize(m.backSize);
+        save.setTypeface(Typeface.DEFAULT_BOLD);
+        save.setGravity(Gravity.CENTER);
+        save.setTextColor(C_PRIMARY);
+        save.setPadding(dp(10), dp(11), dp(10), dp(11));
+        save.setBackgroundDrawable(pill(0xFF14384A));
+        bar.addView(save, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
         outer.addView(bar, wrap());
 
         save.setOnClickListener(new View.OnClickListener() {
