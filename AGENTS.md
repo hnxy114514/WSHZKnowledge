@@ -8,7 +8,7 @@
 
 1. `README.md` — 项目全貌（1300+ 行，先看目录再挑章节）
 2. `local/工作要求.txt` — 硬规则 A～F，**与其它文档冲突时以它为准**
-3. `local/工作技巧.txt` — 操作手册 + 194 条踩坑记录，改代码前扫一遍相关章节
+3. `local/工作技巧.txt` — 操作手册 + 196 条踩坑记录，改代码前扫一遍相关章节
 4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
 
 `local/` 被 `.gitignore` 排除，不在仓库里。它包含工作要求、工作技巧和发版凭据，换机器必须连 `local/` 一起拷贝。
@@ -93,7 +93,7 @@ python scripts/release.py --promote  # 预发布转正
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（4 个 java，MainActivity.java 约 18224 行）
+主代码        app/src/main/java/com/lizard/hsknowledge/（5 个 java，MainActivity.java 约 18226 行，.prog 格式在 WordProgress.java）
 知识点源      tools/subjects/*.py  →  python tools/build_authored.py  →  assets/data/*.json
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

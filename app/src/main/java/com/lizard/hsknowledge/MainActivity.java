@@ -12058,24 +12058,20 @@ public class MainActivity extends Activity {
             if (pf.exists() && pf.length() > 0) {
                 try {
                     byte[] p = new byte[(int) pf.length()];
-                    java.io.DataInputStream in = new java.io.DataInputStream(
-                            new java.io.BufferedInputStream(new java.io.FileInputStream(pf)));
-                    try { in.readFully(p); } finally { try { in.close(); } catch (Exception ignored) { } }
-                    boolean dirty = false;
-                    for (String x : raw.split(",")) {
-                        try {
-                            int i = Integer.parseInt(x.trim());
-                            if (i < 0 || i * 8 + 7 >= p.length) continue;
-                            p[i * 8 + 1] = 0; p[i * 8 + 2] = 0;   // interval
-                            p[i * 8 + 3] = 0; p[i * 8 + 4] = 0;   // due
-                            p[i * 8 + 5] = 0;                      // reps
-                            p[i * 8 + 6] = 0;                      // lapse
-                            dirty = true;
-                        } catch (Exception ignored) { }
-                    }
-                    if (dirty) {
-                        java.io.FileOutputStream fo = new java.io.FileOutputStream(pf);
-                        try { fo.write(p); fo.flush(); } finally { try { fo.close(); } catch (Exception ignored) { } }
+                    if (WordProgress.load(pf, p)) {
+                        boolean dirty = false;
+                        for (String x : raw.split(",")) {
+                            try {
+                                int i = Integer.parseInt(x.trim());
+                                if (i < 0 || i * WordProgress.PER + WordProgress.PER - 1 >= p.length) continue;
+                                WordProgress.setInterval(p, i, 0);
+                                WordProgress.setDue(p, i, 0);
+                                WordProgress.setReps(p, i, 0);
+                                WordProgress.setLapse(p, i, 0);
+                                dirty = true;
+                            } catch (Exception ignored) { }
+                        }
+                        if (dirty) WordProgress.save(pf, p);
                     }
                 } catch (Exception ignored) { }
             }
@@ -12364,17 +12360,9 @@ public class MainActivity extends Activity {
         });
         wSorted = new int[n];
         for (int i = 0; i < n; i++) wSorted[i] = idx[i];
-        // 进度：每词 8 字节，首次全 0
-        byte[] p = new byte[n * 8];
-        File pf = bookProg(curBook.id);
-        if (pf.exists() && pf.length() == p.length) {
-            try {
-                java.io.DataInputStream pi = new java.io.DataInputStream(
-                        new java.io.BufferedInputStream(new java.io.FileInputStream(pf)));
-                try { pi.readFully(p); } catch (Exception ignored) { }
-                try { pi.close(); } catch (Exception ignored) { }
-            } catch (Exception ignored) { }
-        }
+        // 进度：每词 8 字节，首次全 0（格式与读写统一在 WordProgress）
+        byte[] p = WordProgress.alloc(n);
+        WordProgress.load(bookProg(curBook.id), p);
         wProg = p;
         wordIdxReady = true;
         seedTestReviewWords();
@@ -12436,12 +12424,7 @@ public class MainActivity extends Activity {
 
     private void saveWordProgress() {
         if (wProg == null || curBook == null) return;
-        try {
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(bookProg(curBook.id));
-            fo.write(wProg);
-            fo.flush();
-            fo.close();
-        } catch (Exception ignored) { }
+        WordProgress.save(bookProg(curBook.id), wProg);
     }
 
     /** 读第 i 个词的完整 JSON（按偏移 seek 一行）。 */
@@ -12462,16 +12445,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---- SM-2 ----
-    private int progByte(int i, int k) { return wProg[i * 8 + k] & 0xFF; }
-    private void setProgByte(int i, int k, int v) { wProg[i * 8 + k] = (byte) v; }
-    private int progShort(int i, int k) {
-        return ((wProg[i * 8 + k] & 0xFF) << 8) | (wProg[i * 8 + k + 1] & 0xFF);
-    }
-    private void setProgShort(int i, int k, int v) {
-        wProg[i * 8 + k] = (byte) ((v >> 8) & 0xFF);
-        wProg[i * 8 + k + 1] = (byte) (v & 0xFF);
-    }
+    // ---- SM-2（字段格式统一在 WordProgress）----
+    private int progByte(int i, int k) { return WordProgress.getByte(wProg, i, k); }
+    private void setProgByte(int i, int k, int v) { WordProgress.setByte(wProg, i, k, v); }
+    private int progShort(int i, int k) { return WordProgress.getShort(wProg, i, k); }
+    private void setProgShort(int i, int k, int v) { WordProgress.setShort(wProg, i, k, v); }
     /** 「今天」＝设备本地日历日的天数序号（本地 00:00 翻页）。
      *  以前是 System.currentTimeMillis()/86400000，那是 UTC 整天数，换日点为 UTC 0 点
      *  ＝北京时间早上 8 点，日历上明明已经是第二天，配额却没归零、按钮还是灰的。
@@ -13418,18 +13396,8 @@ public class MainActivity extends Activity {
     /** 从云端拉回进度后，把当前词书的 .prog 重新读进内存，不重建索引。 */
     private void reloadCurBookProgress() {
         if (curBook == null || wProg == null) return;
-        File pf = bookProg(curBook.id);
-        if (!pf.exists() || pf.length() == 0) return;
-        try {
-            java.io.DataInputStream pi = new java.io.DataInputStream(
-                    new java.io.BufferedInputStream(new java.io.FileInputStream(pf)));
-            try {
-                // 词书版本不同会让 .prog 长度不同，读得动的部分先读，别整个放弃
-                int n = (int) Math.min(wProg.length, pf.length());
-                pi.readFully(wProg, 0, n);
-            } catch (Exception ignored) { }
-            try { pi.close(); } catch (Exception ignored) { }
-        } catch (Exception ignored) { }
+        // 词书版本不同会让 .prog 长度不同，读得动的部分先读，别整个放弃
+        WordProgress.loadCompat(bookProg(curBook.id), wProg);
     }
 
     /** 单词页的主按钮：字号、内边距、圆角统一，只靠底色和加粗区分主次。 */
@@ -14129,34 +14097,17 @@ public class MainActivity extends Activity {
 
     /** 到指定那天为止要复习多少（完成页预告「明天」用它）。 */
     private int countDueAt(int day) {
-        int n = wWords.size(), c = 0;
-        for (int i = 0; i < n; i++) {
-            if (progShort(i, 1) == 0 && progByte(i, 5) == 0) continue;   // 没学过
-            if (progShort(i, 3) <= day) c++;
-        }
-        return c;
+        return WordProgress.dueCount(wProg, wWords.size(), day);
     }
 
     /** 还没学过的新词数。 */
     private int countFresh() {
-        int n = wWords.size(), c = 0;
-        for (int i = 0; i < n; i++) {
-            if (progShort(i, 1) == 0 && progByte(i, 5) == 0) c++;
-        }
-        return c;
+        return WordProgress.freshCount(wProg, wWords.size());
     }
 
     /** {已掌握, 学习中, 未学}。掌握 = 间隔满 7 天（1→2→4→7，也就是连着记住 4 次）。 */
     private int[] wordStats() {
-        int n = wWords.size(), learned = 0, mastered = 0;
-        for (int i = 0; i < n; i++) {
-            int interval = progShort(i, 1);
-            int reps = progByte(i, 5);
-            if (interval == 0 && reps == 0) continue;
-            learned++;
-            if (interval >= 7) mastered++;      // 连续记住 4 次（1→2→4→7）算掌握
-        }
-        return new int[]{mastered, learned - mastered, n - learned};
+        return WordProgress.stats(wProg, wWords.size());
     }
 
     // ================= 打卡 =================
@@ -14371,7 +14322,7 @@ public class MainActivity extends Activity {
         if (idx < 0) return false;
         if (!prefs.getBoolean("word_quiz", true)) return false;
         if (wMissed.contains(idx)) return false;   // 这轮答错过的，下次先给卡片看释义
-        return progByte(idx, 5) > 0 || progShort(idx, 1) > 0;
+        return WordProgress.started(wProg, idx);
     }
 
     /** 取第一条中文释义，形如「n. 通道；进入」。 */

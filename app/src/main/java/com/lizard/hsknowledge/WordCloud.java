@@ -421,18 +421,8 @@ final class WordCloud {
         return sum;
     }
 
-    /** 一个 .prog 里学过的词数：间隔 > 0 或复习次数 > 0。每词 8 字节。 */
-    private static int learnedIn(File f) {
-        byte[] d = readAll(f);
-        if (d == null) return 0;
-        int n = d.length / 8, c = 0;
-        for (int i = 0; i < n; i++) {
-            int interval = ((d[i * 8 + 1] & 0xFF) << 8) | (d[i * 8 + 2] & 0xFF);
-            int reps = d[i * 8 + 5] & 0xFF;
-            if (interval > 0 || reps > 0) c++;
-        }
-        return c;
-    }
+    /** 一个 .prog 里学过的词数：间隔 > 0 或复习次数 > 0。每词 8 字节，格式见 WordProgress。 */
+    private static int learnedIn(File f) { return WordProgress.learnedInFile(f); }
 
     // ── HTTP ──────────────────────────────────────────────────
 

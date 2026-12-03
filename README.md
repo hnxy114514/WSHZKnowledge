@@ -38,8 +38,9 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18275 行）
-│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（562 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18226 行）
+│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（575 行）
+│   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（171 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -624,11 +625,12 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 
 ## App 端实现地图（不读代码先看这一节）
 
-Android 端只有 **一个 Activity、四个 Java 文件**：
-`MainActivity.java`（18275 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
+Android 端只有 **一个 Activity、五个 Java 文件**：
+`MainActivity.java`（18226 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
+`WordProgress.java`（背单词 .prog 进度格式的读写与统计：每词 8 字节，MainActivity 和 WordCloud 共用，改格式只改这一处）、
 `OverScrollScrollView.java`（圆屏内容过滚的滚动容器，列表和正文共用；方屏过滚距离为 0）、
 `ApkFileProvider.java`（把下载好的安装包以 content:// 交给系统安装器）。
 没有第三方 UI 库，**没有 XML 布局**，除主题与开屏底图外的所有界面都是代码里 new 出来的 View。
