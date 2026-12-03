@@ -38,8 +38,8 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18226 行）
-│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（575 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18193 行）
+│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（690 行）
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（171 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
@@ -626,7 +626,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端只有 **一个 Activity、五个 Java 文件**：
-`MainActivity.java`（18226 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
+`MainActivity.java`（18193 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
@@ -905,8 +905,10 @@ Node {
 - 拉完刷新：停在 `S_WORD_HOME` / `S_WORD_SYNC` 就重绘并 `reloadCurBookProgress()`；
   正在学习页只刷进度、不打断当前卡片。
 
-**测试包的预置词**：`seedTestReviewWords()` 只在 `versionName` 带 `pre` 时种 6 个复习词（方便试四选一与生词本），
-正式版启动会把它们清零——所以更新日志里不要向正式用户提这件事。
+**测试包的预置词（v4.2.4pre3 起已移除）**：以前 `seedTestReviewWords()` 只在 `versionName` 带 `pre` 时种 6 个复习词
+（方便试四选一与生词本），结果污染了真实设备并随云同步扩散到手机。现在预置逻辑已删除，改为「清理清单」：
+设备上残留的 `seed_<id>` 记录会把对应词归零，并通过 `manifest.json` 的 `cleanup` 字段告知其它设备，
+所有设备 `sync` / `push` 时都会把这些词归零，假进度不会在设备之间来回弹。
 
 ### 每日一句（联网取句 + 本地文本收藏）
 

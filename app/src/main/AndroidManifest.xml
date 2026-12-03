@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lizard.hsknowledge"
-    android:versionCode="287"
-    android:versionName="4.2.3">
+    android:versionCode="290"
+    android:versionName="4.2.4pre3">
 
     <uses-sdk
         android:minSdkVersion="23"

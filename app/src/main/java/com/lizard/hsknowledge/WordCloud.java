@@ -149,20 +149,29 @@ final class WordCloud {
             return "同步失败（HTTP " + mcode[0] + "）";
         }
         JSONObject remote = (mcode[0] == 200) ? safeObj(mbody) : new JSONObject();
-        JSONObject remoteLearned = remote.optJSONObject("learned");
 
         Map<String, Integer> local = localLearned(dictDir);
-        TreeSet<String> all = new TreeSet<String>(local.keySet());
+        Map<String, Integer> remoteL = new TreeMap<String, Integer>();
+        JSONObject remoteLearned = remote.optJSONObject("learned");
         if (remoteLearned != null) {
             Iterator<?> it = remoteLearned.keys();
-            while (it.hasNext()) all.add(String.valueOf(it.next()));
+            while (it.hasNext()) {
+                String id = String.valueOf(it.next());
+                remoteL.put(id, remoteLearned.optInt(id, 0));
+            }
         }
+        // 先执行「测试期预置词」的清理清单：把云端和本地的假进度一起归零。
+        // 清单由种过词的那台设备写进云端，另一台设备（手机）读到后也会清，避免脏数据来回弹。
+        applyCleanup(base, e, p, remote, local, dictDir, remoteL);
+
+        TreeSet<String> all = new TreeSet<String>(local.keySet());
+        all.addAll(remoteL.keySet());
 
         Map<String, Integer> merged = new TreeMap<String, Integer>(local);
         int pulled = 0, pushed = 0, failCode = 0;
         for (String id : all) {
             int l = local.containsKey(id) ? local.get(id) : 0;
-            int r = remoteLearned == null ? 0 : remoteLearned.optInt(id, 0);
+            int r = remoteL.containsKey(id) ? remoteL.get(id) : 0;
             merged.put(id, Math.max(l, r));      // 清单永远取两边更大的
 
             if (r > l) {
@@ -212,7 +221,7 @@ final class WordCloud {
         }
 
         // 合并后的状态回写清单（用 merged，不用纯本地，防止把云端的进度清掉）
-        int mc = pushManifest(c, dictDir, e, p, merged);
+        int mc = pushManifest(c, dictDir, e, p, merged, remote.optJSONArray("cleanup"));
         if (mc < 200 || mc >= 300) {
             if (failCode == 0) failCode = mc;
         }
@@ -243,10 +252,12 @@ final class WordCloud {
         String base = dirUrl(c);
 
         Map<String, Integer> remoteLearned = new TreeMap<String, Integer>();
+        JSONObject remote = new JSONObject();
         int[] mcode = new int[1];
         byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
         if (mcode[0] == 200) {
-            JSONObject rl = safeObj(mbody).optJSONObject("learned");
+            remote = safeObj(mbody);
+            JSONObject rl = remote.optJSONObject("learned");
             if (rl != null) {
                 Iterator<?> it = rl.keys();
                 while (it.hasNext()) {
@@ -259,6 +270,9 @@ final class WordCloud {
             return "上传失败（HTTP " + mcode[0] + "）";
         }
 
+        Map<String, Integer> local = localLearned(dictDir);
+        applyCleanup(base, e, p, remote, local, dictDir, remoteLearned);
+
         int ok = 0, failed = 0, skipped = 0, failCode = 0;
 
         File[] progs = dictDir.listFiles(new java.io.FileFilter() {
@@ -269,7 +283,7 @@ final class WordCloud {
         if (progs != null) {
             for (File f : progs) {
                 String id = f.getName().substring(0, f.getName().length() - 5);
-                int l = learnedIn(f);
+                int l = local.containsKey(id) ? local.get(id) : 0;
                 int r = remoteLearned.containsKey(id) ? remoteLearned.get(id) : 0;
                 if (l < r) { skipped++; continue; }     // 云端更推进，别拿旧的盖掉
                 byte[] data = readAll(f);
@@ -287,12 +301,12 @@ final class WordCloud {
         }
 
         // 清单用「本地 ∪ 云端取 max」，不能拿本地全量盖云端
-        Map<String, Integer> merged = new TreeMap<String, Integer>(localLearned(dictDir));
+        Map<String, Integer> merged = new TreeMap<String, Integer>(local);
         for (Map.Entry<String, Integer> en : remoteLearned.entrySet()) {
             Integer cur = merged.get(en.getKey());
             if (cur == null || en.getValue() > cur) merged.put(en.getKey(), en.getValue());
         }
-        int mc = pushManifest(c, dictDir, e, p, merged);
+        int mc = pushManifest(c, dictDir, e, p, merged, remote.optJSONArray("cleanup"));
         if (mc >= 200 && mc < 300) ok++;
         else { failed++; if (failCode == 0) failCode = mc; }
 
@@ -330,12 +344,13 @@ final class WordCloud {
 
     /** 写清单：每本学了多少 + 打卡状态。返回 HTTP 码。 */
     private static int pushManifest(Context c, File dictDir, String e, String p) {
-        return pushManifest(c, dictDir, e, p, localLearned(dictDir));
+        return pushManifest(c, dictDir, e, p, localLearned(dictDir), null);
     }
 
-    /** 写清单，用调用方合并好的「每本已学词数」，避免覆盖掉云端更推进的数据。 */
+    /** 写清单，用调用方合并好的「每本已学词数」，避免覆盖掉云端更推进的数据。
+     *  cleanup = 需要保留的清理清单（跨设备清假进度用），原样写回。 */
     private static int pushManifest(Context c, File dictDir, String e, String p,
-                                    Map<String, Integer> learnedMap) {
+                                    Map<String, Integer> learnedMap, JSONArray cleanup) {
         try {
             JSONObject o = new JSONObject();
             JSONObject learned = new JSONObject();
@@ -356,11 +371,111 @@ final class WordCloud {
             o.put("ci", ci);
             // 学习节奏：每天新词数。哪边的进度更推进，就用哪边的配置
             o.put("dailyNew", prefs(c).getInt("word_daily_new", 10));
+            if (cleanup != null && cleanup.length() > 0) o.put("cleanup", cleanup);
 
             return req("PUT", dirUrl(c) + MANIFEST, e, p, utf8(o.toString()), null);
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    // ── 测试期预置词清理 ──────────────────────────────────────
+
+    /**
+     * 把「哪些书的哪些词是测试包种下的假进度」写进云端清单。
+     * 清单只增不减（幂等），每台设备 sync / push 时都会读一次，
+     * 保证脏数据不会在手表和手机之间来回弹。
+     */
+    static synchronized boolean stageCleanup(Context c, File dictDir, Map<String, int[]> items) {
+        if (!bound(c) || items == null || items.isEmpty()) return true;
+        try {
+            String e = account(c), p = prefs(c).getString(K_PASS, "");
+            String base = dirUrl(c);
+            int[] mcode = new int[1];
+            byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
+            if (mcode[0] != 200 && mcode[0] != 404) return false;
+            JSONObject man = (mcode[0] == 200) ? safeObj(mbody) : new JSONObject();
+            JSONArray arr = man.optJSONArray("cleanup");
+            if (arr == null) arr = new JSONArray();
+            for (Map.Entry<String, int[]> en : items.entrySet()) {
+                String book = en.getKey();
+                JSONObject entry = null;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null && book.equals(o.optString("book"))) { entry = o; break; }
+                }
+                if (entry == null) {
+                    entry = new JSONObject();
+                    entry.put("book", book);
+                    entry.put("ids", new JSONArray());
+                    arr.put(entry);
+                }
+                JSONArray ids = entry.optJSONArray("ids");
+                if (ids == null) { ids = new JSONArray(); entry.put("ids", ids); }
+                for (int num : en.getValue()) {
+                    boolean exists = false;
+                    for (int i = 0; i < ids.length(); i++) if (ids.optInt(i) == num) { exists = true; break; }
+                    if (!exists) ids.put(num);
+                }
+            }
+            man.put("cleanup", arr);
+            int code = req("PUT", base + MANIFEST, e, p, utf8(man.toString()), null);
+            return code >= 200 && code < 300;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** sync / push 之前先执行一次清理：云端和本地对应 .prog 的种子词归零。 */
+    private static void applyCleanup(String base, String e, String p, JSONObject remote,
+                                     Map<String, Integer> local, File dictDir,
+                                     Map<String, Integer> remoteLearned) {
+        JSONArray arr = remote.optJSONArray("cleanup");
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("book", "");
+            JSONArray ids = o.optJSONArray("ids");
+            if (id.length() == 0 || ids == null || ids.length() == 0) continue;
+
+            // 云端：拉下来 → 归零 → 只有真改动了才推回去（稳态下云端早已干净，省流量）
+            int[] code = new int[1];
+            byte[] d = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
+            if (code[0] == 200 && d != null) {
+                boolean changed = false;
+                for (int k = 0; k < ids.length(); k++) changed |= zeroWord(d, ids.optInt(k));
+                if (changed) {
+                    int put = req("PUT", base + PREFIX + id + ".prog", e, p, d, null);
+                    if (put >= 200 && put < 300) {
+                        remoteLearned.put(id, WordProgress.learnedCount(d, d.length / WordProgress.PER));
+                    }
+                }
+            }
+
+            // 本地：同样归零，免得「本地还没清、云端已清」时把假数据又推上去
+            File lf = new File(dictDir, id + ".prog");
+            byte[] ld = readAll(lf);
+            if (ld != null) {
+                boolean changed = false;
+                for (int k = 0; k < ids.length(); k++) changed |= zeroWord(ld, ids.optInt(k));
+                if (changed && writeAll(lf, ld)) {
+                    local.put(id, WordProgress.learnedCount(ld, ld.length / WordProgress.PER));
+                }
+            }
+        }
+    }
+
+    /** 把一个词的进度清零；返回是否真的改动过。 */
+    private static boolean zeroWord(byte[] prog, int i) {
+        if (i < 0 || i * WordProgress.PER + WordProgress.PER > prog.length) return false;
+        boolean dirty = WordProgress.interval(prog, i) != 0 || WordProgress.due(prog, i) != 0
+                || WordProgress.reps(prog, i) != 0 || WordProgress.lapse(prog, i) != 0;
+        WordProgress.setInterval(prog, i, 0);
+        WordProgress.setDue(prog, i, 0);
+        WordProgress.setReps(prog, i, 0);
+        WordProgress.setLapse(prog, i, 0);
+        return dirty;
     }
 
     private static void pullAll(Context c, File dictDir, String e, String p) {

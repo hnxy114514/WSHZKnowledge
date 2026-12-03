@@ -12042,41 +12042,62 @@ public class MainActivity extends Activity {
         curBook = null;
         for (WordBook b : wordBooks) if (b.id.equals(cur)) curBook = b;
         wordDailyNew = prefs.getInt("word_daily_new", 10);
-        // 正式版：测试期预置的复习词在这里一次性清干净（遍历所有已下载词书，不只当前那本），
-        // 免得用户在测试版里换过词书，正式版只清当前书、别的书还留着假进度。
-        if (appVersion().indexOf("pre") < 0) clearSeededWordsForRelease();
+        // 测试期预置过复习词：任何版本启动都把假进度清掉（遍历所有已下载词书，不只当前那本），
+        // 并把清理清单写进云端，另一台设备（手机）下次同步读到后也会清，避免脏数据来回弹。
+        cleanupSeededWords();
     }
 
-    /** 正式版清掉测试期预置的复习词：按 seed_<id> 记录把对应 .prog 的进度归零，再删记录。
+    /** 清掉测试期预置的复习词：按 seed_<id> 记录把对应 .prog 归零，再删记录；
+     *  同时把清理清单写进云端，让另一台设备也能清掉同步过来的假进度。
      *  直接操作文件，不依赖「当前书已加载」——所以能覆盖用户测试期用过的每一本书。 */
-    private void clearSeededWordsForRelease() {
+    private void cleanupSeededWords() {
+        final java.util.LinkedHashMap<String, int[]> items = new java.util.LinkedHashMap<String, int[]>();
+        final java.util.ArrayList<String> done = new java.util.ArrayList<String>();
         for (WordBook b : wordBooks) {
             String key = "seed_" + b.id;
             String raw = prefs.getString(key, "");
             if (raw.length() == 0) continue;
-            File pf = bookProg(b.id);
-            if (pf.exists() && pf.length() > 0) {
+            java.util.ArrayList<Integer> list = new java.util.ArrayList<Integer>();
+            for (String x : raw.split(",")) {
                 try {
-                    byte[] p = new byte[(int) pf.length()];
-                    if (WordProgress.load(pf, p)) {
-                        boolean dirty = false;
-                        for (String x : raw.split(",")) {
-                            try {
-                                int i = Integer.parseInt(x.trim());
-                                if (i < 0 || i * WordProgress.PER + WordProgress.PER - 1 >= p.length) continue;
-                                WordProgress.setInterval(p, i, 0);
-                                WordProgress.setDue(p, i, 0);
-                                WordProgress.setReps(p, i, 0);
-                                WordProgress.setLapse(p, i, 0);
-                                dirty = true;
-                            } catch (Exception ignored) { }
-                        }
-                        if (dirty) WordProgress.save(pf, p);
-                    }
+                    int i = Integer.parseInt(x.trim());
+                    if (i >= 0) list.add(i);
                 } catch (Exception ignored) { }
             }
-            prefs.edit().remove(key).apply();
+            File pf = bookProg(b.id);
+            if (pf.exists() && pf.length() > 0 && pf.length() <= Integer.MAX_VALUE) {
+                byte[] p = new byte[(int) pf.length()];
+                int n = WordProgress.loadCompat(pf, p);
+                if (n > 0) {
+                    boolean dirty = false;
+                    for (int i : list) {
+                        if (i * WordProgress.PER + WordProgress.PER > p.length) continue;
+                        if (WordProgress.interval(p, i) != 0 || WordProgress.due(p, i) != 0
+                                || WordProgress.reps(p, i) != 0 || WordProgress.lapse(p, i) != 0) {
+                            WordProgress.setInterval(p, i, 0);
+                            WordProgress.setDue(p, i, 0);
+                            WordProgress.setReps(p, i, 0);
+                            WordProgress.setLapse(p, i, 0);
+                            dirty = true;
+                        }
+                    }
+                    if (dirty) WordProgress.save(pf, p);
+                }
+            }
+            int[] nums = new int[list.size()];
+            for (int i = 0; i < nums.length; i++) nums[i] = list.get(i);
+            items.put(b.id, nums);
+            done.add(key);
         }
+        if (items.isEmpty()) return;
+        final Context ctx = this;
+        new Thread(new Runnable() {
+            public void run() {
+                boolean ok = WordCloud.stageCleanup(ctx, dictDir(), items);
+                if (!ok) return;   // 失败就留着记录，下次启动重试
+                for (String key : done) prefs.edit().remove(key).apply();
+            }
+        }).start();
     }
 
     private boolean bookDownloaded(WordBook b) {
@@ -12365,61 +12386,7 @@ public class MainActivity extends Activity {
         WordProgress.load(bookProg(curBook.id), p);
         wProg = p;
         wordIdxReady = true;
-        seedTestReviewWords();
         return true;
-    }
-
-    /** 测试期预置几个复习词，方便试四选一和复习入口。
-     *  只在 versionName 带 pre 的包里执行；正式版反而会把当初种下的进度清零。 */
-    private void seedTestReviewWords() {
-        if (curBook == null || wProg == null) return;
-        String key = "seed_" + curBook.id;
-        String raw = prefs.getString(key, "");
-        boolean pre = appVersion().indexOf("pre") >= 0;
-
-        if (!pre) {
-            // 正式版：清掉测试期种下的假进度，别让用户看到凭空的复习词
-            if (raw.length() > 0) {
-                for (String x : raw.split(",")) {
-                    try {
-                        int i = Integer.parseInt(x.trim());
-                        if (i < 0 || i * 8 + 7 >= wProg.length) continue;
-                        setProgShort(i, 1, 0);
-                        setProgShort(i, 3, 0);
-                        setProgByte(i, 5, 0);
-                        setProgByte(i, 6, 0);
-                    } catch (Exception ignored) { }
-                }
-                saveWordProgress();
-                prefs.edit().remove(key).apply();
-                log("WORD", "正式版：已清掉测试期预置的复习词");
-            }
-            return;
-        }
-
-        if (raw.length() > 0) return;          // 这本已经种过，别每次进页面都重来
-        int n = wWords.size();
-        if (n < 40) return;
-
-        int today = todayDay();
-        StringBuilder ids = new StringBuilder();
-        int count = 0;
-        for (int i = 20; i < n && count < 6; i++) {
-            if (progShort(i, 1) != 0 || progByte(i, 5) != 0) continue;   // 不覆盖真实进度
-            setProgShort(i, 1, 2 + count);        // 间隔 2~7 天
-            setProgShort(i, 3, today);            // 今天到期
-            setProgByte(i, 5, 2);                 // 当成背过两次
-            setProgByte(i, 6, count >= 4 ? 2 : 0);// 后两个记成「忘过两次」，顺便能测生词本
-            ids.append(i).append(',');
-            count++;
-        }
-        if (count > 0) {
-            saveWordProgress();
-            prefs.edit().putString(key, ids.toString()).apply();
-            log("WORD", "测试包：预置 " + count + " 个复习词（正式版会自动清掉）");
-        } else {
-            prefs.edit().putString(key, "").apply();
-        }
     }
 
     private void saveWordProgress() {
