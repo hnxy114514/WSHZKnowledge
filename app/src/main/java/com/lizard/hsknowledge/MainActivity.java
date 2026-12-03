@@ -11215,7 +11215,7 @@ public class MainActivity extends Activity {
         showCard();
     }
 
-    /** 连点五下的彩蛋提示（也走统一气泡）。 */
+    /** 统一气泡提示（也走 showCard）。 */
     private void showCard() {
         showCard(HINT_TEXT);
     }
