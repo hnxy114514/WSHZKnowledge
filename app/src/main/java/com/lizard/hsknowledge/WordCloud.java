@@ -51,6 +51,7 @@ final class WordCloud {
     private static final String PREFIX = "hsk_";
     private static final String MANIFEST = PREFIX + "manifest.json";
     private static final String SESSION  = PREFIX + "session.json";
+    private static final String CLEANUP_FILE = "CloudSync/cleanup.json";
 
     /** 坚果云每个账号默认都有的文件夹。 */
     static final String DEFAULT_FOLDER = "我的坚果云";
@@ -420,6 +421,9 @@ final class WordCloud {
             }
             man.put("cleanup", arr);
             int code = req("PUT", base + MANIFEST, e, p, utf8(man.toString()), null);
+            // 另外存一份独立文件：旧版客户端只认 manifest，会把 cleanup 字段整个重写掉；
+            // 独立文件不归它们管，清理清单永远丢不了。
+            req("PUT", base + CLEANUP_FILE, e, p, utf8(arr.toString()), null);
             return code >= 200 && code < 300;
         } catch (Throwable t) {
             return false;
@@ -430,7 +434,13 @@ final class WordCloud {
     private static void applyCleanup(String base, String e, String p, JSONObject remote,
                                      Map<String, Integer> local, File dictDir,
                                      Map<String, Integer> remoteLearned) {
-        JSONArray arr = remote.optJSONArray("cleanup");
+        JSONArray arr = null;
+        int[] cc = new int[1];
+        byte[] cf = fetchBytesWithCode(base + CLEANUP_FILE, e, p, cc);
+        if (cc[0] == 200 && cf != null) {
+            try { arr = new JSONArray(new String(cf, "UTF-8")); } catch (Throwable t) { arr = null; }
+        }
+        if (arr == null) arr = remote.optJSONArray("cleanup");
         if (arr == null) return;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
