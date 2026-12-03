@@ -1,0 +1,8 @@
+# 统一换行：shell 脚本强制 LF，否则 checkout 到 Windows 后带 CR 跑不起来
+* text=auto
+*.sh text eol=lf
+*.keystore binary
+*.zip binary
+*.png binary
+*.jar binary
+*.apk binary

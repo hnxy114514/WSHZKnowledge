@@ -1,0 +1,103 @@
+# 腕上知识汇总 · WSHZKnowledge
+
+安卓手表 App（`com.lizard.hsknowledge`，minSdk 23 / target 34），给高中生用的九科知识点查询工具，外带背单词、问 AI、每日一句、坚果云同步。单 Activity + 纯 Java `new View`，无 Gradle、无 XML 布局、无第三方 UI 库。构建靠 `aapt2 + javac + d8 + apksigner` 的 shell 脚本。
+
+本文件是给 AI 助手的项目级指令。**开工前按顺序读下面的文档**，它们比任何记忆都新。
+
+## 开工前必读（按顺序）
+
+1. `README.md` — 项目全貌（1300+ 行，先看目录再挑章节）
+2. `local/工作要求.txt` — 硬规则 A～F，**与其它文档冲突时以它为准**
+3. `local/工作技巧.txt` — 操作手册 + 194 条踩坑记录，改代码前扫一遍相关章节
+4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
+
+`local/` 被 `.gitignore` 排除，不在仓库里。它包含工作要求、工作技巧和发版凭据，换机器必须连 `local/` 一起拷贝。
+
+## 环境（已从 WorkBuddy 迁到 DeepSeek Harness）
+
+| 用途 | 路径 |
+|---|---|
+| 终端 | `D:/tools/PortableGit/bin/bash.exe`（系统 PATH 里没有 bash/git） |
+| Android SDK | `D:/tools/android-sdk`（platform android-34、build-tools 34.0.0） |
+| R8 | `D:/tools/r8.jar` |
+| JDK 21 | `C:/Program Files/Java/jdk-21`（javac 需 `--release 8`） |
+| Python | `C:/Program Files/Python312/python.exe`（在 PATH 里） |
+
+`scripts/build.sh` 支持覆盖：`HZ_ANDROID_SDK`、`HZ_R8_JAR`、`HZ_JAVA_HOME`、`HZ_PROJ`。
+
+## 常用命令（都在项目根、用 Git Bash 执行）
+
+> DeepSeek Harness 的默认 shell 是 PowerShell，跑 bash 脚本用：
+> `& "D:\tools\PortableGit\bin\bash.exe" -lc "cd /d/HZKnowledge && bash scripts/build.sh"`
+> （`-lc` 会打印一行 `/etc/msystem: No such file` 警告，无害）
+
+```bash
+# 只编译校验（最常用，不发版）
+SDK="D:/tools/android-sdk"
+"/c/Program Files/Java/jdk-21/bin/javac" --release 8 -nowarn -g:none \
+  -d build/obj_check -cp "$SDK/platforms/android-34/android.jar" \
+  $(find app/src/main/java -name '*.java'); echo "退出码: $?"   # 期望 0
+
+# 完整构建（产出 build/汇总知识.apk）
+set -a && . local/.publish_env && set +a
+bash scripts/build.sh
+
+# 数据体检
+python tools/check_data.py    # 期望「未发现问题」
+
+# 发版（必须等用户指令）
+python scripts/release.py --pre   # 测试版
+python scripts/release.py         # 正式版
+python scripts/release.py --promote  # 预发布转正
+```
+
+编译退出码 0 只说明能编译，**不代表运行不崩**——见踩坑第 1 条。
+
+## 铁律（违反会出事）
+
+1. **正式版等指令**。测试版可以改完就发，但发一版必须删上一版。动正式版 / 删 Release / 动 tag 之前必须问。
+2. **发版三件套**：改 `AndroidManifest.xml` 的 `versionName` + `versionCode`（只能递增）→ `app/src/main/assets/changelog.json` 顶部插入 `"v": "<versionName>"` 条目 → 跑 `scripts/release.py`。
+3. **改代码同步改文档**（C6）：手写文档和踩坑记录一起更新。
+4. **不删正式 Release 和 tag**；凭据不入库；`assets/data` 不手改；`tools/ids.json` 绝不能删（删了全库重编号，所有收藏失效）。
+5. 本地隐藏彩蛋一律不许写进任何会上传的内容（代码、注释、changelog、Release 说明）。
+
+## 加一个屏幕：五处必改
+
+漏一处编译不报错，但运行必闪退。
+
+1. 屏幕常量、`SCREEN_COUNT`
+2. `buildUi`：`newScreen()` + `addView`
+3. `buildXxxScreen`：只有一句往已有外层 `addView`
+4. `showScreen`：`View[]` 两个数组末尾都要追加
+5. `screenView / currentScreenView / scrollOf / backTarget` 各加一支（`svOf` 只有列表页有，不用加）
+
+新页面结尾必须 `padInner`。
+
+## 常见坑（详版见 `local/工作技巧.txt`）
+
+- `showScreen` 两个数组漏一个 → `ArrayIndexOutOfBounds` 闪退
+- 间距不要只在一侧设，否则卡片贴边
+- 字号不许裸 `setTextSize`，走 `m.titleSize / fsSp() / lsSp()`
+- `BODY_OVERRIDES` 会盖掉源文件正文；改标题 = 新节点 = 重编号 = 老收藏失效
+- 坚果云 WebDAV：禁用 MKCOL / PROPFIND，`PUT` 到根目录必 404
+- 网络：`git push` 常失败（代理 502），GitHub API 一律 `curl -sk --noproxy "*" --resolve api.github.com:443:20.205.243.168`
+
+## 沟通偏好
+
+- 全程中文，先结论后细节，能一句说清不铺三句。
+- 不确定就说不确定，并给出查证方式；版本号、issue 号、条数一律现查。
+- 大改动分步验证，不要攒一大堆再跑。
+- 交付时说清三件事：改了什么、怎么验证、文档改了哪几处。
+
+## 目录速查
+
+```
+项目根        D:/HZKnowledge
+主代码        app/src/main/java/com/lizard/hsknowledge/（4 个 java，MainActivity.java 约 18224 行）
+知识点源      tools/subjects/*.py  →  python tools/build_authored.py  →  assets/data/*.json
+配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
+词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/
+构建产物      build/汇总知识.apk，旧产物在 build/_old/<时间戳>
+发版凭据      local/.publish_env（GITHUB_TOKEN + KS_PASS）、local/release.keystore
+DSH 技能      .dsh/skills/<名字>/SKILL.md（项目级，按需加载）
+```
