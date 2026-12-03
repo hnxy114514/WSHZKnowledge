@@ -64,6 +64,9 @@ final class WordCloud {
     /** 最近一次拉取到的会话 JSON，UI 线程用 takePulled() 取走。 */
     private static String lastPulled;
 
+    /** 最近一次同步拉下来的词书数量，UI 线程用 takePulledCount() 取走。 */
+    private static int lastPulledBooks;
+
     private WordCloud() { }
 
     private static SharedPreferences prefs(Context c) {
@@ -127,13 +130,25 @@ final class WordCloud {
     /**
      * 双向同步，逐本取更推进的那份。
      * 返回 null = 成功；是拉是推看 lastResult()。
+     *
+     * 安全约束：读清单失败（网络挂了、密码错）就整个放弃，绝不拿本地状态覆盖云端；
+     * 清单回写用「本地 ∪ 云端取 max」，拉取失败时云端已有的进度也不会被清掉。
      */
-    static String sync(Context c, File dictDir, String localSession) {
+    static synchronized String sync(Context c, File dictDir, String localSession) {
+        lastPulled = null;
+        lastPulledBooks = 0;
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
 
-        JSONObject remote = safeObj(fetchText(base + MANIFEST, e, p, 200));
+        // 1. 读云端清单：200 = 有；404 = 云端还没建过；其他 = 失败，先别动任何云端文件
+        int[] mcode = new int[1];
+        byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
+        if (mcode[0] != 200 && mcode[0] != 404) {
+            mark(c, "同步失败（HTTP " + mcode[0] + "）");
+            return "同步失败（HTTP " + mcode[0] + "）";
+        }
+        JSONObject remote = (mcode[0] == 200) ? safeObj(mbody) : new JSONObject();
         JSONObject remoteLearned = remote.optJSONObject("learned");
 
         Map<String, Integer> local = localLearned(dictDir);
@@ -143,14 +158,21 @@ final class WordCloud {
             while (it.hasNext()) all.add(String.valueOf(it.next()));
         }
 
+        Map<String, Integer> merged = new TreeMap<String, Integer>(local);
         int pulled = 0, pushed = 0, failCode = 0;
         for (String id : all) {
             int l = local.containsKey(id) ? local.get(id) : 0;
             int r = remoteLearned == null ? 0 : remoteLearned.optInt(id, 0);
+            merged.put(id, Math.max(l, r));      // 清单永远取两边更大的
 
             if (r > l) {
-                byte[] d = fetchBytes(base + PREFIX + id + ".prog", e, p);
-                if (d != null && writeAll(new File(dictDir, id + ".prog"), d)) pulled++;
+                int[] code = new int[1];
+                byte[] d = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
+                if (code[0] == 200 && d != null && writeAll(new File(dictDir, id + ".prog"), d)) {
+                    pulled++;
+                } else if (code[0] != 404 && failCode == 0) {
+                    failCode = code[0];
+                }
             } else if (l > r) {
                 byte[] d = readAll(new File(dictDir, id + ".prog"));
                 if (d != null) {
@@ -171,40 +193,73 @@ final class WordCloud {
                     .apply();
         }
 
-        // 会话：拉过就先用云端的（applySession 会校验词书）；
-        // 没拉说明本地不落后，把「背到哪了」也推上去，换设备才接得上
-        if (pulled > 0) {
-            lastPulled = fetchText(base + SESSION, e, p, 200);
+        // 会话：云端有进行中的、且比本地新，才拉云端；
+        // 否则只有本地有进行中的才推上去——手机没背过，不能拿空会话把手表的覆盖掉
+        int[] scode = new int[1];
+        byte[] sbody = fetchBytesWithCode(base + SESSION, e, p, scode);
+        String remoteSession = (scode[0] == 200 && sbody != null)
+                ? new String(sbody, java.nio.charset.StandardCharsets.UTF_8) : null;
+        long localTs = sessionTs(localSession);
+        long remoteTs = sessionTs(remoteSession);
+        if (remoteSession != null && sessionActive(remoteSession) && remoteTs > localTs) {
+            lastPulled = remoteSession;
             // 云端更推进，学习节奏也跟着云端走
             int dn = remote.optInt("dailyNew", 0);
             if (dn > 0) prefs(c).edit().putInt("word_daily_new", dn).apply();
-        } else if (localSession != null && localSession.length() > 0) {
+        } else if (localSession != null && sessionActive(localSession)
+                && (remoteSession == null || !sessionActive(remoteSession) || localTs > remoteTs)) {
             req("PUT", base + SESSION, e, p, utf8(localSession), null);
         }
 
-        // 合并后的本地状态回写清单
-        int mc = pushManifest(c, dictDir, e, p);
-        if (mc != 0 && failCode == 0) failCode = mc;
-
-        if (pulled == 0 && pushed == 0 && mc >= 200 && mc < 300) {
-            mark(c, "已是最新");
-            return null;
+        // 合并后的状态回写清单（用 merged，不用纯本地，防止把云端的进度清掉）
+        int mc = pushManifest(c, dictDir, e, p, merged);
+        if (mc < 200 || mc >= 300) {
+            if (failCode == 0) failCode = mc;
         }
+
         if (failCode != 0) {
             mark(c, "同步失败（HTTP " + failCode + "）");
             return "同步失败（HTTP " + failCode + "）";
+        }
+        lastPulledBooks = pulled;
+        if (pulled == 0 && pushed == 0) {
+            mark(c, mcode[0] == 404 ? "云端还没有进度" : "已是最新");
+            return null;
         }
         mark(c, "拉 " + pulled + " 本 · 推 " + pushed + " 本");
         return null;
     }
 
-    /** 只往上传（背完自动调用）：本地所有 .prog + 会话 + 清单。 */
-    static String push(Context c, File dictDir, String sessionJson) {
+    /**
+     * 只往上传（背完自动调用）：本地 .prog + 会话 + 清单。
+     *
+     * 先读云端清单：只推「本地不比云端旧」的书，清单也用两边 max 回写。
+     * 手机上可能还停在旧进度（刚打开 App、云同步还没跑完），直接全量推会把
+     * 手表刚背的进度覆盖掉——这是「背完切设备反而倒退」的第二个坑。
+     */
+    static synchronized String push(Context c, File dictDir, String sessionJson) {
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
 
-        int ok = 0, failed = 0, failCode = 0;
+        Map<String, Integer> remoteLearned = new TreeMap<String, Integer>();
+        int[] mcode = new int[1];
+        byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
+        if (mcode[0] == 200) {
+            JSONObject rl = safeObj(mbody).optJSONObject("learned");
+            if (rl != null) {
+                Iterator<?> it = rl.keys();
+                while (it.hasNext()) {
+                    String id = String.valueOf(it.next());
+                    remoteLearned.put(id, rl.optInt(id, 0));
+                }
+            }
+        } else if (mcode[0] != 404) {
+            mark(c, "上传失败（HTTP " + mcode[0] + "），云端清单读不到");
+            return "上传失败（HTTP " + mcode[0] + "）";
+        }
+
+        int ok = 0, failed = 0, skipped = 0, failCode = 0;
 
         File[] progs = dictDir.listFiles(new java.io.FileFilter() {
             public boolean accept(File f) {
@@ -213,6 +268,10 @@ final class WordCloud {
         });
         if (progs != null) {
             for (File f : progs) {
+                String id = f.getName().substring(0, f.getName().length() - 5);
+                int l = learnedIn(f);
+                int r = remoteLearned.containsKey(id) ? remoteLearned.get(id) : 0;
+                if (l < r) { skipped++; continue; }     // 云端更推进，别拿旧的盖掉
                 byte[] data = readAll(f);
                 if (data == null) { failed++; continue; }
                 int code = req("PUT", base + PREFIX + f.getName(), e, p, data, null);
@@ -227,7 +286,13 @@ final class WordCloud {
             else { failed++; if (failCode == 0) failCode = code; }
         }
 
-        int mc = pushManifest(c, dictDir, e, p);
+        // 清单用「本地 ∪ 云端取 max」，不能拿本地全量盖云端
+        Map<String, Integer> merged = new TreeMap<String, Integer>(localLearned(dictDir));
+        for (Map.Entry<String, Integer> en : remoteLearned.entrySet()) {
+            Integer cur = merged.get(en.getKey());
+            if (cur == null || en.getValue() > cur) merged.put(en.getKey(), en.getValue());
+        }
+        int mc = pushManifest(c, dictDir, e, p, merged);
         if (mc >= 200 && mc < 300) ok++;
         else { failed++; if (failCode == 0) failCode = mc; }
 
@@ -235,7 +300,9 @@ final class WordCloud {
             mark(c, "上传失败（HTTP " + failCode + "）");
             return "上传失败（HTTP " + failCode + "）";
         }
-        mark(c, failed == 0 ? "已上传 " + ok + " 个文件" : "已上传 " + ok + " 个，失败 " + failed);
+        mark(c, skipped > 0
+                ? "已上传 " + ok + " 个，跳过 " + skipped + " 本（云端更新）"
+                : (failed == 0 ? "已上传 " + ok + " 个文件" : "已上传 " + ok + " 个，失败 " + failed));
         return null;
     }
 
@@ -253,16 +320,28 @@ final class WordCloud {
         return s;
     }
 
+    static int takePulledCount() {
+        int n = lastPulledBooks;
+        lastPulledBooks = 0;
+        return n;
+    }
+
     // ── 清单 ──────────────────────────────────────────────────
 
     /** 写清单：每本学了多少 + 打卡状态。返回 HTTP 码。 */
     private static int pushManifest(Context c, File dictDir, String e, String p) {
+        return pushManifest(c, dictDir, e, p, localLearned(dictDir));
+    }
+
+    /** 写清单，用调用方合并好的「每本已学词数」，避免覆盖掉云端更推进的数据。 */
+    private static int pushManifest(Context c, File dictDir, String e, String p,
+                                    Map<String, Integer> learnedMap) {
         try {
             JSONObject o = new JSONObject();
             JSONObject learned = new JSONObject();
             JSONArray books = new JSONArray();
 
-            for (Map.Entry<String, Integer> en : localLearned(dictDir).entrySet()) {
+            for (Map.Entry<String, Integer> en : learnedMap.entrySet()) {
                 books.put(en.getKey());
                 learned.put(en.getKey(), en.getValue());
             }
@@ -413,6 +492,44 @@ final class WordCloud {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         if (req("GET", url, e, p, null, bo) != 200) return null;
         return bo.toByteArray();
+    }
+
+    /** GET 一个文件：返回 body（非 200 为 null），code[0] 写 HTTP 码，-1 表示异常。 */
+    private static byte[] fetchBytesWithCode(String url, String e, String p, int[] code) {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        code[0] = req("GET", url, e, p, null, bo);
+        return code[0] == 200 ? bo.toByteArray() : null;
+    }
+
+    /** 会话是不是「背到一半」：队列还有没走完的词。 */
+    private static boolean sessionActive(String json) {
+        if (json == null) return false;
+        try {
+            JSONObject o = new JSONObject(json);
+            JSONArray q = o.optJSONArray("queue");
+            if (q == null || q.length() == 0) return false;
+            return o.optInt("pos", 0) < q.length();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static long sessionTs(String json) {
+        if (json == null) return 0;
+        try {
+            return new JSONObject(json).optLong("ts", 0);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static JSONObject safeObj(byte[] b) {
+        if (b == null) return new JSONObject();
+        try {
+            return new JSONObject(new String(b, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            return new JSONObject();
+        }
     }
 
     private static JSONObject safeObj(String json) {

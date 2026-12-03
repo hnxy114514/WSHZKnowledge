@@ -38,8 +38,8 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18224 行）
-│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（468 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18275 行）
+│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（562 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -625,7 +625,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端只有 **一个 Activity、四个 Java 文件**：
-`MainActivity.java`（18224 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
+`MainActivity.java`（18275 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
@@ -714,7 +714,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 | 26 | S_WORD_SEARCH | 搜单词（在线有道 / 离线多书） | `buildWordSearchScreen()` → `renderWordSearch()` |
 | 27 | S_WORD_SETTINGS | 背单词设置（我的词书 / 下载） | `buildWordSettingsScreen()` → `renderWordSettings()` |
 | 28 | S_WORD_VOCAB | 生词本 | `buildWordVocabScreen()` → `renderWordVocab()` |
-| 29 | S_WORD_SYNC | 云端同步（坚果云账号 / 立即同步） | `buildWordSyncScreen()` → `renderWordSync()` |
+| 29 | S_WORD_SYNC | 云端同步（坚果云账号 / 自动 + 手动同步） | `buildWordSyncScreen()` → `renderWordSync()` |
 
 `SCREEN_COUNT = 30`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
 ① 常量与 `SCREEN_COUNT`；② `showScreen()` 里**两个** `View[]` 数组——右滑分支的 `ss` 和正常分支的 `screens`
@@ -890,6 +890,18 @@ Node {
   历史区块插在搜词页状态行与结果区之间，**输入框为空才显示**，整块随页面滚动、不另做内层滚动容器；
   点一条回填输入框并跳过 350ms 防抖立即搜，长按删单条，「清空」走 `confirmAction()` 二次确认。
   「清理缓存」不碰这份历史（那一项只删 `dict/voice/` + `dict/pic/`）。
+
+**云同步（v4.2.4 起无感）**：坚果云 WebDAV，同步三类文件——每本词书 `<id>.prog`、`session.json`（背到哪了）、
+`manifest.json`（每本已学词数 + 打卡 + 每天新词数）。只用 GET / PUT / DELETE（约束见上）。
+
+- 触发：App 回到前台（30 秒节流）、进入背单词主页（20 秒节流）、离开 / 进入学习页、学习页切后台；
+  **不用手动点「立即同步」**，切设备后打开 App / 进背单词页就自动接上。
+- 方向：逐本比较已学词数，云端多就下、本地多就上；清单回写用「本地 ∪ 云端取 max」，
+  读清单失败（HTTP 非 200/404）直接报错、**不拿本地覆盖云端**（旧版会在这里把云端进度清空）。
+- 会话：`active`（队列还有没走完）才参与合并；云端 `active` 且 `ts` 更新才拉，
+  手机从没背过不会推空会话，把手表进行中的会话覆盖掉。
+- 拉完刷新：停在 `S_WORD_HOME` / `S_WORD_SYNC` 就重绘并 `reloadCurBookProgress()`；
+  正在学习页只刷进度、不打断当前卡片。
 
 **测试包的预置词**：`seedTestReviewWords()` 只在 `versionName` 带 `pre` 时种 6 个复习词（方便试四选一与生词本），
 正式版启动会把它们清零——所以更新日志里不要向正式用户提这件事。

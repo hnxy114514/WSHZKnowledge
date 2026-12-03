@@ -2567,6 +2567,7 @@ public class MainActivity extends Activity {
                 }
             });
         }
+        autoSyncResume();
         if (aiWebView != null) {
             try { aiWebView.resumeTimers(); aiWebView.onResume(); }
             catch (Throwable ignored) { }
@@ -2576,6 +2577,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         foreground = false;
+        if (screen == S_WORD_STUDY) autoPush();   // 背完直接切后台/锁屏，也要把进度推上去
         if (aiWebView != null) {
             try { aiWebView.onPause(); aiWebView.pauseTimers(); }
             catch (Throwable ignored) { }
@@ -13035,6 +13037,7 @@ public class MainActivity extends Activity {
 
     private boolean cloudSyncing;
     private boolean syncAutoDone;
+    private long lastPushAt;
 
     private void doCloudSync() { doCloudSync(false); }
 
@@ -13052,21 +13055,57 @@ public class MainActivity extends Activity {
             public void run() {
                 final String err = WordCloud.sync(MainActivity.this, dictDir(), session);
                 final String pulled = WordCloud.takePulled();
+                final int pulledBooks = WordCloud.takePulledCount();
                 runOnUiThread(new Runnable() {
                     public void run() {
                         cloudSyncing = false;
                         if (!silent) progressHide();
                         if (err != null) {
                             if (!silent) toast(err);
-                        } else if (pulled != null) {
+                        } else if (pulled != null || pulledBooks > 0) {
                             reloadCurBookProgress();
-                            applySession(pulled);
+                            if (pulled != null) applySession(pulled);
                             wordDailyNew = prefs.getInt("word_daily_new", 10);
                             if (!silent) toast("已从云端拉取，点「开始背单词」接着背");
                         } else if (!silent) {
                             toast("已同步");
                         }
                         renderWordSync();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private long lastResumeSyncAt;
+
+    /**
+     * 回到前台时静默同步一次：手机打开 App 那一刻就把手表刚背的进度拉下来，
+     * 不用先点进「云端同步」页。
+     * 只在没有进行中的学习页时恢复会话，别打断正在背的卡片；拉到新进度就刷当前页。
+     */
+    private void autoSyncResume() {
+        if (!WordCloud.bound(this)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastResumeSyncAt < 30000) return;   // 频繁切前后台不重复打网络
+        lastResumeSyncAt = now;
+        final String session = buildSessionJson();
+        final int atScreen = screen;
+        new Thread(new Runnable() {
+            public void run() {
+                String err = WordCloud.sync(MainActivity.this, dictDir(), session);
+                if (err != null) return;
+                final String pulled = WordCloud.takePulled();
+                final int pulledBooks = WordCloud.takePulledCount();
+                if (pulled == null && pulledBooks == 0) return;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (!alive()) return;
+                        reloadCurBookProgress();
+                        if (atScreen != S_WORD_STUDY && pulled != null) applySession(pulled);
+                        wordDailyNew = prefs.getInt("word_daily_new", 10);
+                        if (screen == S_WORD_HOME) renderWordHome();
+                        else if (screen == S_WORD_SYNC) renderWordSync();
                     }
                 });
             }
@@ -13091,11 +13130,12 @@ public class MainActivity extends Activity {
                 String err = WordCloud.sync(MainActivity.this, dictDir(), session);
                 if (err != null) return;
                 final String pulled = WordCloud.takePulled();
-                if (pulled == null) return;
+                final int pulledBooks = WordCloud.takePulledCount();
+                if (pulled == null && pulledBooks == 0) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         reloadCurBookProgress();
-                        applySession(pulled);
+                        if (pulled != null) applySession(pulled);
                         wordDailyNew = prefs.getInt("word_daily_new", 10);
                         // 只有「云端更推进、真的拉下来了」才提示；平时只推不打扰
                         toast("已同步云端的进度");
@@ -13109,6 +13149,9 @@ public class MainActivity extends Activity {
     /** 进出学习界面时静默推一次，把刚背的传上去。只推不拉，别覆盖正在背的状态。 */
     private void autoPush() {
         if (!WordCloud.bound(this)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastPushAt < 8000) return;    // 来回切页、进出前后台别重复打网络
+        lastPushAt = now;
         final String session = buildSessionJson();
         new Thread(new Runnable() {
             public void run() {
@@ -13283,6 +13326,8 @@ public class MainActivity extends Activity {
             o.put("statReviewDone", wStatReviewDone);
             o.put("statHard", wStatHard);
             o.put("ts", System.currentTimeMillis());
+            // 有没有背到一半：云端合并时只认「有进行中的会话」，手机空会话不会把手表的覆盖掉
+            o.put("active", wQueue != null && wQueuePos < wQueue.length);
             return o.toString();
         } catch (Throwable t) {
             return null;
@@ -13327,7 +13372,8 @@ public class MainActivity extends Activity {
             wStatHard = o.optInt("statHard", 0);
 
             // 有待背内容才标记「可接续」，避免把已经背完的会话再拉起来
-            wSessionRestored = wQueue != null && wQueuePos < wQueue.length;
+            boolean active = o.optBoolean("active", true);
+            wSessionRestored = active && wQueue != null && wQueuePos < wQueue.length;
         } catch (Throwable ignored) { }
     }
 
@@ -13373,11 +13419,15 @@ public class MainActivity extends Activity {
     private void reloadCurBookProgress() {
         if (curBook == null || wProg == null) return;
         File pf = bookProg(curBook.id);
-        if (!pf.exists() || pf.length() != wProg.length) return;
+        if (!pf.exists() || pf.length() == 0) return;
         try {
             java.io.DataInputStream pi = new java.io.DataInputStream(
                     new java.io.BufferedInputStream(new java.io.FileInputStream(pf)));
-            try { pi.readFully(wProg); } catch (Exception ignored) { }
+            try {
+                // 词书版本不同会让 .prog 长度不同，读得动的部分先读，别整个放弃
+                int n = (int) Math.min(wProg.length, pf.length());
+                pi.readFully(wProg, 0, n);
+            } catch (Exception ignored) { }
             try { pi.close(); } catch (Exception ignored) { }
         } catch (Exception ignored) { }
     }
@@ -14002,7 +14052,8 @@ public class MainActivity extends Activity {
     /** mode：0 复习+新词 / 1 只复习 / 2 生词本。 */
     private void openWordStudy(int mode) {
         wMode = mode;
-        autoPush();          // 开始背之前先把上一次的进度传上去
+        // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
+        // 此刻推本地旧进度会把别的设备刚背的覆盖掉。退出/背完时 autoPush 会推。
         startWordSession(mode);
     }
 
@@ -14221,10 +14272,10 @@ public class MainActivity extends Activity {
             }
             saveWordProgress();
         }
-        // 背完自动推一次云端，换设备能接着背（没绑定就什么都不做）
-        if (WordCloud.bound(this)) {
-            WordCloud.push(this, dictDir(), buildSessionJson());
-        }
+        // 背完自动推一次云端，换设备能接着背（没绑定就什么都不做）。
+        // 必须走后台线程：原来直接调 WordCloud.push，主线程发网络会抛
+        // NetworkOnMainThreadException，异常被 req() 吞掉就永远传不上去。
+        autoPush();
         renderWordStudy(true);
     }
 
