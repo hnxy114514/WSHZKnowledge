@@ -55,7 +55,7 @@ python scripts/release.py --promote  # 预发布转正
 
 ## 铁律（违反会出事）
 
-1. **正式版等指令**。测试版可以改完就发，但发一版必须删上一版。动正式版 / 删 Release / 动 tag 之前必须问。
+1. **默认发测试版，正式版等指令**。只要是改了软件（不是写方案），改完自校验就发 `--pre`，不用单独问；发一版删掉上一版，测试版始终只留最新一个。用户说「发正式版」才发正式版，发正式版时把测试版全部删掉。动正式版 / 删正式版 Release / 动正式版 tag 之前必须问。
 2. **发版三件套**：改 `AndroidManifest.xml` 的 `versionName` + `versionCode`（只能递增）→ `app/src/main/assets/changelog.json` 顶部插入 `"v": "<versionName>"` 条目 → 跑 `scripts/release.py`。
 3. **改代码同步改文档**（C6）：手写文档和踩坑记录一起更新。
 4. **不删正式 Release 和 tag**；凭据不入库；`assets/data` 不手改；`tools/ids.json` 绝不能删（删了全库重编号，所有收藏失效）。
