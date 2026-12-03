@@ -1,6 +1,6 @@
 #!/bin/bash
 # 腕上知识汇总 构建脚本（无 Gradle：aapt2 + javac + d8 + zipalign + apksigner）
-# 工程与产出全部在 D 盘；SDK 工具链复用本机既有环境（C 盘，只读引用）
+# 工程与产出全部在 D 盘；SDK/R8 工具链独立放在 D:/tools（2026-12 从 WorkBuddy 迁出）
 set -e
 
 # 签名密码通过环境变量传入（避免明文入库）：
@@ -8,14 +8,21 @@ set -e
 KS_PASS="${KS_PASS:?请先 export KS_PASS=签名密码}"
 KEY_PASS="${KEY_PASS:-$KS_PASS}"
 
-SDK="C:/Users/zzy33/WorkBuddy/Claw/sdk-setup/android-sdk"
+# 工具链位置：默认 D:/tools，可用环境变量覆盖（换机时只需设置这几个变量）
+SDK="${HZ_ANDROID_SDK:-D:/tools/android-sdk}"
 BT="$SDK/build-tools/34.0.0"
-R8="C:/Users/zzy33/WorkBuddy/Claw/sdk-setup/r8.jar"
-JAVA="/c/Program Files/Java/jdk-21/bin/java"
-JAVAC="/c/Program Files/Java/jdk-21/bin/javac"
+R8="${HZ_R8_JAR:-D:/tools/r8.jar}"
+JAVA_BIN="${HZ_JAVA_HOME:-/c/Program Files/Java/jdk-21}"
+JAVA="$JAVA_BIN/bin/java"
+JAVAC="$JAVA_BIN/bin/javac"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 
-PROJ="D:/HZKnowledge"
+# 早期检查：工具链缺失时直接报清楚，不要等跑到编译才失败
+for f in "$BT/aapt2" "$BT/zipalign" "$ANDROID_JAR" "$R8" "$JAVA_BIN/bin/javac"; do
+  [ -e "$f" ] || { echo "缺少工具链文件：$f"; echo "可用 HZ_ANDROID_SDK / HZ_R8_JAR / HZ_JAVA_HOME 覆盖（见 AGENTS.md）"; exit 1; }
+done
+
+PROJ="${HZ_PROJ:-D:/HZKnowledge}"
 KEY="$PROJ/local/release.keystore"
 BUILD="$PROJ/build"
 SRC="$PROJ/app/src/main"

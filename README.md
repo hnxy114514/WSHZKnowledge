@@ -1,11 +1,9 @@
 # 腕上知识汇总（WSHZKnowledge）
 
-> 信息更新时间：2026-11-17 14:32（诗词逐句换行与海水性质后同步校对）
+> 信息更新时间：2026-12-03（文档整理核对，未改代码；上一次内容更新为 2026-11-17 诗词逐句换行与海水性质）
 > 校对时间：2026-11-19 01:20（对照当前代码逐节核对：屏幕数 23、切页显示时序、列表缓存与定位、右滑路径、`rebuildUi` 标记、发版脚本直连、问 AI 知识点推荐、思考开关、感谢名单分页与标签规则、API 模型列表持久化、译文流程与进度统计、对话参数自由输入、网页暗色、显示调节重做、问 AI 字号基准、生物实验条目、例行体检、诗词换行、海水性质、重点标注密度、译文与例题分块、注释编号体检、题库质量清理与全覆盖）
 > 复核时间：2026-11-23 07:20（v4.0.0：知识库预编译成二进制并懒解码正文/附加内容、页面懒建、数据去空白（1.47 MB）、
 > 日志落盘与启动打点、测试通道三候选取高、清掉 ViewTreeObserver 崩溃隐患、修正数学「根式与分数指数幂」公式；
-> 数据仍是 342 分组 / 1572 叶子 / 1914 编号，注释 728 组 1406 条）
-> 日志加启动打点并落盘、测试通道三候选取高、清掉 ViewTreeObserver 崩溃隐患、修正数学「根式与分数指数幂」的公式写法；
 > 数据仍是 342 分组 / 1572 叶子 / 1914 编号，注释 728 组 1406 条）
 > 复核时间：2026-11-26 20:10（v4.1.0：新增背单词五个页面（主页 / 学习 / 搜词 / 词书设置 / 生词本），
 > 屏幕数 29，搜词在线走有道、离线搜全部已下载词书；设置页按用途重新分组并加「清理缓存」，
@@ -23,6 +21,8 @@
 > MainActivity.java 18196 行，知识库数据未变）
 > 复核时间：2026-12-02（v4.2.3：背单词设置新增「背单词提醒」，当天没背时启动弹一次，点「去背单词」直接进；
 > MainActivity.java 18224 行，知识库数据未变）
+> 整理核对：2026-12-03（全库文档核对，未改代码：屏幕数统一为 30、MainActivity 18224 行、
+> 配图 58 张、叶子 1573 / 编号 1915，清掉 v4.0.0 段重复的两行与「四处」旧说法）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -38,7 +38,8 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（单文件，17636 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18224 行）
+│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（468 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -47,7 +48,8 @@ WSHZKnowledge/
 │   │   │   ├── dict_books.json          81 本词书的清单（id / 名称 / 词数 / 大小 / 文件名）
 │   │   │   ├── word_pics.txt            助记图索引（词头 → 图床相对路径，1162 条）
 │   │   │   ├── changelog.json           更新日志（App 内更新日志页 + Release 正文都取它）
-│   │   │   └── img/                     配图 PNG（tools/legacy/img_gen 生成，勿手改）
+│   │   │   └── img/                     配图 PNG（56 张由 tools/legacy/img_gen 生成，少量原图直接放入，
+│   │   │                                清单见 tools/legacy/README.md；不要直接改 png 像素）
 │   │   ├── res/                         资源（图标、样式、字符串）
 │   │   └── AndroidManifest.xml          版本号、权限、Provider 声明
 │
@@ -144,11 +146,14 @@ App 启动时在子线程用 parseSubject 递归解析，主线程先显示开�
 tools/legacy/img_gen/  （common.py + 每张图一个 <图片名>.py + gen_all.py）
         │  直接运行某个脚本 / 或 gen_all.py
         ▼
-app/src/main/assets/img/*.png  （59 张）
+app/src/main/assets/img/*.png  （58 张 = 56 张脚本生成 + 2 张用户原图）
         │  打包进 APK
         ▼
 知识点详情页展示，双击可全屏缩放
 ```
+
+那 2 张原图（化学_5.2_周期表、地理_4.4_洋流分布）没有生成脚本，直接放文件；
+仍需在 `tools/img_map.py` 绑定到具体知识点，否则不会出现在页面上。
 
 重点高亮链（已内联，不再有单独文件）：
 
@@ -268,11 +273,18 @@ python gen_all.py                           # 需要全部重生成时跑这个
 
 脚本会把 PNG 直接写到 `app/src/main/assets/img/` 下的对应文件名，跑一次构建就打包进去了。
 
+**新增一张「原图」**（照片、表格截图这类脚本画不出来的）：把 png 直接放进 `app/src/main/assets/img/`，
+在 `tools/img_map.py` 加一行绑定（科目 / 分组关键词 / 标题关键词 / 图片名），
+再到 `tools/legacy/README.md` 的配图清单里登记这是原图。三步缺一不可——
+不绑定就不会出现在页面上，不登记下次没人知道它不是脚本产物。
+
 ### 3. 修改 App 代码（UI / 排版引擎 / 更新逻辑）
 
 改 `app/src/main/java/.../MainActivity.java`，然后重新构建。
 动手前先看上面的《App 端实现地图》：屏幕表、SvList 分页、导航栈、存储键、每日一句流程都在那里，
-照着改就行，不用先通读代码。新增一屏要同步改的四处（常量 / screens[] / screenView / svOf）也在那里列了。
+照着改就行，不用先通读代码。新增一屏要同步改**至少五处**——常量 / 根布局创建 / 两个 `View[]` 数组 /
+两个 switch / `backTarget` 与 `scrollOf`，完整清单见「加一屏的完整步骤」；
+**漏一处编译不报错，运行期才炸**（v4.1.9 云端同步页就漏了数组，点进去直接闪退）。
 
 ### 4. 修改重点高亮
 
@@ -431,8 +443,9 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 同时把带 pre 的那条 Release 删掉；版本号不带后缀时则只改 `prerelease` 标记、不重打包。
 预发布期间源码改动尚未提交，正式发版时会一起 `git add -A` 提交并在 `main` 上推送。
 
-**发正式版会自动清理 Release**（用户 2026-11-26 定）：预发布全删——测试包没有保留价值，留着只会让列表越滚越长；
-正式版只留最近 20 个。tag 保留，git 历史不受影响。清理在发版脚本第 7 步，失败只打印提示，不影响已发出的包。
+**测试版发一版删一版**（用户 2026-12-02 定）：发新的 pre 之后顺手删掉上一版，列表里始终只有最新一个测试包；
+**发正式版时**再把剩下的测试版一并清空、正式版只留最近 20 个（用户 2026-11-26 定，清理在发版脚本第 7 步，
+失败只打印提示，不影响已发出的包）。两种清理都**只删 Release、保留 tag**，git 历史不受影响。
 
 ---
 
@@ -570,7 +583,8 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 - 数据源：`app/src/main/assets/changelog.json`（随 APK 打包，离线可看），结构 `{"version":1,"log":[{"v":"2.0.0","d":"10-28","items":["…"]}]}`，按版本倒序排列。
 - 入口：设置 → 关于 → 「更新日志」；当前版本那一栏用高亮底色并标注「当前」。
 - **发版纪律**：每次出包前先在 `changelog.json` 的 `log` 数组**最前面**插入本版条目（版本号与 `versionName` 一致），否则新版本在更新日志里查不到。只写用户能感知的变化，一条一句话，不写内部实现。
-- 条目控制在 **15～17 条**：写到二十几条，用户在手表上翻不完，也没人看。
+- **不设条数硬上限，但要合并同类**（2026-12-03 用户定）：同一功能一轮测试里改过几次，只留最后的结果；
+  「这一版专门修 XX」「暂未生效」这类过程描述删掉。写到二十几条说明在记提交日志，不是在写给用户看。
 - Release 正文**直接取** `changelog.json` 里同名版本的条目（`release.py` 的 `changelog_body()`），所以两边天然一致；
   预发布取的是去掉 `pre` 后缀的那条——测试版的改动本来就记在下一个正式版名下，`pre` 与正式版正文逐字相同。
 - 正式版发布前把「【测试版专用】…」这类条目删掉：正式用户看到的应该是他们要用的功能，而不是我们自测留下的东西。
@@ -611,7 +625,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端只有 **一个 Activity、四个 Java 文件**：
-`MainActivity.java`（18150 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
+`MainActivity.java`（18224 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
@@ -641,7 +655,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
           → 700ms 后问候语 → 1600ms 后每日一句自动刷新
 ```
 
-- **主线程不干重活**：九科 JSON（1914 节点）全在子线程解析；`loadData` / `loadMarks` / `loadOrderKeys`
+- **主线程不干重活**：九科 JSON（1915 节点）全在子线程解析；`loadData` / `loadMarks` / `loadOrderKeys`
   只写内存字段、不碰任何 View，所以可以安全地放在子线程。
 - **启动读预编译缓存**（v3.12.8）：`tools/gen_cache.py` 在构建时把 `assets/data/*.json` 预编译成
   `assets/kb_cache.bin`（1.35 MB，固定顺序的 int/str，格式见脚本头部注释），App 启动先读它、直接建 Node，
@@ -654,16 +668,16 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 - **启动耗时打点**：`bootLoad` 与 `enterApp` 会往日志里写四行 `[BOOT]`（cleanup / loadData / 各科解析 /
   buildUi / 首屏），开启「记录日志」后反馈里就能带出来。看这里判断卡在哪一步：
   例如 `loadData 2608ms` 说明瓶颈在解析，`buildUi 100ms` 说明界面构建已经不成问题。
-  每科解析耗时后面还会跟一行 `解析统计：科目 9 · 分组 342 · 叶子 1572`——
+  每科解析耗时后面还会跟一行 `解析统计：科目 9 · 分组 342 · 叶子 1573`——
   **这三个数必须和构建日志一致**，不一致就是解析器读漏了。
 - 子线程不能直接碰 View：加载异常记到 `loadError`，进主界面后再提示（`toast()` 内部会切主线程，但别依赖）。
 - 开屏是纯 View（ImageView + ProgressBar + 一行字），创建只要几毫秒，能立刻上屏；
   它是 `setContentView` 的第一份内容，主界面建好后被 `setContentView(root)` 顶掉。
 - 窗口底色全程是 `C_BG`（纯黑），换内容不会白闪。
 
-### 界面骨架：29 个「屏幕」叠在一个 FrameLayout 里
+### 界面骨架：30 个「屏幕」叠在一个 FrameLayout 里
 
-`buildUi()` 建一个 `root`（FrameLayout），往里 add 29 个 `newScreen()`（LinearLayout，位置 `fp()` 铺满），
+`buildUi()` 建一个 `root`（FrameLayout），往里 add 30 个 `newScreen()`（LinearLayout，位置 `fp()` 铺满），
 同一时刻只有一个 `VISIBLE`。切页不是跳 Activity，而是在 `showScreen()` 里把目标页先隐藏、渲染 + 定位完成后
 再淡入显示（见「打开 / 返回页面的过程」），这样中间不会露出空页面或黑底。
 
@@ -700,8 +714,9 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 | 26 | S_WORD_SEARCH | 搜单词（在线有道 / 离线多书） | `buildWordSearchScreen()` → `renderWordSearch()` |
 | 27 | S_WORD_SETTINGS | 背单词设置（我的词书 / 下载） | `buildWordSettingsScreen()` → `renderWordSettings()` |
 | 28 | S_WORD_VOCAB | 生词本 | `buildWordVocabScreen()` → `renderWordVocab()` |
+| 29 | S_WORD_SYNC | 云端同步（坚果云账号 / 立即同步） | `buildWordSyncScreen()` → `renderWordSync()` |
 
-`SCREEN_COUNT = 29`。六处必须同步改，漏一处就会错位或崩：
+`SCREEN_COUNT = 30`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
 ① 常量与 `SCREEN_COUNT`；② `showScreen()` 里**两个** `View[]` 数组——右滑分支的 `ss` 和正常分支的 `screens`
 （**下标即常量值**，只改一个的话，右滑返回会取到错页甚至越界）；
 ③ `screenView(s)` 的 switch；④ `currentScreenView(s)` 的 switch（右滑预览用）；
@@ -712,8 +727,8 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 ### 页面内容是懒建的（v3.12.6 起）
 
 `buildUi()` 只建首屏链路要用的那几个页面（主页、节点列表、正文、附加内容、设置），
-其余 17 个页面（WebView、AI 对话与三个设置页、显示调节、关于、更新日志、反馈、个人主页、今日新增、
-科目排序、背单词主页 / 学习 / 搜词 / 词书设置 / 生词本）
+其余 18 个页面（WebView、AI 对话与三个设置页、显示调节、关于、更新日志、反馈、个人主页、今日新增、
+科目排序、背单词主页 / 学习 / 搜词 / 词书设置 / 生词本 / 云端同步）
 **首次进入时才建内容**，由 `ensureScreenBuilt(s)` 在 `showScreen()` 开头补上。
 
 - 只延后「内容」，屏幕 View 本身仍在 `buildUi()` 里 `newScreen()` + `addView()`，
@@ -725,7 +740,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 
 ### 加一屏的完整步骤
 
-1. 在常量后面加 `S_XXX = 29`，`SCREEN_COUNT` 改 30；
+1. 在常量后面加 `S_XXX = 30`，`SCREEN_COUNT` 改 31；
 2. `buildUi()` 里 `xxxScreen = newScreen(); ... root.addView(xxxScreen, fp());`；
 3. **两个** `View[]` 数组末尾都加 `xxxScreen`（`showScreen()` 的右滑分支 `ss` 与正常分支 `screens`，顺序必须和常量值一致）；
 4. `screenView()` / `currentScreenView()` 各加一个 `case S_XXX:`；`svOf()` 只有列表页才需要加；`scrollOf()` 凡是有滚动容器的都要加；
@@ -1162,7 +1177,9 @@ Node {
   - 松手切页前，预览页先 `setTranslationX(0)` 并 `cancel()` 掉动画；切页走 `swipeNavigating` 轻量路径，
     不重新渲染、不重新定位，所以预览的位置就是最终位置。
   - **拖动字号/缩放滑块时右滑返回不介入**（`sliderTouching` 标志），避免调滑块调着调着退出页面。
-- **全屏看图时右滑不生效**，只能点左上角「‹ 关闭」（图内支持双指缩放、单指拖动、双击定点缩放）。
+- **全屏看图时右滑不生效**，只能点屏幕上方的「关闭」（居中，不是左上角）；
+  「关闭」与底部两行提示在 2 秒无操作后一起淡出，手指一碰就回来
+  （图内支持双指缩放、单指拖动、双击定点缩放）。
 - 个人主页：设置 → 「其他」里，未登录显示「登录 GitHub」，登录后显示圆形头像 + @昵称 + 真实名字；头像会缓存到本地，离线也能显示。
 - 全局搜索：结果项第一行是标题、第二行是短路径小字（「科目 › … › 直接父级」，深层也不丢归属）；右侧 ✕ 清空关键词；从详情返回会保留关键词与结果。
   - **分组（章节标题）也能搜到**：`buildHits()` 除了叶子（`allHits`）再收一份 `allGroups`，
@@ -1332,7 +1349,10 @@ Node {
 
 ## 注意事项
 
-- `app/src/main/assets/data/` 和 `assets/img/` 都是**生成物**，不要手改，改源文件后重新构建。
+- `app/src/main/assets/data/` 是**生成物**，不要手改，改源文件后重新构建。
+- `assets/img/` 以 `tools/legacy/img_gen` 的脚本为源（56 张）；**允许少量用户提供的原图直接放入**
+  （目前 2 张：化学_5.2_周期表、地理_4.4_洋流分布），但必须在 `tools/img_map.py` 绑定，
+  并在 `tools/legacy/README.md` 登记是哪几张。两类都不直接改 png 像素：脚本图改脚本重跑，原图换新图重放。
 - 签名密钥 `release.keystore` 和 GitHub Token 都**不能入库、不能外泄**。
 - 发布新版本必须同时改 `versionName` 并推代码，否则 App 检测不到更新。
 - **改代码要同步改文档**：动了目录结构、数据流、联网方式、编号规则、界面交互的，同一个改动必须把本文件里对应的章节一起改；
