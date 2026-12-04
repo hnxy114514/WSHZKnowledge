@@ -160,6 +160,34 @@ public final class WordProgress {
     }
 
     /**
+     * 「记住了」：新词第一次就点「认识」、当天没点过模糊 / 不认识，由 MainActivity 写第 0 字节。
+     * 之后复习时点「模糊 / 不认识」会清掉。已掌握（间隔 >= 21 天）是另一回事，别混。
+     */
+    public static boolean known(byte[] p, int id) {
+        if (p == null) return false;
+        int o = id * PER;
+        return o + 1 <= p.length && p[o] != 0;
+    }
+
+    public static void setKnown(byte[] p, int id, boolean v) {
+        if (p == null) return;
+        int o = id * PER;
+        if (o + 1 <= p.length) p[o] = (byte) (v ? 1 : 0);
+    }
+
+    /** 已学、记住了但还没到「已掌握」的词数（和已掌握不重叠，主页分开显示）。 */
+    public static int knownCount(byte[] p, int words) {
+        if (p == null) return 0;
+        int c = 0;
+        for (int i = 0; i < words; i++) {
+            if (!started(p, i)) continue;
+            if (interval(p, i) >= 21) continue;
+            if (p[i * PER] != 0) c++;
+        }
+        return c;
+    }
+
+    /**
      * 把 src 里「更推进」的词合并进 dst（原地改 dst）。
      *
      * 用在哪：「只复习」不会增加已学词数，但会把复习词的间隔/到期日往后推。

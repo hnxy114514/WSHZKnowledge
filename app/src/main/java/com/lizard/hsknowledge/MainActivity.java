@@ -13704,9 +13704,11 @@ public class MainActivity extends Activity {
         big.setTextColor(hasBook ? C_PRIMARY : C_SUB);
         card.addView(big);
         final int[] st = ready ? wordStats() : new int[]{0, 0, 0};
+        final int known = ready ? WordProgress.knownCount(wProg, wWords.size()) : 0;
         TextView sub = new TextView(this);
         if (ready) {
-            sub.setText("已掌握 " + st[0] + " · 学习中 " + st[1] + " · 未学 " + st[2]);
+            sub.setText("已掌握 " + st[0] + " · 记住了 " + known
+                    + " · 学习中 " + st[1] + " · 未学 " + st[2]);
         } else {
             sub.setText("先从下面选一本，再开始背");
         }
@@ -13758,7 +13760,7 @@ public class MainActivity extends Activity {
             if (st[0] == 0 && st[1] > 0) {
                 // 刚背的词间隔只有 1 天，全算「学习中」，这里说清口径，免得以为坏了
                 TextView note = new TextView(this);
-                note.setText("连着记住 6 次才算「已掌握」，刚背的都记在学习中");
+                note.setText("连着记住 6 次才算「已掌握」；新背时一次都没点「模糊/不认识」的词算「记住了」");
                 note.setTextSize(m.subtitleSize - 2.5f);
                 note.setTextColor(0xFF6A6A6A);
                 note.setPadding(0, dp(6), 0, 0);
@@ -14796,8 +14798,13 @@ public class MainActivity extends Activity {
                     setProgByte(i, 7, 0);
                 }
             }
+            // 「记住了」：新词第一次就点「认识」，说明没出现模糊 / 不认识
+            if (wasNew && q == 5) setProgByte(i, 0, 1);
+            // 复习时点「模糊」，不再算「记住了」
+            if (q == 3) setProgByte(i, 0, 0);
         } else {
             // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
+            setProgByte(i, 0, 0);   // 点过「不认识」，不再算「记住了」
             setProgByte(i, 6, Math.min(255, progByte(i, 6) + 1));
             reps = 0;
             interval = 1;
