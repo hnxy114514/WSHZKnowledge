@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
             S_ORDER = 23,
             // 单词：主页 / 背词 / 搜索 / 设置（都在英语科目里进，或从设置页进）
             S_WORD_HOME = 24, S_WORD_STUDY = 25, S_WORD_SEARCH = 26, S_WORD_SETTINGS = 27,
-            S_WORD_VOCAB = 28,   // 生词本
+            S_WORD_VOCAB = 28,   // 错词本
             S_WORD_SYNC = 29;    // 云端同步
     private static final int SCREEN_COUNT = 30;
     private int screen = S_SUBJECT;
@@ -11729,7 +11729,7 @@ public class MainActivity extends Activity {
     private boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
     private int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     private int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
-    private int wMode;                                      // 0 混合 / 1 只复习 / 2 生词本
+    private int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本
     private final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
     private Bitmap wPicBm;             // 当前词的助记图（翻面复用，避免每次重解码）
     private String wPicUrl;
@@ -12437,7 +12437,7 @@ public class MainActivity extends Activity {
 
     // ================= 单词：设置页（词书管理） =================
 
-    // ================= 单词：生词本 =================
+    // ================= 单词：错词本 =================
 
     private void buildWordVocabScreen() {
         wordVocabScroll = new OverScrollScrollView(this);
@@ -12486,14 +12486,16 @@ public class MainActivity extends Activity {
         final ArrayList<Integer> list = vocabIndexes();
         if (list.isEmpty()) {
             wordVocabInner.addView(grayTip(missToday.isEmpty()
-                    ? "还没有生词。背词时连着两次点「不认识」，那个词就会收到这里。"
-                    : "反复忘的词还没有。"), wrap());
+                    ? "错词本还是空的。今天点「不认识」或「模糊」的词会显示在「今天没记住」里；"
+                    + "连着忘两次以上的词会进「反复忘的」，刷会了自动移出。"
+                    : "反复忘的词还没有。连着忘两次以上才会收进这里。"), wrap());
             padInner(wordVocabInner);
             return;
         }
 
         wordVocabInner.addView(sectionHeader("反复忘的（" + list.size() + " 个）"), wrap());
-        wordVocabInner.addView(grayTip("忘过两次以上的词会收到这里，连着两次点「认识」刷会后自动移出。"),
+        wordVocabInner.addView(grayTip("连着忘两次以上的词会收进这里；刷这些词时连续两次点「认识」"
+                + "才算刷会、自动移出（中途点「模糊/不认识」会重新计数）。"),
                 wrap());
 
         TextView brush = wordBtn("刷这些词（" + list.size() + " 个）", true);
@@ -12511,7 +12513,7 @@ public class MainActivity extends Activity {
         padInner(wordVocabInner);
     }
 
-    /** 生词一行：左边词 + 第一条释义，右边忘了几次。点开看完整词条。 */
+    /** 错词一行：左边词 + 第一条释义，右边忘了几次。点开看完整词条。 */
     private View vocabRow(final int idx) {
         JSONObject o = readWordLine(idx);
         JSONObject w = (o == null) ? null : o.optJSONObject("content");
@@ -14077,7 +14079,7 @@ public class MainActivity extends Activity {
 
     private void openWordStudy() { openWordStudy(0); }
 
-    /** mode：0 复习+新词 / 1 只复习 / 2 生词本 / 3 长按继续 / 4 今日回顾。 */
+    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续 / 4 今日回顾。 */
     private void openWordStudy(int mode) {
         wMode = mode;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
@@ -14110,7 +14112,7 @@ public class MainActivity extends Activity {
         ArrayList<Integer> fresh = new ArrayList<Integer>();
 
         if (mode == 2) {
-            // 生词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
+            // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
             for (int i = 0; i < n; i++) if (progByte(i, 6) >= 2) due.add(i);
         } else {
             for (int i = 0; i < n; i++) {
@@ -14784,7 +14786,7 @@ public class MainActivity extends Activity {
             interval = next;
             reps = Math.min(255, reps + 1);
             wMissed.remove(i);      // 看过卡片答对了，下次回到选择题
-            // 生词本里连着两次点「认识」才移出；中途点模糊/不认识重新计数
+            // 错词本里连着两次点「认识」才移出；中途点模糊/不认识重新计数
             if (wMode == 2) {
                 if (q == 5) {
                     int hit = progByte(i, 7) + 1;
