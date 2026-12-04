@@ -190,6 +190,29 @@ final class WordCloud {
                     if (code >= 200 && code < 300) pushed++;
                     else if (failCode == 0) failCode = code;
                 }
+            } else if (l > 0) {
+                // 已学数相同：「只复习」不增加已学数，但会推进复习词的到期日。
+                // 单看数量分不出谁新，逐词合并，取更推进的那份（间隔大 / 到期晚 / 连对多）。
+                byte[] localP = readAll(new File(dictDir, id + ".prog"));
+                if (localP != null) {
+                    int[] code = new int[1];
+                    byte[] remoteP = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
+                    if (code[0] == 200 && remoteP != null
+                            && !java.util.Arrays.equals(localP, remoteP)) {
+                        byte[] mergedProg = localP.clone();
+                        if (WordProgress.mergeInto(mergedProg, remoteP)) {
+                            writeAll(new File(dictDir, id + ".prog"), mergedProg);
+                            pulled++;
+                        }
+                        if (!java.util.Arrays.equals(mergedProg, remoteP)) {
+                            int pc = req("PUT", base + PREFIX + id + ".prog", e, p, mergedProg, null);
+                            if (pc >= 200 && pc < 300) pushed++;
+                            else if (failCode == 0) failCode = pc;
+                        }
+                    } else if (code[0] != 200 && code[0] != 404 && failCode == 0) {
+                        failCode = code[0];
+                    }
+                }
             }
         }
 
@@ -289,6 +312,15 @@ final class WordCloud {
                 if (l < r) { skipped++; continue; }     // 云端更推进，别拿旧的盖掉
                 byte[] data = readAll(f);
                 if (data == null) { failed++; continue; }
+                // 已学数相同也要逐词比：复习只推进到期日、不增加已学数，
+                // 直接用本地文件 PUT 会把另一台设备刚复习的结果盖掉。
+                int[] rcode = new int[1];
+                byte[] remoteP = fetchBytesWithCode(base + PREFIX + f.getName(), e, p, rcode);
+                if (rcode[0] == 200 && remoteP != null
+                        && !java.util.Arrays.equals(data, remoteP)) {
+                    byte[] mergedProg = data.clone();
+                    if (WordProgress.mergeInto(mergedProg, remoteP)) data = mergedProg;
+                }
                 int code = req("PUT", base + PREFIX + f.getName(), e, p, data, null);
                 if (code >= 200 && code < 300) ok++;
                 else { failed++; if (failCode == 0) failCode = code; }

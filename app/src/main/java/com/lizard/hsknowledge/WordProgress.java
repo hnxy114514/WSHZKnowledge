@@ -159,6 +159,40 @@ public final class WordProgress {
         return new int[]{mastered, learned - mastered, words - learned};
     }
 
+    /**
+     * 把 src 里「更推进」的词合并进 dst（原地改 dst）。
+     *
+     * 用在哪：「只复习」不会增加已学词数，但会把复习词的间隔/到期日往后推。
+     * 两台设备 learned 数一样时，单看数量分不出谁新，只能逐词比进度；
+     * 间隔更大 / 到期更晚 / 连续记住次数更多的那个版本胜出。
+     *
+     * @return dst 是否被改动过
+     */
+    public static boolean mergeInto(byte[] dst, byte[] src) {
+        if (dst == null || src == null) return false;
+        int n = Math.min(dst.length, src.length) / PER;
+        boolean changed = false;
+        for (int i = 0; i < n; i++) {
+            if (moreAdvanced(src, i, dst, i)) {
+                System.arraycopy(src, i * PER, dst, i * PER, PER);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** a 的第 i 个词是否比 b 的第 j 个词更推进。 */
+    private static boolean moreAdvanced(byte[] a, int i, byte[] b, int j) {
+        int ai = interval(a, i), bi = interval(b, j);
+        if (ai != bi) return ai > bi;
+        int ad = due(a, i), bd = due(b, j);
+        if (ad != bd) return ad > bd;
+        int ar = reps(a, i), br = reps(b, j);
+        if (ar != br) return ar > br;
+        // 都相同时少忘一次算更稳住（lapse 小）
+        return lapse(a, i) < lapse(b, j);
+    }
+
     /** 一个 .prog 文件里学过的词数（按文件长度推词数）。读不到返回 0。 */
     public static int learnedInFile(java.io.File f) {
         if (f == null || !f.isFile()) return 0;
