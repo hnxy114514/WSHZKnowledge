@@ -11698,6 +11698,7 @@ public class MainActivity extends Activity {
     private byte[] wProg;                           // 进度：每词 8 字节
     private boolean wordIdxReady = false;
     private int wordDailyNew = 10;                  // 每日新词数
+    private int wordDailyReview = 50;               // 每日最多复习数，超出的顺延
     private static final java.util.regex.Pattern W_HEAD =
             java.util.regex.Pattern.compile("\"wordHead\"\\s*:\\s*\"([^\"]+)\"");
     /** buildWordIndex 里按字节找词头用，比正则快得多（不需要整行解码）。 */
@@ -11726,7 +11727,6 @@ public class MainActivity extends Activity {
     private int wDueCount;             // 前多少个是复习词
     private int wStage;                // 0 复习阶段 / 1 学习阶段
     private boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
-    private boolean wReviewMode;       // 回顾模式：只过今天没记住的词，不打卡、不再记错词
     private int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     private int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
     private int wMode;                                      // 0 混合 / 1 只复习 / 2 生词本
@@ -12043,6 +12043,7 @@ public class MainActivity extends Activity {
         curBook = null;
         for (WordBook b : wordBooks) if (b.id.equals(cur)) curBook = b;
         wordDailyNew = prefs.getInt("word_daily_new", 10);
+        wordDailyReview = prefs.getInt("word_daily_review", 50);
         // 测试期预置过复习词：任何版本启动都把假进度清掉（遍历所有已下载词书，不只当前那本），
         // 并把清理清单写进云端，另一台设备（手机）下次同步读到后也会清，避免脏数据来回弹。
         cleanupSeededWords();
@@ -12461,21 +12462,39 @@ public class MainActivity extends Activity {
         wordVocabInner.addView(makeBack("‹ 返回", new View.OnClickListener() {
             public void onClick(View v) { goBack(backTarget()); }
         }), wrapM());
-        wordVocabInner.addView(pageTitle("生词本"), wrap());
+        wordVocabInner.addView(pageTitle("错词本"), wrap());
 
         if (!ensureWordIndex()) {
             wordVocabInner.addView(grayTip("词书还没准备好，先去设置里下载一本。"), wrap());
             return;
         }
+
+        // 今天没记住的：只做查看，不再单独做一键回顾（背词时的重来轮已经回顾过了）
+        final ArrayList<Integer> missToday = reviewMissList();
+        if (!missToday.isEmpty()) {
+            wordVocabInner.addView(sectionHeader("今天没记住（" + missToday.size() + " 个）"), wrap());
+            wordVocabInner.addView(grayTip("今天背词时点「不认识/模糊」的词，只做查看；"
+                    + "背词时的重来轮已经帮你回顾过。"), wrap());
+            for (int i = 0; i < missToday.size(); i++) {
+                int idx = missToday.get(i);
+                if (idx >= 0 && idx < wWords.size()) {
+                    wordVocabInner.addView(vocabRow(idx), wrapGap(4));
+                }
+            }
+        }
+
         final ArrayList<Integer> list = vocabIndexes();
         if (list.isEmpty()) {
-            wordVocabInner.addView(grayTip("还没有生词。背词时连着两次点「不认识」，那个词就会收到这里。"), wrap());
+            wordVocabInner.addView(grayTip(missToday.isEmpty()
+                    ? "还没有生词。背词时连着两次点「不认识」，那个词就会收到这里。"
+                    : "反复忘的词还没有。"), wrap());
             padInner(wordVocabInner);
             return;
         }
 
-        wordVocabInner.addView(grayTip("忘过两次以上的词会收到这里，刷会了自动移出。共 "
-                + list.size() + " 个。"), wrap());
+        wordVocabInner.addView(sectionHeader("反复忘的（" + list.size() + " 个）"), wrap());
+        wordVocabInner.addView(grayTip("忘过两次以上的词会收到这里，连着两次点「认识」刷会后自动移出。"),
+                wrap());
 
         TextView brush = wordBtn("刷这些词（" + list.size() + " 个）", true);
         brush.setOnClickListener(new View.OnClickListener() {
@@ -12857,12 +12876,19 @@ public class MainActivity extends Activity {
                         askDailyNew();
                     }
                 }), wrapGap(5));
+        wordSettingInner.addView(valueRow("每天复习", "最多 " + wordDailyReview + " 个",
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        vibrate();
+                        askDailyReview();
+                    }
+                }), wrapGap(5));
 
         // 打开软件时如果今天还没背，弹一次提醒（一天只弹一次）
         wordSettingInner.addView(toggleRow("背单词提醒", "word_remind_on", false), wrapGap(5));
 
-        wordSettingInner.addView(grayTip("点上面那一行改数量（1～200）。到期复习优先，新词按这个数量追加；"
-                + "一天没背不会惩罚，到期词顺延。"), wrap());
+        wordSettingInner.addView(grayTip("点上面两行改数量（新词 1～200，复习 0～300）。到期复习优先，"
+                + "复习按上限先来、超出顺延到明天；一天没背不会惩罚。"), wrap());
 
         // 云端同步：背完自动推，不做手动导出导入
         wordSettingInner.addView(sectionHeader("云端同步"), wrap());
@@ -13359,6 +13385,27 @@ public class MainActivity extends Activity {
                 });
     }
 
+    /** 改每天复习上限。超出的到期词不丢，保持原到期日顺延到明天以后。 */
+    private void askDailyReview() {
+        apiInputDialog("每天最多复习多少", "0～300", String.valueOf(wordDailyReview), false, true, false,
+                new ApiTextSink() {
+                    public void onText(String v) {
+                        String t = (v == null ? "" : v.trim());
+                        int n;
+                        try {
+                            n = Integer.parseInt(t);
+                        } catch (Exception e) {
+                            toast("请填数字");
+                            return;
+                        }
+                        if (n < 0 || n > 300) { toast("请填 0～300 之间"); return; }
+                        wordDailyReview = n;
+                        prefs.edit().putInt("word_daily_review", n).apply();
+                        renderWordSettings();
+                    }
+                });
+    }
+
     // ================= 单词：云端拉取后刷新进度 =================
 
     /** 从云端拉回进度后，把当前词书的 .prog 重新读进内存，不重建索引。 */
@@ -13669,13 +13716,16 @@ public class MainActivity extends Activity {
         if (ready) {
             // 今日任务：把「还要背多少」摆在最显眼的位置，别让人点进去才知道
             int dueNow = countDue();
+            int dueShown = Math.min(dueNow,
+                    Math.max(0, wordDailyReview - reviewDoneToday()));
             int doneToday = wordNewToday();
             int quotaLeft = Math.max(0, wordDailyNew - doneToday);
             int freshToday = Math.min(quotaLeft, countFresh());
             TextView tl = new TextView(this);
             tl.setText("今日　新词 " + doneToday + "/" + wordDailyNew
                     + (freshToday > 0 ? "（还剩 " + freshToday + "）" : "（今日已背完）")
-                    + " · 复习 " + dueNow + " 个");
+                    + " · 复习 " + dueShown + " 个"
+                    + (dueNow > dueShown ? "（其余顺延）" : ""));
             tl.setTextSize(m.subtitleSize - 1f);
             tl.setTextColor(dueNow > 0 ? C_PRIMARY : C_TEXT);
             tl.setPadding(0, dp(6), 0, 0);
@@ -13706,7 +13756,7 @@ public class MainActivity extends Activity {
             if (st[0] == 0 && st[1] > 0) {
                 // 刚背的词间隔只有 1 天，全算「学习中」，这里说清口径，免得以为坏了
                 TextView note = new TextView(this);
-                note.setText("连着记住 4 次才算「已掌握」，刚背的都记在学习中");
+                note.setText("连着记住 6 次才算「已掌握」，刚背的都记在学习中");
                 note.setTextSize(m.subtitleSize - 2.5f);
                 note.setTextColor(0xFF6A6A6A);
                 note.setPadding(0, dp(6), 0, 0);
@@ -13787,10 +13837,11 @@ public class MainActivity extends Activity {
         });
         wordHomeInner.addView(start, wrapGap(6));
 
-        // 只复习：独立入口，只做到期的词，不掺新词
+        // 只复习：独立入口，只做到期的词，不掺新词；最多做到「每天复习」上限
         final int dueNow = ready ? countDue() : 0;
-        TextView review = wordBtn(dueNow > 0 ? "只复习 " + dueNow + " 个" : "今天没有要复习的", false);
-        if (dueNow == 0) {
+        final int dueShow = Math.min(dueNow, Math.max(0, wordDailyReview - reviewDoneToday()));
+        TextView review = wordBtn(dueNow > 0 ? "只复习 " + dueShow + " 个" : "今天没有要复习的", false);
+        if (dueShow == 0) {
             review.setTextColor(0xFF4A4A4A);
             review.setBackground(pill(0xFF141414));
         }
@@ -13804,27 +13855,11 @@ public class MainActivity extends Activity {
         });
         wordHomeInner.addView(review, wrapGap(6));
 
-        // 今日回顾：只看今天答错/模糊的词，不扣每日新词配额、不计打卡
+        // 错词本：今天没记住的只查看，反复忘的可以刷
         final int missNow = ready ? reviewMissList().size() : 0;
-        TextView todayReview = wordBtn(missNow > 0 ? "回顾今天没记住的 " + missNow + " 个" : "今天没有没记住的词", false);
-        if (missNow == 0) {
-            todayReview.setTextColor(0xFF4A4A4A);
-            todayReview.setBackground(pill(0xFF141414));
-        }
-        todayReview.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (curBook == null || !bookDownloaded(curBook)) { toast("先选一本单词书"); return; }
-                if (reviewMissList().isEmpty()) { toast("今天没有没记住的词"); return; }
-                openWordStudy(4);
-            }
-        });
-        wordHomeInner.addView(todayReview, wrapGap(6));
-
-        // 生词本：忘过两次以上的词
         final int vocabN = ready ? vocabIndexes().size() : 0;
-        TextView vocab = wordBtn(vocabN > 0 ? "生词本 " + vocabN + " 个" : "生词本（空）", false);
-        if (vocabN == 0) {
+        TextView vocab = wordBtn("错词本（今天 " + missNow + " · 反复 " + vocabN + "）", false);
+        if (missNow == 0 && vocabN == 0) {
             vocab.setTextColor(0xFF4A4A4A);
             vocab.setBackground(pill(0xFF141414));
         }
@@ -14045,7 +14080,6 @@ public class MainActivity extends Activity {
     /** mode：0 复习+新词 / 1 只复习 / 2 生词本 / 3 长按继续 / 4 今日回顾。 */
     private void openWordStudy(int mode) {
         wMode = mode;
-        wReviewMode = (mode == 4);
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
         // 此刻推本地旧进度会把别的设备刚背的覆盖掉。退出/背完时 autoPush 会推。
         startWordSession(mode);
@@ -14053,16 +14087,6 @@ public class MainActivity extends Activity {
 
     private void startWordSession(int mode) {
         if (!ensureWordIndex()) { toast("词书还没准备好"); return; }
-        // 今日回顾：队列就是今天答错/模糊过的词，不接云会话、不掺新词
-        if (wReviewMode) {
-            buildReviewQueue();
-            wQueuePos = 0;
-            wCurIdx = -1;
-            wFlipped = false;
-            showScreen(S_WORD_STUDY);
-            nextCard();
-            return;
-        }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
         if (wSessionRestored && wQueue != null && wQueuePos < wQueue.length) {
             wSessionRestored = false;
@@ -14094,6 +14118,19 @@ public class MainActivity extends Activity {
                 int reps = progByte(i, 5);
                 if (interval == 0 && reps == 0) fresh.add(i);
                 else if (progShort(i, 3) <= today) due.add(i);
+            }
+            // 到期日早的先还债；同一天到期的，先处理忘得多的（lapse 大）
+            java.util.Collections.sort(due, new java.util.Comparator<Integer>() {
+                public int compare(Integer a, Integer b) {
+                    int da = progShort(a, 3), db = progShort(b, 3);
+                    if (da != db) return da - db;
+                    return progByte(b, 6) - progByte(a, 6);
+                }
+            });
+            // 每天最多复习「复习上限」个（今天已经复习过的也扣掉），其余顺延
+            int reviewLeft = Math.max(0, wordDailyReview - reviewDoneToday());
+            if (reviewLeft < due.size()) {
+                due = new ArrayList<Integer>(due.subList(0, reviewLeft));
             }
         }
         // 每天的新词配额要扣掉今天已经学过的，否则一天能无限往下背；
@@ -14128,32 +14165,6 @@ public class MainActivity extends Activity {
         wMissed.clear();
     }
 
-    /** 回顾模式：队列 = 今天没记住的词，不掺新词、不看到期日、不扣配额。 */
-    private void buildReviewQueue() {
-        ArrayList<Integer> list = reviewMissList();
-        int n = wWords.size();
-        ArrayList<Integer> valid = new ArrayList<Integer>();
-        for (int i = 0; i < list.size(); i++) {
-            int idx = list.get(i);
-            if (idx >= 0 && idx < n) valid.add(idx);
-        }
-        wMainQueue = new int[valid.size()];
-        for (int i = 0; i < valid.size(); i++) wMainQueue[i] = valid.get(i);
-        wDueCount = 0;
-        wStage = 1;
-        wQueue = (wMainQueue.length > 0) ? wMainQueue : null;
-        wRetry = new int[Math.max(8, wMainQueue.length + 8)];
-        wRetryN = 0;
-        wRound = 1;
-        wStatDue = 0;
-        wStatFresh = wMainQueue.length;
-        wStatNewDone = 0;
-        wStatReviewDone = 0;
-        wStatHard = 0;
-        wCounted.clear();
-        wMissed.clear();
-    }
-
     /** 到期要复习的词数（首页用）。 */
     private int countDue() { return countDueAt(todayDay()); }
 
@@ -14167,7 +14178,7 @@ public class MainActivity extends Activity {
         return WordProgress.freshCount(wProg, wWords.size());
     }
 
-    /** {已掌握, 学习中, 未学}。掌握 = 间隔满 7 天（1→2→4→7，也就是连着记住 4 次）。 */
+    /** {已掌握, 学习中, 未学}。掌握 = 间隔满 21 天（到 30 天档，也就是连着记住 6 次）。 */
     private int[] wordStats() {
         return WordProgress.stats(wProg, wWords.size());
     }
@@ -14218,6 +14229,20 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("word_new_day", day).putInt("word_new_cnt", n + 1).apply();
     }
 
+    /** 今天已经复习了多少个到期词。跨天自动归零。 */
+    private int reviewDoneToday() {
+        if (prefs.getInt("word_review_done_day", 0) != todayDay()) return 0;
+        return prefs.getInt("word_review_done_cnt", 0);
+    }
+
+    private void bumpReviewDone() {
+        int day = todayDay();
+        int n = (prefs.getInt("word_review_done_day", 0) == day)
+                ? prefs.getInt("word_review_done_cnt", 0) : 0;
+        prefs.edit().putInt("word_review_done_day", day)
+                .putInt("word_review_done_cnt", n + 1).apply();
+    }
+
     private void addRetry(int idx) {
         if (wRetryN >= wRetry.length) {
             int[] t = new int[wRetry.length * 2];
@@ -14240,7 +14265,7 @@ public class MainActivity extends Activity {
                 wQueue = java.util.Arrays.copyOf(wRetry, wRetryN);
                 wRetryN = 0;
                 wQueuePos = 0;
-                toast((wReviewMode ? "回顾" : (wStage == 0 ? "复习" : "学习")) + " 第 " + wRound + " 轮 · "
+                toast((wStage == 0 ? "复习" : "学习") + " 第 " + wRound + " 轮 · "
                         + wQueue.length + " 个还不熟的");
             } else if (wStage == 0 && wDueCount < (wMainQueue == null ? 0 : wMainQueue.length)) {
                 // 复习阶段结束，进学习阶段
@@ -14300,11 +14325,9 @@ public class MainActivity extends Activity {
 
         int total = (wQueue == null) ? 0 : wQueue.length;
         if (finished || total == 0) {
-            if (total > 0 && !wReviewMode) doCheckin();   // 走到「背完了」这一页才算今天打过卡；回顾不算
-            if (wReviewMode) clearReviewMiss();           // 回顾完就清清单，避免反复出现
+            if (total > 0) doCheckin();   // 走到「背完了」这一页才算今天打过卡
             TextView done = new TextView(this);
-            done.setText(wReviewMode ? "今天没记住的都回顾完了"
-                    : (total == 0 ? "今天没有要背的词" : "今天的都背完了"));
+            done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
             done.setTextSize(m.backSize);
             done.setTextColor(C_PRIMARY);
             done.setGravity(Gravity.CENTER);
@@ -14313,13 +14336,6 @@ public class MainActivity extends Activity {
             TextView tip = new TextView(this);
             if (total == 0) {
                 tip.setText("去设置里换一本词书，或者明天再来。");
-            } else if (wReviewMode) {
-                StringBuilder sb = new StringBuilder();
-                sb.append("回顾了 ").append(total).append(" 个");
-                if (wStatHard > 0) sb.append("，其中 ").append(wStatHard).append(" 次还是没记住");
-                sb.append("\n明天要复习 ").append(countDueAt(todayDay() + 1)).append(" 个");
-                tip.setText(sb.toString());
-                tip.setLineSpacing(dp(2), 1.2f);
             } else {
                 StringBuilder sb = new StringBuilder();
                 if (wStatReviewDone > 0) sb.append("复习 ").append(wStatReviewDone).append(" 个");
@@ -14328,7 +14344,12 @@ public class MainActivity extends Activity {
                     sb.append("新学 ").append(wStatNewDone).append(" 个");
                 }
                 if (wStatHard > 0) sb.append(" · ").append(wStatHard).append(" 次没记住");
-                sb.append("\n明天要复习 ").append(countDueAt(todayDay() + 1)).append(" 个");
+                int tomorrowDue = countDueAt(todayDay() + 1);
+                sb.append("\n明天要复习 ").append(tomorrowDue).append(" 个");
+                if (tomorrowDue > wordDailyReview) {
+                    sb.append("（先做 ").append(wordDailyReview).append(" 个）");
+                }
+                if (wStatHard > 0) sb.append("\n没记住的已经记进错词本");
                 tip.setText(sb.toString());
                 tip.setLineSpacing(dp(2), 1.2f);
             }
@@ -14337,25 +14358,6 @@ public class MainActivity extends Activity {
             tip.setGravity(Gravity.CENTER);
             tip.setPadding(dp(12), 0, dp(12), dp(16));
             wordStudyInner.addView(tip, wrap());
-            if (!wReviewMode) {
-                final int missLeft = reviewMissList().size();
-                if (missLeft > 0) {
-                    TextView rv = new TextView(this);
-                    rv.setText("回顾刚才没记住的 " + missLeft + " 个");
-                    rv.setTextSize(m.subtitleSize);
-                    rv.setGravity(Gravity.CENTER);
-                    rv.setPadding(dp(10), dp(10), dp(10), dp(10));
-                    rv.setTextColor(C_PRIMARY);
-                    rv.setBackground(clickBg(C_PILL));
-                    rv.setOnClickListener(new View.OnClickListener() {
-                        public void onClick(View v) {
-                            vibrate();
-                            openWordStudy(4);
-                        }
-                    });
-                    wordStudyInner.addView(rv, wrap());
-                }
-            }
             TextView back = new TextView(this);
             back.setText("回到背单词");
             back.setTextSize(m.subtitleSize);
@@ -14366,7 +14368,7 @@ public class MainActivity extends Activity {
             back.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { goBack(S_WORD_HOME); }
             });
-            wordStudyInner.addView(back, wrap());
+            wordStudyInner.addView(back, wrapGap(6));
             padInner(wordStudyInner);
             return;
         }
@@ -14374,9 +14376,7 @@ public class MainActivity extends Activity {
         // 顶部进度：复习阶段和学习阶段各算各的，不再混成一个总数
         TextView prog = new TextView(this);
         String prefix;
-        if (wReviewMode) {
-            prefix = "回顾 ";
-        } else if (wStage == 0) {
+        if (wStage == 0) {
             prefix = (wRound > 1) ? ("复习 第 " + wRound + " 轮 · ") : "复习 ";
         } else {
             prefix = "第 " + wRound + " 轮 · ";
@@ -14784,8 +14784,16 @@ public class MainActivity extends Activity {
             interval = next;
             reps = Math.min(255, reps + 1);
             wMissed.remove(i);      // 看过卡片答对了，下次回到选择题
-            // 生词本里点「认识」就是刷会了，直接移出生词本
-            if (wMode == 2 && q == 5) setProgByte(i, 6, 0);
+            // 生词本里连着两次点「认识」才移出；中途点模糊/不认识重新计数
+            if (wMode == 2) {
+                if (q == 5) {
+                    int hit = progByte(i, 7) + 1;
+                    if (hit >= 2) { setProgByte(i, 6, 0); setProgByte(i, 7, 0); }
+                    else setProgByte(i, 7, hit);
+                } else {
+                    setProgByte(i, 7, 0);
+                }
+            }
         } else {
             // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
             setProgByte(i, 6, Math.min(255, progByte(i, 6) + 1));
@@ -14794,7 +14802,7 @@ public class MainActivity extends Activity {
             addRetry(i);
             wMissed.add(i);         // 下一轮先给卡片看释义，不连着考
             wStatHard++;
-            if (!wReviewMode) markReviewMiss(i);   // 记进「今日回顾」清单
+            markReviewMiss(i);   // 记进错词本「今天」段
         }
 
         setProgShort(i, 1, interval);
@@ -14806,7 +14814,8 @@ public class MainActivity extends Activity {
 
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (wCounted.add(i)) {
-            if (wasNew) { wStatNewDone++; bumpNewToday(); } else wStatReviewDone++;
+            if (wasNew) { wStatNewDone++; bumpNewToday(); }
+            else { wStatReviewDone++; if (wStage == 0) bumpReviewDone(); }
         }
         wQueuePos++;
         nextCard();

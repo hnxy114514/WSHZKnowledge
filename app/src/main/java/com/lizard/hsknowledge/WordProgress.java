@@ -147,14 +147,14 @@ public final class WordProgress {
         return c;
     }
 
-    /** {已掌握, 学习中, 未学}。掌握 = 间隔满 7 天（1→2→4→7，连着记住 4 次）。 */
+    /** {已掌握, 学习中, 未学}。掌握 = 间隔满 21 天（连对到 30 天档，即连着记住 6 次）。 */
     public static int[] stats(byte[] p, int words) {
         if (p == null) return new int[]{0, 0, words};
         int learned = 0, mastered = 0;
         for (int i = 0; i < words; i++) {
             if (!started(p, i)) continue;
             learned++;
-            if (interval(p, i) >= 7) mastered++;
+            if (interval(p, i) >= 21) mastered++;
         }
         return new int[]{mastered, learned - mastered, words - learned};
     }
