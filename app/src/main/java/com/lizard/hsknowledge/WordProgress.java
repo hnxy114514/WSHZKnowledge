@@ -9,7 +9,9 @@ package com.lizard.hsknowledge;
  *   字节 3～4：到期日 due（todayDay() 的序号）
  *   字节 5   ：连续记住次数 reps
  *   字节 6   ：忘过次数 lapse
- *   字节 0、7：保留
+ *   字节 0   ：记住了（新词第一次点认识且当天没模糊过）
+ *   字节 7   ：学习时长（秒，合并取大）；生词本里也当连续认识次数
+ *   字节 3 的最高位：测试期预置词标记（4.2.14 起，清理清单用）
  * </pre>
  * interval == 0 且 reps == 0 表示还没学过。
  *
@@ -221,8 +223,10 @@ public final class WordProgress {
                 byte known = (byte) ((aStarted && bStarted)
                         ? (dst[off] & src[off]) : (dst[off] | src[off]));
                 if (dst[off] != known) { dst[off] = known; changed = true; }
-                if (!moreAdvanced(dst, i, src, i) && src[off + 6] > dst[off + 6]) {
-                    dst[off + 6] = src[off + 6];   // 并列时也保留更大的遗忘次数
+                // 忘过几次是累计事实，谁更推进都取大的；否则「这台忘了两次」会被
+                // 「那台没忘」的旧记录洗掉，错词本里就少一个词
+                if (src[off + 6] > dst[off + 6]) {
+                    dst[off + 6] = src[off + 6];
                     changed = true;
                 }
                 int sec = Math.max(getByte(dst, i, 7), getByte(src, i, 7));

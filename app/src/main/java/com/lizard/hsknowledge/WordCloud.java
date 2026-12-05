@@ -396,32 +396,7 @@ final class WordCloud {
 
     /** 把「今日」对象规范化成字符串，用来判断合并前后有没有真的变化。 */
     private static String canonToday(JSONObject t) {
-        if (t == null || t.length() == 0) return "";
-        StringBuilder sb = new StringBuilder();
-        sb.append(t.optInt("day", 0)).append('|')
-                .append(t.optInt("new", 0)).append('|')
-                .append(t.optInt("review", 0)).append('|')
-                .append(t.optInt("reviewTotal", 0));
-        appendMap(sb, t.optJSONObject("newIds"));
-        appendMap(sb, t.optJSONObject("miss"));
-        return sb.toString();
-    }
-
-    private static void appendMap(StringBuilder sb, JSONObject m) {
-        if (m == null) return;
-        sb.append('#');
-        java.util.TreeSet<String> keys = new java.util.TreeSet<String>();
-        Iterator<?> it = m.keys();
-        while (it.hasNext()) keys.add(String.valueOf(it.next()));
-        for (String k : keys) {
-            sb.append(k).append(':');
-            JSONArray a = m.optJSONArray(k);
-            if (a == null) continue;
-            java.util.TreeSet<Integer> vals = new java.util.TreeSet<Integer>();
-            for (int i = 0; i < a.length(); i++) vals.add(a.optInt(i));
-            for (Integer v : vals) sb.append(v).append(',');
-            sb.append(';');
-        }
+        return WordDayStats.canonToday(t);
     }
 
     // ── 清空背诵记录 ──────────────────────────────────────────
@@ -744,178 +719,17 @@ final class WordCloud {
 
     /** 把本地 prefs 的「今天」读成 JSON；没有今天的记录就返回空对象。 */
     static JSONObject readToday(Context c) {
-        JSONObject t = new JSONObject();
-        try {
-            int today = localDay();
-            int nd = prefs(c).getInt("word_new_day", 0);
-            // 复习计数写在 word_review_done_day，不能拿「错词清单日」word_review_day 来判断，
-            // 否则错词清单一空，今天复习过的数就会被当成 0 清掉。
-            int rd = prefs(c).getInt("word_review_done_day", 0);
-            int rtd = prefs(c).getInt("word_review_total_day", 0);
-            if (nd != today && rd != today && rtd != today) return t;
-            t.put("day", today);
-            t.put("new", nd == today ? prefs(c).getInt("word_new_cnt", 0) : 0);
-            t.put("review", rd == today ? prefs(c).getInt("word_review_done_cnt", 0) : 0);
-            t.put("reviewTotal", rtd == today ? prefs(c).getInt("word_review_total", 0) : 0);
-            JSONObject newIds = new JSONObject();
-            JSONObject miss = new JSONObject();
-            for (Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
-                String k = en.getKey();
-                if (!(en.getValue() instanceof String)) continue;
-                if (k.startsWith("word_new_ids_")) {
-                    JSONArray a = safeArr((String) en.getValue());
-                    if (a != null && a.length() > 0) newIds.put(k.substring(13), a);
-                } else if (k.startsWith("word_review_") && !isTodayScalar(k)
-                        && !k.startsWith("word_review_day_")) {
-                    // 每本词书的错词清单带自己的日期，昨天的清单不能当成今天的同步出去
-                    String book = k.substring(12);
-                    int bookDay = prefs(c).getInt("word_review_day_" + book, today);
-                    if (bookDay != today) continue;
-                    JSONArray a = safeArr((String) en.getValue());
-                    if (a != null && a.length() > 0) miss.put(book, a);
-                }
-            }
-            t.put("newIds", newIds);
-            t.put("miss", miss);
-        } catch (Throwable ignored) { }
-        return t;
-    }
-
-    private static boolean isTodayScalar(String k) {
-        return k.equals("word_review_day") || k.equals("word_review_done_day")
-                || k.equals("word_review_done_cnt") || k.equals("word_review_total")
-                || k.equals("word_review_total_day");
-    }
-
-    private static JSONArray safeArr(String s) {
-        try {
-            return new JSONArray(s);
-        } catch (Throwable t) {
-            return null;
-        }
+        return WordDayStats.readToday(c);
     }
 
     /** 合并两份 today：day 不同取新的；同一天计数取大、清单取并集。 */
     static JSONObject mergeToday(JSONObject a, JSONObject b) {
-        if (a == null || a.length() == 0) return b;
-        if (b == null || b.length() == 0) return a;
-        int da = a.optInt("day", 0), db = b.optInt("day", 0);
-        if (da == 0) return b;
-        if (db == 0) return a;
-        if (da != db) return da > db ? a : b;
-        try {
-            JSONObject out = new JSONObject();
-            out.put("day", da);
-            JSONObject newIds = unionMap(a.optJSONObject("newIds"), b.optJSONObject("newIds"));
-            int unionNew = countIds(newIds);
-            // 两台设备同一天各背一半时，单取 max 会少算；用并集词数兜底
-            // （旧版没记清单时并集是 0，max 仍然有效）
-            out.put("new", Math.max(Math.max(a.optInt("new", 0), b.optInt("new", 0)), unionNew));
-            out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
-            out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
-            out.put("newIds", newIds);
-            out.put("miss", unionMap(a.optJSONObject("miss"), b.optJSONObject("miss")));
-            return out;
-        } catch (Throwable t) {
-            return a;
-        }
-    }
-
-    /** 数一个 {书: [词号]} 里所有词号的总数。 */
-    private static int countIds(JSONObject m) {
-        if (m == null) return 0;
-        int c = 0;
-        Iterator<?> it = m.keys();
-        while (it.hasNext()) {
-            JSONArray a = m.optJSONArray(String.valueOf(it.next()));
-            if (a != null) c += a.length();
-        }
-        return c;
-    }
-
-    /** 两个 {书: [词号]} 按书取并集去重。 */
-    private static JSONObject unionMap(JSONObject a, JSONObject b) throws Exception {
-        JSONObject out = new JSONObject();
-        java.util.LinkedHashSet<String> books = new java.util.LinkedHashSet<String>();
-        if (a != null) {
-            Iterator<?> it = a.keys();
-            while (it.hasNext()) books.add(String.valueOf(it.next()));
-        }
-        if (b != null) {
-            Iterator<?> it = b.keys();
-            while (it.hasNext()) books.add(String.valueOf(it.next()));
-        }
-        for (String book : books) {
-            JSONArray outArr = new JSONArray();
-            java.util.TreeSet<Integer> seen = new java.util.TreeSet<Integer>();
-            addIds(seen, a == null ? null : a.optJSONArray(book));
-            addIds(seen, b == null ? null : b.optJSONArray(book));
-            for (Integer v : seen) outArr.put(v);
-            if (outArr.length() > 0) out.put(book, outArr);
-        }
-        return out;
-    }
-
-    private static void addIds(java.util.TreeSet<Integer> seen, JSONArray a) {
-        if (a == null) return;
-        for (int i = 0; i < a.length(); i++) {
-            int v = a.optInt(i, -1);
-            if (v >= 0) seen.add(v);
-        }
+        return WordDayStats.mergeToday(a, b);
     }
 
     /** 把合并好的 today 写回本地 prefs（只应用今天的；跨天直接丢弃）。 */
     static void applyToday(Context c, JSONObject t) {
-        if (t == null) return;
-        int day = t.optInt("day", 0);
-        if (day != localDay()) return;
-        try {
-            SharedPreferences.Editor ed = prefs(c).edit();
-            ed.putInt("word_new_day", day).putInt("word_new_cnt", t.optInt("new", 0));
-            ed.putInt("word_review_day", day)
-                    .putInt("word_review_done_day", day)
-                    .putInt("word_review_done_cnt", t.optInt("review", 0))
-                    .putInt("word_review_total_day", day)
-                    .putInt("word_review_total", t.optInt("reviewTotal", 0));
-            JSONObject newIds = t.optJSONObject("newIds");
-            if (newIds != null) {
-                Iterator<?> it = newIds.keys();
-                while (it.hasNext()) {
-                    String book = String.valueOf(it.next());
-                    JSONArray a = newIds.optJSONArray(book);
-                    if (a != null) ed.putString("word_new_ids_" + book, a.toString());
-                }
-            }
-            JSONObject miss = t.optJSONObject("miss");
-            if (miss != null) {
-                Iterator<?> it = miss.keys();
-                while (it.hasNext()) {
-                    String book = String.valueOf(it.next());
-                    JSONArray a = miss.optJSONArray(book);
-                    if (a != null) {
-                        ed.putString("word_review_" + book, a.toString());
-                        ed.putInt("word_review_day_" + book, day);   // 清单自己的日期
-                    }
-                }
-            }
-            // 今天清单里没有的书：清掉「今天」的旧残留，别把昨天的清单串到明天
-            for (Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
-                String k = en.getKey();
-                if (k.startsWith("word_review_day_")) {          // 这些是 int 值
-                    if (miss == null || !miss.has(k.substring(16))) ed.remove(k);
-                    continue;
-                }
-                if (!(en.getValue() instanceof String)) continue;
-                if (k.startsWith("word_new_ids_") && (newIds == null || !newIds.has(k.substring(13)))) {
-                    ed.remove(k);
-                }
-                if (k.startsWith("word_review_") && !isTodayScalar(k)
-                        && (miss == null || !miss.has(k.substring(12)))) {
-                    ed.remove(k);
-                }
-            }
-            ed.apply();
-        } catch (Throwable ignored) { }
+        WordDayStats.applyToday(c, t);
     }
 
     // ── 统计 ──────────────────────────────────────────────────

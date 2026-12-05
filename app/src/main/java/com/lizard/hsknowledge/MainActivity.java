@@ -13335,6 +13335,7 @@ public class MainActivity extends Activity {
     }
 
     private long wSessionTs;   // 会话最后一次真实修改的时间（不是序列化时间）
+    private int wSessionMode;  // 云端会话当时的模式（0 混合 / 1 只复习 / 2 错词本 / 3 继续）
 
     /** 把「背到哪了」打包成 JSON，跟进度一起走云端。 */
     private String buildSessionJson() {
@@ -13354,10 +13355,13 @@ public class MainActivity extends Activity {
             o.put("statReviewDone", wStatReviewDone);
             o.put("statHard", wStatHard);
             // 没背到一半时 ts=0：云端有进行中的会话才拉得下来；serialize 时间不能当修改时间用
-            boolean activeSession = wQueue != null && wQueuePos < wQueue.length;
+            boolean activeSession = WordSession.active(wQueue, wQueuePos,
+                    !wCounted.isEmpty() || wStatNewDone + wStatReviewDone > 0);
             o.put("ts", activeSession ? (wSessionTs > 0 ? wSessionTs : System.currentTimeMillis()) : 0);
             // 有没有背到一半：云端合并时只认「有进行中的会话」，手机空会话不会把手表的覆盖掉
-            o.put("active", wQueue != null && wQueuePos < wQueue.length);
+            o.put("active", activeSession);
+            // 记下这次背的模式：只有复习/错词本/混合各自接续，别拿只复习去接混合会话
+            o.put("mode", wMode);
             return o.toString();
         } catch (Throwable t) {
             return null;
@@ -13383,14 +13387,17 @@ public class MainActivity extends Activity {
             org.json.JSONObject o = new org.json.JSONObject(json);
             if (!curBook.id.equals(o.optString("book"))) return;
             // 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉
-            long ts = o.optLong("ts", 0);
-            if (ts > 0 && System.currentTimeMillis() - ts > 2L * 86400000L) return;
+            long ts = WordSession.ts(o);
+            if (WordSession.expired(ts)) return;
             int[] main = toIntArray(o.optJSONArray("main"));
             int[] queue = toIntArray(o.optJSONArray("queue"));
             int[] retry = toIntArray(o.optJSONArray("retry"));
             // 词书可能更新过（词数变了），越界下标直接当无效会话，避免闪退
             if (!inRange(main) || !inRange(queue) || !inRange(retry)) return;
 
+            wSessionMode = WordSession.mode(o);
+            wCounted.clear();
+            wMissed.clear();
             wStage = o.optInt("stage", 1);
             wRound = o.optInt("round", 1);
             wDueCount = o.optInt("dueCount", 0);
@@ -13714,14 +13721,7 @@ public class MainActivity extends Activity {
         bookProg(b.id).delete();
         // 这本今天的所有记录一起清（新词数、复习数、错词清单），今日计数要跟着减回去，
         // 否则清掉一本后主页还显示「今天记住 3 个」，那 3 个已经不存在了
-        int removedNew = arrLen(prefs.getString("word_new_ids_" + b.id, ""));
-        android.content.SharedPreferences.Editor ed = prefs.edit()
-                .remove("word_new_ids_" + b.id)
-                .remove("word_review_" + b.id);
-        if (prefs.getInt("word_new_day", 0) == todayDay()) {
-            ed.putInt("word_new_cnt", Math.max(0, prefs.getInt("word_new_cnt", 0) - removedNew));
-        }
-        ed.apply();
+        WordDayStats.removeBook(this, b.id);
         // 记下「这本书什么时候清的」：下一次同步会把云端这本归零，
         // 另一台设备读到这个时间戳也会跟着清，不会再把旧进度拉回来
         try {
@@ -13736,7 +13736,7 @@ public class MainActivity extends Activity {
             // 会话也一起清掉：否则下次推送又把「背到一半」的旧队列传上云
             resetWordSession();
             // 今日新词额度也一起归零，否则清空后今天一个都背不了
-            prefs.edit().remove("word_new_day").remove("word_new_cnt").apply();
+            prefs.edit().remove(WordDayStats.K_NEW_DAY).remove(WordDayStats.K_NEW_CNT).apply();
             if (screen == S_WORD_STUDY) goBack(S_WORD_HOME);
             ensureWordIndex();       // 重新读索引 + 建全 0 的进度
         }
@@ -14129,51 +14129,20 @@ public class MainActivity extends Activity {
 
     // ---- 今日回顾：只记当天「没记住 / 模糊」的词，按词书分开，跨天自动作废 ----
 
-    private String reviewKey() {
-        String id = (curBook == null) ? "" : curBook.id;
-        return "word_review_" + id;
-    }
-
-    private String reviewDayKey() {
-        String id = (curBook == null) ? "" : curBook.id;
-        return "word_review_day_" + id;
-    }
-
     private ArrayList<Integer> reviewMissList() {
-        ArrayList<Integer> out = new ArrayList<Integer>();
-        boolean today = prefs.getInt(reviewDayKey(), 0) == todayDay();
-        // 兼容旧版只写全局日期键的清单（升级后第一天）
-        if (!today && prefs.getInt("word_review_day", 0) != todayDay()) return out;
-        String raw = prefs.getString(reviewKey(), "");
-        if (raw.length() == 0) return out;
-        try {
-            org.json.JSONArray a = new org.json.JSONArray(raw);
-            for (int i = 0; i < a.length(); i++) {
-                int idx = a.optInt(i, -1);
-                if (idx >= 0 && !out.contains(idx)) out.add(idx);
-            }
-        } catch (Throwable ignored) { }
-        return out;
+        return WordDayStats.missList(this, curBook == null ? "" : curBook.id);
     }
 
     private void markReviewMiss(int idx) {
-        ArrayList<Integer> list = reviewMissList();
-        if (idx < 0 || list.contains(idx)) return;
-        list.add(idx);
-        saveReviewMiss(list);
+        if (curBook != null) WordDayStats.markMiss(this, curBook.id, idx);
     }
 
     private void saveReviewMiss(ArrayList<Integer> list) {
-        org.json.JSONArray a = new org.json.JSONArray();
-        for (int i = 0; i < list.size(); i++) a.put(list.get(i));
-        // 按书分日期；全局日期键留着，让还没升级的旧版 App 也能显示今天的错词
-        prefs.edit().putInt("word_review_day", todayDay())
-                .putInt(reviewDayKey(), todayDay())
-                .putString(reviewKey(), a.toString()).apply();
+        if (curBook != null) WordDayStats.saveMiss(this, curBook.id, list);
     }
 
     private void clearReviewMiss() {
-        prefs.edit().remove(reviewKey()).apply();
+        if (curBook != null) WordDayStats.clearMiss(this, curBook.id);
     }
 
     // ================= 单词：背词卡片 =================
@@ -14209,6 +14178,7 @@ public class MainActivity extends Activity {
         wFlipped = false;
         wSessionRestored = false;
         wSessionTs = 0;
+        wSessionMode = 0;
         wCounted.clear();
         wMissed.clear();
         wStatDue = 0;
@@ -14229,7 +14199,9 @@ public class MainActivity extends Activity {
     private void startWordSession(int mode) {
         if (!ensureWordIndex()) { toast("词书还没准备好"); return; }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
-        if (wSessionRestored && wQueue != null && wQueuePos < wQueue.length) {
+        // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
+        if (wSessionRestored && wQueue != null && wQueuePos < wQueue.length
+                && (wSessionMode < 0 || mode == 3 || wSessionMode == mode)) {
             wSessionRestored = false;
             wMode = mode;
             showScreen(S_WORD_STUDY);
@@ -14253,7 +14225,7 @@ public class MainActivity extends Activity {
         if (mode == 2) {
             // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
             for (int i = 0; i < n; i++) if (progByte(i, 6) >= 2) due.add(i);
-            bumpReviewTotal(reviewDoneToday() + due.size());
+            // 错词本不算进「今日复习计划」，否则主页会显示「今天复习 100 个」这种怪数字
         } else {
             for (int i = 0; i < n; i++) {
                 int interval = progShort(i, 1);
@@ -14362,57 +14334,34 @@ public class MainActivity extends Activity {
 
     /** 今天已经学了多少个新词。跨天自动归零。 */
     private int wordNewToday() {
-        int day = prefs.getInt("word_new_day", 0);
-        if (day != todayDay()) return 0;
-        return prefs.getInt("word_new_cnt", 0);
+        return WordDayStats.newCount(this);
     }
 
     private void bumpNewToday() {
-        int day = todayDay();
-        int n = (prefs.getInt("word_new_day", 0) == day) ? prefs.getInt("word_new_cnt", 0) : 0;
-        prefs.edit().putInt("word_new_day", day).putInt("word_new_cnt", n + 1).apply();
+        WordDayStats.bumpNew(this);
     }
 
     /** 今天已经复习了多少个到期词。跨天自动归零。 */
     private int reviewDoneToday() {
-        if (prefs.getInt("word_review_done_day", 0) != todayDay()) return 0;
-        return prefs.getInt("word_review_done_cnt", 0);
+        return WordDayStats.reviewDone(this);
     }
 
     private void bumpReviewDone() {
-        int day = todayDay();
-        int n = (prefs.getInt("word_review_done_day", 0) == day)
-                ? prefs.getInt("word_review_done_cnt", 0) : 0;
-        prefs.edit().putInt("word_review_done_day", day)
-                .putInt("word_review_done_cnt", n + 1).apply();
+        WordDayStats.bumpReviewDone(this);
     }
 
     /** 今天计划复习多少个（已复习 + 今天还能复习的），跨设备取大的。 */
     private int wordReviewTotalToday() {
-        if (prefs.getInt("word_review_total_day", 0) != todayDay()) return 0;
-        return prefs.getInt("word_review_total", 0);
+        return WordDayStats.reviewTotal(this);
     }
 
     private void bumpReviewTotal(int plan) {
-        if (plan <= wordReviewTotalToday()) return;
-        prefs.edit().putInt("word_review_total_day", todayDay())
-                .putInt("word_review_total", plan).apply();
+        WordDayStats.bumpReviewTotal(this, plan);
     }
 
     /** 今天新学过的词号（本词书），跨设备同步后是并集。 */
     private ArrayList<Integer> todayNewIds() {
-        ArrayList<Integer> out = new ArrayList<Integer>();
-        if (curBook == null || prefs.getInt("word_new_day", 0) != todayDay()) return out;
-        String raw = prefs.getString("word_new_ids_" + curBook.id, "");
-        if (raw.length() == 0) return out;
-        try {
-            org.json.JSONArray a = new org.json.JSONArray(raw);
-            for (int i = 0; i < a.length(); i++) {
-                int idx = a.optInt(i, -1);
-                if (idx >= 0) out.add(idx);
-            }
-        } catch (Throwable ignored) { }
-        return out;
+        return WordDayStats.newIds(this, curBook == null ? "" : curBook.id);
     }
 
     /** 今天新学的词里，从头到尾没点过「模糊/不认识」的个数。 */
@@ -14426,20 +14375,7 @@ public class MainActivity extends Activity {
 
     /** 记下今天新学的词号：统计「记住 X/今天新学数」用。 */
     private void markNewLearned(int idx) {
-        if (curBook == null || idx < 0) return;
-        try {
-            org.json.JSONArray a;
-            if (prefs.getInt("word_new_day", 0) == todayDay()) {
-                String raw = prefs.getString("word_new_ids_" + curBook.id, "");
-                a = raw.length() > 0 ? new org.json.JSONArray(raw) : new org.json.JSONArray();
-            } else {
-                a = new org.json.JSONArray();
-            }
-            for (int i = 0; i < a.length(); i++) if (a.optInt(i, -1) == idx) return;
-            a.put(idx);
-            prefs.edit().putInt("word_new_day", todayDay())
-                    .putString("word_new_ids_" + curBook.id, a.toString()).apply();
-        } catch (Throwable ignored) { }
+        if (curBook != null) WordDayStats.markNewLearned(this, curBook.id, idx);
     }
 
     private void addRetry(int idx) {
