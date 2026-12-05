@@ -201,27 +201,57 @@ public final class WordProgress {
         int n = Math.min(dst.length, src.length) / PER;
         boolean changed = false;
         for (int i = 0; i < n; i++) {
+            int off = i * PER;
             if (moreAdvanced(src, i, dst, i)) {
-                // 整词跟随：第 0 字节（「记住了」）也以更推进的那份为准
-                System.arraycopy(src, i * PER, dst, i * PER, PER);
+                // 整词跟随更推进的 src；「记住过」一边没学就取学过的、两边都学取 AND；
+                // 遗忘次数取更大的（别把「忘过」洗掉）；学习时长也取更大的。
+                boolean aStarted = started(dst, i), bStarted = started(src, i);
+                byte known = (byte) ((aStarted && bStarted)
+                        ? (dst[off] & src[off]) : (dst[off] | src[off]));
+                int lap = Math.max(lapse(dst, i), lapse(src, i));
+                int sec = Math.max(getByte(dst, i, 7), getByte(src, i, 7));
+                System.arraycopy(src, off, dst, off, PER);
+                dst[off] = known;
+                setLapse(dst, i, lap);
+                setByte(dst, i, 7, sec);
                 changed = true;
-            } else if (!moreAdvanced(dst, i, src, i) && dst[i * PER] != src[i * PER]) {
-                // 进度并列时「记住了」取并集：一台认为记住就算记住，换设备别丢
-                if (src[i * PER] != 0) {
-                    dst[i * PER] = 1;
+            } else {
+                // 并列或 dst 更推进：known 按同样规则合并，禁止「一边记住」把忘过的词复活
+                boolean aStarted = started(dst, i), bStarted = started(src, i);
+                byte known = (byte) ((aStarted && bStarted)
+                        ? (dst[off] & src[off]) : (dst[off] | src[off]));
+                if (dst[off] != known) { dst[off] = known; changed = true; }
+                if (!moreAdvanced(dst, i, src, i) && src[off + 6] > dst[off + 6]) {
+                    dst[off + 6] = src[off + 6];   // 并列时也保留更大的遗忘次数
                     changed = true;
                 }
+                int sec = Math.max(getByte(dst, i, 7), getByte(src, i, 7));
+                if (sec != getByte(dst, i, 7)) { setByte(dst, i, 7, sec); changed = true; }
             }
         }
         return changed;
     }
 
+    /** 本地日号，口径与 MainActivity.todayDay() / WordCloud.localDay() 一致。 */
+    private static int localDay() {
+        long now = System.currentTimeMillis();
+        return (int) ((now + java.util.TimeZone.getDefault().getOffset(now)) / 86400000L);
+    }
+
     /** a 的第 i 个词是否比 b 的第 j 个词更推进。 */
     private static boolean moreAdvanced(byte[] a, int i, byte[] b, int j) {
+        int today = localDay();
+        int adue = due(a, i);
+        // 今天/明天就到期、且忘过更多次：这是最近一次「复习时忘了」的结果（间隔被打回 1），
+        // 不能被另一台设备更早的大间隔盖掉。长期过期未复习的旧数据不适用。
+        if (adue >= today && adue <= today + 1 && lapse(a, i) > lapse(b, j)) return true;
+        // 反过来：对方是「今天刚复习忘了」的，这边的旧大间隔也不能盖它
+        int bdue = due(b, j);
+        if (bdue >= today && bdue <= today + 1 && lapse(b, j) > lapse(a, i)) return false;
         int ai = interval(a, i), bi = interval(b, j);
         if (ai != bi) return ai > bi;
-        int ad = due(a, i), bd = due(b, j);
-        if (ad != bd) return ad > bd;
+        int bd = due(b, j);
+        if (adue != bd) return adue > bd;
         int ar = reps(a, i), br = reps(b, j);
         if (ar != br) return ar > br;
         // 都相同时少忘一次算更稳住（lapse 小）

@@ -131,7 +131,20 @@ final class WordCloud {
     }
 
     static void unbind(Context c) {
-        prefs(c).edit().remove(K_EMAIL).remove(K_PASS).apply();
+        SharedPreferences.Editor ed = prefs(c).edit();
+        ed.remove(K_EMAIL).remove(K_PASS);
+        // 换账号：本机缓存的同步状态不能带到新账号，否则会把旧账号的清除时间戳、
+        // 今日统计、错词清单当成新账号的。词书 .prog 属于本机学习进度，保留。
+        for (String k : prefs(c).getAll().keySet()) {
+            if (k.startsWith("word_cleared") || k.startsWith("word_new_ids_")
+                    || k.startsWith("word_review_") || k.equals("word_new_day")
+                    || k.equals("word_new_cnt") || k.equals("word_session")
+                    || k.equals("word_sess_ts") || k.equals("word_ci_last")
+                    || k.equals("word_ci_streak") || k.equals("word_ci_hist")) {
+                ed.remove(k);
+            }
+        }
+        ed.apply();
     }
 
     /**
@@ -187,56 +200,13 @@ final class WordCloud {
         lastTodayChanged = !canonToday(localToday).equals(canonToday(today));
         applyToday(c, today);
 
+        // 逐本统一合并：不再按「已学数大小」分叉。拉云端 → 逐词合并 → 写本地 → 必要时回写。
         TreeSet<String> all = new TreeSet<String>(local.keySet());
         all.addAll(remoteL.keySet());
-
-        Map<String, Integer> merged = new TreeMap<String, Integer>(local);
-        int pulled = 0, pushed = 0, failCode = 0;
-        for (String id : all) {
-            int l = local.containsKey(id) ? local.get(id) : 0;
-            int r = remoteL.containsKey(id) ? remoteL.get(id) : 0;
-            merged.put(id, Math.max(l, r));      // 清单永远取两边更大的
-
-            if (r > l) {
-                int[] code = new int[1];
-                byte[] d = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
-                if (code[0] == 200 && d != null && writeAll(new File(dictDir, id + ".prog"), d)) {
-                    pulled++;
-                } else if (code[0] != 404 && failCode == 0) {
-                    failCode = code[0];
-                }
-            } else if (l > r) {
-                byte[] d = readAll(new File(dictDir, id + ".prog"));
-                if (d != null) {
-                    int code = req("PUT", base + PREFIX + id + ".prog", e, p, d, null);
-                    if (code >= 200 && code < 300) pushed++;
-                    else if (failCode == 0) failCode = code;
-                }
-            } else if (l > 0) {
-                // 已学数相同：「只复习」不增加已学数，但会推进复习词的到期日。
-                // 单看数量分不出谁新，逐词合并，取更推进的那份（间隔大 / 到期晚 / 连对多）。
-                byte[] localP = readAll(new File(dictDir, id + ".prog"));
-                if (localP != null) {
-                    int[] code = new int[1];
-                    byte[] remoteP = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
-                    if (code[0] == 200 && remoteP != null
-                            && !java.util.Arrays.equals(localP, remoteP)) {
-                        byte[] mergedProg = localP.clone();
-                        if (WordProgress.mergeInto(mergedProg, remoteP)) {
-                            writeAll(new File(dictDir, id + ".prog"), mergedProg);
-                            pulled++;
-                        }
-                        if (!java.util.Arrays.equals(mergedProg, remoteP)) {
-                            int pc = req("PUT", base + PREFIX + id + ".prog", e, p, mergedProg, null);
-                            if (pc >= 200 && pc < 300) pushed++;
-                            else if (failCode == 0) failCode = pc;
-                        }
-                    } else if (code[0] != 200 && code[0] != 404 && failCode == 0) {
-                        failCode = code[0];
-                    }
-                }
-            }
-        }
+        Map<String, Integer> learnedNow = new TreeMap<String, Integer>();
+        int[] counters = new int[4];
+        for (String id : all) mergeBook(base, e, p, dictDir, id, learnedNow, counters);
+        int pulled = counters[0], pushed = counters[1], failCode = counters[3];
 
         // 打卡：云端更晚就以云端为准（天数、最后一天、最近 30 天记录一起）
         JSONObject rci = remote.optJSONObject("ci");
@@ -263,8 +233,8 @@ final class WordCloud {
             req("PUT", base + SESSION, e, p, utf8(localSession), null);
         }
 
-        // 合并后的状态回写清单（用 merged，不用纯本地，防止把云端的进度清掉）
-        int mc = pushManifest(c, dictDir, e, p, merged, remote.optJSONArray("cleanup"));
+        // 清单以「这次实际落盘的 .prog 文件」为准，防止清单和文件对不上导致每次重复下载
+        int mc = pushManifest(c, dictDir, e, p, learnedNow, remote.optJSONArray("cleanup"));
         if (mc < 200 || mc >= 300) {
             if (failCode == 0) failCode = mc;
         }
@@ -326,50 +296,45 @@ final class WordCloud {
         applyCleanup(base, e, p, remote, local, dictDir, remoteLearned);
         // 背完自动上传时也把「今天」合并进去（手机端可能刚背过一半）
         applyToday(c, mergeToday(readToday(c), remote.optJSONObject("today")));
+        // 云端打卡记录更新过就取过来，别用本地旧的覆盖云端
+        JSONObject rci = remote.optJSONObject("ci");
+        if (rci != null && rci.optInt("last", 0) > prefs(c).getInt("word_ci_last", 0)) {
+            prefs(c).edit()
+                    .putInt("word_ci_last", rci.optInt("last", 0))
+                    .putInt("word_ci_streak", rci.optInt("streak", 0))
+                    .putString("word_ci_hist", rci.optString("hist", ""))
+                    .apply();
+        }
 
-        int ok = 0, failed = 0, skipped = 0, failCode = 0;
+        // 逐本统一合并（push 也先拉再合并）：本地旧数据不会盖掉云端更新的复习进度，
+        // 只复习不涨已学数、云端词数不同、清单虚高这些情况都由 mergeBook 一处处理。
+        Map<String, Integer> learnedNow = new TreeMap<String, Integer>();
+        TreeSet<String> all = new TreeSet<String>(local.keySet());
+        all.addAll(remoteLearned.keySet());
+        int[] counters = new int[4];
+        for (String id : all) mergeBook(base, e, p, dictDir, id, learnedNow, counters);
+        int ok = counters[1], skipped = counters[2], failCode = counters[3];
+        int failed = failCode != 0 ? 1 : 0;
 
-        File[] progs = dictDir.listFiles(new java.io.FileFilter() {
-            public boolean accept(File f) {
-                return f.isFile() && f.getName().endsWith(".prog");
-            }
-        });
-        if (progs != null) {
-            for (File f : progs) {
-                String id = f.getName().substring(0, f.getName().length() - 5);
-                int l = local.containsKey(id) ? local.get(id) : 0;
-                int r = remoteLearned.containsKey(id) ? remoteLearned.get(id) : 0;
-                if (l < r) { skipped++; continue; }     // 云端更推进，别拿旧的盖掉
-                byte[] data = readAll(f);
-                if (data == null) { failed++; continue; }
-                // 已学数相同也要逐词比：复习只推进到期日、不增加已学数，
-                // 直接用本地文件 PUT 会把另一台设备刚复习的结果盖掉。
-                int[] rcode = new int[1];
-                byte[] remoteP = fetchBytesWithCode(base + PREFIX + f.getName(), e, p, rcode);
-                if (rcode[0] == 200 && remoteP != null
-                        && !java.util.Arrays.equals(data, remoteP)) {
-                    byte[] mergedProg = data.clone();
-                    if (WordProgress.mergeInto(mergedProg, remoteP)) data = mergedProg;
-                }
-                int code = req("PUT", base + PREFIX + f.getName(), e, p, data, null);
+        if (sessionJson != null && sessionJson.length() > 0) {
+            // 云端有进行中的、不比本地旧的会话：别用本地的盖掉，留给对方续背
+            int[] sc = new int[1];
+            byte[] sb = fetchBytesWithCode(base + SESSION, e, p, sc);
+            String remoteSession = (sc[0] == 200 && sb != null)
+                    ? new String(sb, java.nio.charset.StandardCharsets.UTF_8) : null;
+            boolean remoteWins = remoteSession != null && sessionActive(remoteSession)
+                    && sessionTs(remoteSession) >= sessionTs(sessionJson);
+            if (remoteWins) {
+                skipped++;
+            } else {
+                int code = req("PUT", base + SESSION, e, p, utf8(sessionJson), null);
                 if (code >= 200 && code < 300) ok++;
                 else { failed++; if (failCode == 0) failCode = code; }
             }
         }
 
-        if (sessionJson != null && sessionJson.length() > 0) {
-            int code = req("PUT", base + SESSION, e, p, utf8(sessionJson), null);
-            if (code >= 200 && code < 300) ok++;
-            else { failed++; if (failCode == 0) failCode = code; }
-        }
-
-        // 清单用「本地 ∪ 云端取 max」，不能拿本地全量盖云端
-        Map<String, Integer> merged = new TreeMap<String, Integer>(local);
-        for (Map.Entry<String, Integer> en : remoteLearned.entrySet()) {
-            Integer cur = merged.get(en.getKey());
-            if (cur == null || en.getValue() > cur) merged.put(en.getKey(), en.getValue());
-        }
-        int mc = pushManifest(c, dictDir, e, p, merged, remote.optJSONArray("cleanup"));
+        // 清单以「这次实际落盘的 .prog 文件」为准
+        int mc = pushManifest(c, dictDir, e, p, learnedNow, remote.optJSONArray("cleanup"));
         if (mc >= 200 && mc < 300) ok++;
         else { failed++; if (failCode == 0) failCode = mc; }
 
@@ -381,14 +346,6 @@ final class WordCloud {
                 ? "已上传 " + ok + " 个，跳过 " + skipped + " 本（云端更新）"
                 : (failed == 0 ? "已上传 " + ok + " 个文件" : "已上传 " + ok + " 个，失败 " + failed));
         return null;
-    }
-
-    /** 从云端拉回（整本覆盖），返回拉到的会话 JSON。 */
-    static String pull(Context c, File dictDir) {
-        if (!bound(c)) return null;
-        String e = account(c), p = prefs(c).getString(K_PASS, "");
-        pullAll(c, dictDir, e, p);
-        return fetchText(dirUrl(c) + SESSION, e, p, 200);
     }
 
     static String takePulled() {
@@ -417,9 +374,14 @@ final class WordCloud {
         return v;
     }
 
-    /** 把云端清单里的学习节奏应用到本地；和本地不同就记一笔，让 UI 重绘。 */
+    /** 把云端清单里的学习节奏应用到本地；和本地不同就记一笔，让 UI 重绘。
+     *  本地有比云端更新的设置修改时间（word_rhythm_at）时，先不拿云端的旧值覆盖，
+     *  等推送把本地的新设置传上去，否则「刚改完设置、同步一下又变回去」。 */
     private static void applyRhythm(Context c, JSONObject remote) {
         SharedPreferences pr = prefs(c);
+        long remoteAt = remote.optLong("rhythmAt", 0);
+        long localAt = pr.getLong("word_rhythm_at", 0);
+        if (remoteAt < localAt) return;
         int dn = remote.optInt("dailyNew", 0);
         if (dn > 0 && dn != pr.getInt("word_daily_new", 10)) {
             pr.edit().putInt("word_daily_new", dn).apply();
@@ -506,6 +468,8 @@ final class WordCloud {
                     removeBookFromToday(c, id);
                     removeBookFromTodayJson(remote, id);
                     localClear.put(id, rt);
+                    // 云端清单里也别再报旧数，否则主循环又按「云端更多」把清零后的文件拉回来
+                    remoteLearned.put(id, 0);
                 }
             }
 
@@ -590,25 +554,15 @@ final class WordCloud {
         }
     }
 
-    /** 从「今天」的本地记录里去掉这本书，并把今日计数减回去。 */
+    /** 从「今天」的本地记录里去掉这本书，并把今日新词数减回去。 */
     private static void removeBookFromToday(Context c, String id) {
         SharedPreferences pr = prefs(c);
         int removedNew = arrLen(pr.getString("word_new_ids_" + id, ""));
-        int removedReview = arrLen(pr.getString("word_review_total_" + id, ""));
         SharedPreferences.Editor ed = pr.edit()
                 .remove("word_new_ids_" + id)
-                .remove("word_review_" + id)
-                .remove("word_review_total_" + id);
+                .remove("word_review_" + id);
         if (pr.getInt("word_new_day", 0) == localDay()) {
             ed.putInt("word_new_cnt", Math.max(0, pr.getInt("word_new_cnt", 0) - removedNew));
-        }
-        if (pr.getInt("word_review_done_day", 0) == localDay()) {
-            ed.putInt("word_review_done_cnt",
-                    Math.max(0, pr.getInt("word_review_done_cnt", 0) - removedReview));
-        }
-        if (pr.getInt("word_review_total_day", 0) == localDay()) {
-            ed.putInt("word_review_total_plan",
-                    Math.max(0, pr.getInt("word_review_total_plan", 0) - removedReview));
         }
         ed.apply();
     }
@@ -654,9 +608,10 @@ final class WordCloud {
             o.put("books", books);
             o.put("learned", learned);
             o.put("ci", ci);
-            // 学习节奏：每天新词数、每天复习上限
+            // 学习节奏：每天新词数、每天复习上限（带修改时间，旧设置不覆盖新设置）
             o.put("dailyNew", prefs(c).getInt("word_daily_new", 10));
             o.put("dailyReview", prefs(c).getInt("word_daily_review", 50));
+            o.put("rhythmAt", prefs(c).getLong("word_rhythm_at", 0));
             // 清空背诵记录的时间戳：另一台设备凭它把本地也清掉，避免又拉回旧进度
             JSONObject cleared = localCleared(c);
             if (cleared.length() > 0) o.put("clearedAt", cleared);
@@ -776,37 +731,6 @@ final class WordCloud {
         return dirty;
     }
 
-    private static void pullAll(Context c, File dictDir, String e, String p) {
-        String base = dirUrl(c);
-        JSONObject remote = safeObj(fetchText(base + MANIFEST, e, p, 200));
-        JSONObject learned = remote.optJSONObject("learned");
-        if (learned == null) {
-            mark(c, "云端还没有进度");
-            return;
-        }
-
-        int n = 0;
-        Iterator<?> it = learned.keys();
-        while (it.hasNext()) {
-            String id = String.valueOf(it.next());
-            byte[] d = fetchBytes(base + PREFIX + id + ".prog", e, p);
-            if (d != null && writeAll(new File(dictDir, id + ".prog"), d)) n++;
-        }
-
-        JSONObject ci = remote.optJSONObject("ci");
-        if (ci != null) {
-            prefs(c).edit()
-                    .putInt("word_ci_last", ci.optInt("last", 0))
-                    .putInt("word_ci_streak", ci.optInt("streak", 0))
-                    .putString("word_ci_hist", ci.optString("hist", ""))
-                    .apply();
-        }
-
-        lastPulled = fetchText(base + SESSION, e, p, 200);
-        applyRhythm(c, remote);
-        mark(c, "已下载 " + n + " 本词书的进度");
-    }
-
     // ── 今日统计（跨设备） ────────────────────────────────────
     // 本地 prefs 里的「今天」：新词数、复习数、今日新学词号、今日没记住清单。
     // sync / push 时和云端 manifest 的 today 块合并，换设备才有同一份当天记录。
@@ -824,7 +748,9 @@ final class WordCloud {
         try {
             int today = localDay();
             int nd = prefs(c).getInt("word_new_day", 0);
-            int rd = prefs(c).getInt("word_review_day", 0);
+            // 复习计数写在 word_review_done_day，不能拿「错词清单日」word_review_day 来判断，
+            // 否则错词清单一空，今天复习过的数就会被当成 0 清掉。
+            int rd = prefs(c).getInt("word_review_done_day", 0);
             int rtd = prefs(c).getInt("word_review_total_day", 0);
             if (nd != today && rd != today && rtd != today) return t;
             t.put("day", today);
@@ -839,9 +765,14 @@ final class WordCloud {
                 if (k.startsWith("word_new_ids_")) {
                     JSONArray a = safeArr((String) en.getValue());
                     if (a != null && a.length() > 0) newIds.put(k.substring(13), a);
-                } else if (k.startsWith("word_review_") && !isTodayScalar(k)) {
+                } else if (k.startsWith("word_review_") && !isTodayScalar(k)
+                        && !k.startsWith("word_review_day_")) {
+                    // 每本词书的错词清单带自己的日期，昨天的清单不能当成今天的同步出去
+                    String book = k.substring(12);
+                    int bookDay = prefs(c).getInt("word_review_day_" + book, today);
+                    if (bookDay != today) continue;
                     JSONArray a = safeArr((String) en.getValue());
-                    if (a != null && a.length() > 0) miss.put(k.substring(12), a);
+                    if (a != null && a.length() > 0) miss.put(book, a);
                 }
             }
             t.put("newIds", newIds);
@@ -875,15 +806,31 @@ final class WordCloud {
         try {
             JSONObject out = new JSONObject();
             out.put("day", da);
-            out.put("new", Math.max(a.optInt("new", 0), b.optInt("new", 0)));
+            JSONObject newIds = unionMap(a.optJSONObject("newIds"), b.optJSONObject("newIds"));
+            int unionNew = countIds(newIds);
+            // 两台设备同一天各背一半时，单取 max 会少算；用并集词数兜底
+            // （旧版没记清单时并集是 0，max 仍然有效）
+            out.put("new", Math.max(Math.max(a.optInt("new", 0), b.optInt("new", 0)), unionNew));
             out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
             out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
-            out.put("newIds", unionMap(a.optJSONObject("newIds"), b.optJSONObject("newIds")));
+            out.put("newIds", newIds);
             out.put("miss", unionMap(a.optJSONObject("miss"), b.optJSONObject("miss")));
             return out;
         } catch (Throwable t) {
             return a;
         }
+    }
+
+    /** 数一个 {书: [词号]} 里所有词号的总数。 */
+    private static int countIds(JSONObject m) {
+        if (m == null) return 0;
+        int c = 0;
+        Iterator<?> it = m.keys();
+        while (it.hasNext()) {
+            JSONArray a = m.optJSONArray(String.valueOf(it.next()));
+            if (a != null) c += a.length();
+        }
+        return c;
     }
 
     /** 两个 {书: [词号]} 按书取并集去重。 */
@@ -945,12 +892,19 @@ final class WordCloud {
                 while (it.hasNext()) {
                     String book = String.valueOf(it.next());
                     JSONArray a = miss.optJSONArray(book);
-                    if (a != null) ed.putString("word_review_" + book, a.toString());
+                    if (a != null) {
+                        ed.putString("word_review_" + book, a.toString());
+                        ed.putInt("word_review_day_" + book, day);   // 清单自己的日期
+                    }
                 }
             }
             // 今天清单里没有的书：清掉「今天」的旧残留，别把昨天的清单串到明天
             for (Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
                 String k = en.getKey();
+                if (k.startsWith("word_review_day_")) {          // 这些是 int 值
+                    if (miss == null || !miss.has(k.substring(16))) ed.remove(k);
+                    continue;
+                }
                 if (!(en.getValue() instanceof String)) continue;
                 if (k.startsWith("word_new_ids_") && (newIds == null || !newIds.has(k.substring(13)))) {
                     ed.remove(k);
@@ -981,6 +935,53 @@ final class WordCloud {
             }
         }
         return m;
+    }
+
+    /** 逐本合并一本词书的进度：拉云端 → 逐词合并 → 写本地 → 必要时回写云端。
+     *  所有分支都走这里，不再按「已学数大小」分叉：只复习不涨数、云端词数不同、
+     *  清单比文件虚高，这些问题在「统一合并 + 以文件为准」下都不存在。
+     *  counters = {pulled, pushed, skipped, failCode}。 */
+    private static void mergeBook(String base, String e, String p, File dictDir, String id,
+                                  Map<String, Integer> learnedOut, int[] counters) {
+        File lf = new File(dictDir, id + ".prog");
+        byte[] localP = readAll(lf);
+        int[] code = new int[1];
+        byte[] remoteP = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
+        if (code[0] != 200 && code[0] != 404) {
+            if (counters[3] == 0) counters[3] = code[0];
+            if (localP != null) learnedOut.put(id, WordProgress.learnedCount(localP, localP.length / WordProgress.PER));
+            return;
+        }
+        if (code[0] == 404 || remoteP == null) {
+            // 云端还没有这本：本地有就补传
+            if (localP != null) {
+                int pc = req("PUT", base + PREFIX + id + ".prog", e, p, localP, null);
+                if (pc >= 200 && pc < 300) counters[1]++;
+                else if (counters[3] == 0) counters[3] = pc;
+                learnedOut.put(id, WordProgress.learnedCount(localP, localP.length / WordProgress.PER));
+            }
+            return;
+        }
+        // 两边的词数可能不同（词书更新过）：以长的那份为底，短的那份并进去
+        byte[] merged;
+        if (localP == null) {
+            merged = remoteP.clone();
+        } else if (remoteP.length >= localP.length) {
+            merged = remoteP.clone();
+            WordProgress.mergeInto(merged, localP);
+        } else {
+            merged = localP.clone();
+            WordProgress.mergeInto(merged, remoteP);
+        }
+        if (localP == null || !java.util.Arrays.equals(merged, localP)) {
+            if (writeAll(lf, merged)) counters[0]++;
+        }
+        if (!java.util.Arrays.equals(merged, remoteP)) {
+            int pc = req("PUT", base + PREFIX + id + ".prog", e, p, merged, null);
+            if (pc >= 200 && pc < 300) counters[1]++;
+            else if (counters[3] == 0) counters[3] = pc;
+        }
+        learnedOut.put(id, WordProgress.learnedCount(merged, merged.length / WordProgress.PER));
     }
 
     /** 所有词书已学词数之和（页面上显示用）。 */

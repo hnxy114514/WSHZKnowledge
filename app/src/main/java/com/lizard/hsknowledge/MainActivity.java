@@ -12385,7 +12385,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < n; i++) wSorted[i] = idx[i];
         // 进度：每词 8 字节，首次全 0（格式与读写统一在 WordProgress）
         byte[] p = WordProgress.alloc(n);
-        WordProgress.load(bookProg(curBook.id), p);
+        // 这里以前用严格 load()：云端拉下来的 .prog 只要长度和本地词书差一点（词书更新过、
+        // 两台设备装的版本不同），就一个字节都不读，整本变回「未学」，看起来就是没背过。
+        // 改成读得动的部分，长度不一致时也不会把已有进度丢光。
+        WordProgress.loadCompat(bookProg(curBook.id), p);
         wProg = p;
         wordIdxReady = true;
         return true;
@@ -12394,6 +12397,7 @@ public class MainActivity extends Activity {
     private void saveWordProgress() {
         if (wProg == null || curBook == null) return;
         WordProgress.save(bookProg(curBook.id), wProg);
+        wSessionTs = System.currentTimeMillis();   // 会话真实修改时间：同步时拿它比新旧
     }
 
     /** 读第 i 个词的完整 JSON（按偏移 seek 一行）。 */
@@ -13037,6 +13041,12 @@ public class MainActivity extends Activity {
                         cloudSyncing = false;
                         if (!silent) progressHide();
                         if (err != null) {
+                            // 拉了一半失败：已经落盘的部分也要生效，否则用户接着背会用旧内存整本覆盖
+                            if (pulledBooks > 0) {
+                                reloadCurBookProgress();
+                                wordIdxReady = false;
+                                if (screen == S_WORD_HOME) renderWordHome();
+                            }
                             if (!silent) toast(err);
                         } else if (pulled != null || pulledBooks > 0 || pulledToday || pulledRhythm) {
                             reloadCurBookProgress();
@@ -13076,11 +13086,22 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (err != null) {
+                    // 部分失败：已拉到的先刷新，别让旧内存把云端进度盖回去
+                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (!alive()) return;
+                            reloadCurBookProgress();
+                            wordIdxReady = false;
+                            if (screen == S_WORD_HOME) renderWordHome();
+                        }
+                    });
+                    return;
+                }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
@@ -13115,11 +13136,20 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (err != null) {
+                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
+                        public void run() {
+                            reloadCurBookProgress();
+                            wordIdxReady = false;
+                            if (screen == S_WORD_HOME) renderWordHome();
+                        }
+                    });
+                    return;
+                }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
@@ -13147,7 +13177,11 @@ public class MainActivity extends Activity {
         final String session = buildSessionJson();
         new Thread(new Runnable() {
             public void run() {
-                WordCloud.push(MainActivity.this, dictDir(), session);
+                String err = WordCloud.push(MainActivity.this, dictDir(), session);
+                if (err != null) {
+                    // 推失败（网络/坚果云 5xx）：下一轮自动同步立刻重试，别被 8 秒节流吞掉
+                    lastPushAt = 0;
+                }
             }
         }).start();
     }
@@ -13300,6 +13334,8 @@ public class MainActivity extends Activity {
         return et;
     }
 
+    private long wSessionTs;   // 会话最后一次真实修改的时间（不是序列化时间）
+
     /** 把「背到哪了」打包成 JSON，跟进度一起走云端。 */
     private String buildSessionJson() {
         try {
@@ -13317,7 +13353,9 @@ public class MainActivity extends Activity {
             o.put("statNewDone", wStatNewDone);
             o.put("statReviewDone", wStatReviewDone);
             o.put("statHard", wStatHard);
-            o.put("ts", System.currentTimeMillis());
+            // 没背到一半时 ts=0：云端有进行中的会话才拉得下来；serialize 时间不能当修改时间用
+            boolean activeSession = wQueue != null && wQueuePos < wQueue.length;
+            o.put("ts", activeSession ? (wSessionTs > 0 ? wSessionTs : System.currentTimeMillis()) : 0);
             // 有没有背到一半：云端合并时只认「有进行中的会话」，手机空会话不会把手表的覆盖掉
             o.put("active", wQueue != null && wQueuePos < wQueue.length);
             return o.toString();
@@ -13338,21 +13376,28 @@ public class MainActivity extends Activity {
         return arr;
     }
 
-    /** 拉取云端后把「背到哪了」恢复到内存；词书对不上就忽略。 */
+    /** 拉取云端后把「背到哪了」恢复到内存；词书对不上、会话太旧、下标越界都忽略。 */
     private void applySession(String json) {
         if (json == null || curBook == null) return;
         try {
             org.json.JSONObject o = new org.json.JSONObject(json);
             if (!curBook.id.equals(o.optString("book"))) return;
+            // 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉
+            long ts = o.optLong("ts", 0);
+            if (ts > 0 && System.currentTimeMillis() - ts > 2L * 86400000L) return;
+            int[] main = toIntArray(o.optJSONArray("main"));
+            int[] queue = toIntArray(o.optJSONArray("queue"));
+            int[] retry = toIntArray(o.optJSONArray("retry"));
+            // 词书可能更新过（词数变了），越界下标直接当无效会话，避免闪退
+            if (!inRange(main) || !inRange(queue) || !inRange(retry)) return;
 
             wStage = o.optInt("stage", 1);
             wRound = o.optInt("round", 1);
             wDueCount = o.optInt("dueCount", 0);
-            wMainQueue = toIntArray(o.optJSONArray("main"));
-            wQueue = toIntArray(o.optJSONArray("queue"));
+            wMainQueue = main;
+            wQueue = queue;
             wQueuePos = o.optInt("pos", 0);
 
-            int[] retry = toIntArray(o.optJSONArray("retry"));
             wRetryN = retry == null ? 0 : retry.length;
             wRetry = new int[Math.max(8, wRetryN + 8)];
             if (retry != null) System.arraycopy(retry, 0, wRetry, 0, retry.length);
@@ -13362,11 +13407,19 @@ public class MainActivity extends Activity {
             wStatNewDone = o.optInt("statNewDone", 0);
             wStatReviewDone = o.optInt("statReviewDone", 0);
             wStatHard = o.optInt("statHard", 0);
+            wSessionTs = ts > 0 ? ts : System.currentTimeMillis();
 
             // 有待背内容才标记「可接续」，避免把已经背完的会话再拉起来
             boolean active = o.optBoolean("active", true);
             wSessionRestored = active && wQueue != null && wQueuePos < wQueue.length;
         } catch (Throwable ignored) { }
+    }
+
+    /** 会话里的词号是否都在当前词书范围内；词表还没加载时不拦。 */
+    private boolean inRange(int[] a) {
+        if (a == null || wWords == null || wWords.isEmpty()) return true;
+        for (int v : a) if (v < 0 || v >= wWords.size()) return false;
+        return true;
     }
 
     private static int[] toIntArray(org.json.JSONArray a) {
@@ -13399,7 +13452,8 @@ public class MainActivity extends Activity {
                         }
                         if (n < 1 || n > 200) { toast("请填 1～200 之间"); return; }
                         wordDailyNew = n;
-                        prefs.edit().putInt("word_daily_new", n).apply();
+                        prefs.edit().putInt("word_daily_new", n)
+                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
                         renderWordSettings();
                     }
                 });
@@ -13420,7 +13474,8 @@ public class MainActivity extends Activity {
                         }
                         if (n < 0 || n > 300) { toast("请填 0～300 之间"); return; }
                         wordDailyReview = n;
-                        prefs.edit().putInt("word_daily_review", n).apply();
+                        prefs.edit().putInt("word_daily_review", n)
+                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
                         renderWordSettings();
                     }
                 });
@@ -13541,6 +13596,7 @@ public class MainActivity extends Activity {
                     curBook = b;
                     prefs.edit().putString("word_book", b.id).apply();
                     wordIdxReady = false;
+                    resetWordSession();
                     toast("已切换到「" + b.name + "」");
                     renderWordSettings();
                 }
@@ -13589,6 +13645,7 @@ public class MainActivity extends Activity {
                     curBook = b;
                     prefs.edit().putString("word_book", b.id).apply();
                     wordIdxReady = false;
+                    resetWordSession();
                     toast("已切换到「" + b.name + "」");
                     renderWordSettings();
                 }
@@ -13621,6 +13678,7 @@ public class MainActivity extends Activity {
                                     prefs.edit().remove("word_book").apply();
                                     wProg = null;
                                     wordIdxReady = false;
+                                    resetWordSession();
                                 }
                                 if (screen == S_WORD_STUDY || screen == S_WORD_VOCAB) {
                                     goBack(S_WORD_HOME);
@@ -13657,21 +13715,11 @@ public class MainActivity extends Activity {
         // 这本今天的所有记录一起清（新词数、复习数、错词清单），今日计数要跟着减回去，
         // 否则清掉一本后主页还显示「今天记住 3 个」，那 3 个已经不存在了
         int removedNew = arrLen(prefs.getString("word_new_ids_" + b.id, ""));
-        int removedReview = arrLen(prefs.getString("word_review_total_" + b.id, ""));
         android.content.SharedPreferences.Editor ed = prefs.edit()
                 .remove("word_new_ids_" + b.id)
-                .remove("word_review_" + b.id)
-                .remove("word_review_total_" + b.id);
+                .remove("word_review_" + b.id);
         if (prefs.getInt("word_new_day", 0) == todayDay()) {
             ed.putInt("word_new_cnt", Math.max(0, prefs.getInt("word_new_cnt", 0) - removedNew));
-        }
-        if (prefs.getInt("word_review_done_day", 0) == todayDay()) {
-            ed.putInt("word_review_done_cnt",
-                    Math.max(0, prefs.getInt("word_review_done_cnt", 0) - removedReview));
-        }
-        if (prefs.getInt("word_review_total_day", 0) == todayDay()) {
-            ed.putInt("word_review_total_plan",
-                    Math.max(0, prefs.getInt("word_review_total_plan", 0) - removedReview));
         }
         ed.apply();
         // 记下「这本书什么时候清的」：下一次同步会把云端这本归零，
@@ -13686,10 +13734,7 @@ public class MainActivity extends Activity {
             wProg = null;
             wordIdxReady = false;
             // 会话也一起清掉：否则下次推送又把「背到一半」的旧队列传上云
-            wQueue = null;
-            wQueuePos = 0;
-            wMainQueue = null;
-            wSessionRestored = false;
+            resetWordSession();
             // 今日新词额度也一起归零，否则清空后今天一个都背不了
             prefs.edit().remove("word_new_day").remove("word_new_cnt").apply();
             if (screen == S_WORD_STUDY) goBack(S_WORD_HOME);
@@ -13783,7 +13828,7 @@ public class MainActivity extends Activity {
             int dueNow = countDue();
             int doneToday = wordNewToday();
             int doneRev = reviewDoneToday();
-            int planRev = wordReviewTotalToday();
+            int planRev = Math.max(wordReviewTotalToday(), doneRev);
             int newToday = todayNewIds().size();
             int knownToday = knownTodayCount();
             TextView tl = new TextView(this);
@@ -13913,6 +13958,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 vibrate();
                 if (curBook == null || !bookDownloaded(curBook)) { toast("先选一本单词书"); return; }
+                if (dueShow == 0) { toast("今天的复习量已经做完了，剩下的明天继续"); return; }
                 if (countDue() == 0) { toast("今天没有到期的词"); return; }
                 openWordStudy(1);
             }
@@ -14088,9 +14134,16 @@ public class MainActivity extends Activity {
         return "word_review_" + id;
     }
 
+    private String reviewDayKey() {
+        String id = (curBook == null) ? "" : curBook.id;
+        return "word_review_day_" + id;
+    }
+
     private ArrayList<Integer> reviewMissList() {
         ArrayList<Integer> out = new ArrayList<Integer>();
-        if (prefs.getInt("word_review_day", 0) != todayDay()) return out;
+        boolean today = prefs.getInt(reviewDayKey(), 0) == todayDay();
+        // 兼容旧版只写全局日期键的清单（升级后第一天）
+        if (!today && prefs.getInt("word_review_day", 0) != todayDay()) return out;
         String raw = prefs.getString(reviewKey(), "");
         if (raw.length() == 0) return out;
         try {
@@ -14113,7 +14166,9 @@ public class MainActivity extends Activity {
     private void saveReviewMiss(ArrayList<Integer> list) {
         org.json.JSONArray a = new org.json.JSONArray();
         for (int i = 0; i < list.size(); i++) a.put(list.get(i));
+        // 按书分日期；全局日期键留着，让还没升级的旧版 App 也能显示今天的错词
         prefs.edit().putInt("word_review_day", todayDay())
+                .putInt(reviewDayKey(), todayDay())
                 .putString(reviewKey(), a.toString()).apply();
     }
 
@@ -14141,7 +14196,29 @@ public class MainActivity extends Activity {
 
     private void openWordStudy() { openWordStudy(0); }
 
-    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续 / 4 今日回顾。 */
+    /** 切书/删书：把会话状态清干净，别让上一本的「背到哪了」写到新书里（越界会闪退）。 */
+    private void resetWordSession() {
+        wQueue = null;
+        wMainQueue = null;
+        wQueuePos = 0;
+        wRound = 1;
+        wStage = 1;
+        wDueCount = 0;
+        wRetryN = 0;
+        wCurIdx = -1;
+        wFlipped = false;
+        wSessionRestored = false;
+        wSessionTs = 0;
+        wCounted.clear();
+        wMissed.clear();
+        wStatDue = 0;
+        wStatFresh = 0;
+        wStatNewDone = 0;
+        wStatReviewDone = 0;
+        wStatHard = 0;
+    }
+
+    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续。 */
     private void openWordStudy(int mode) {
         wMode = mode;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
@@ -14447,7 +14524,8 @@ public class MainActivity extends Activity {
 
         int total = (wQueue == null) ? 0 : wQueue.length;
         if (finished || total == 0) {
-            if (total > 0) doCheckin();   // 走到「背完了」这一页才算今天打过卡
+            // 错词本是单独刷词，不算当天任务完成，也不计打卡
+            if (total > 0 && wMode != 2) doCheckin();   // 走到「背完了」这一页才算今天打过卡
             TextView done = new TextView(this);
             done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
             done.setTextSize(m.backSize);
@@ -14468,7 +14546,7 @@ public class MainActivity extends Activity {
                 if (wStatHard > 0) sb.append(" · ").append(wStatHard).append(" 次没记住");
                 int tomorrowDue = countDueAt(todayDay() + 1);
                 sb.append("\n明天要复习 ").append(tomorrowDue).append(" 个");
-                if (tomorrowDue > wordDailyReview) {
+                if (wordDailyReview > 0 && tomorrowDue > wordDailyReview) {
                     sb.append("（先做 ").append(wordDailyReview).append(" 个）");
                 }
                 if (wStatHard > 0) sb.append("\n没记住的已经记进错词本");
@@ -14918,11 +14996,15 @@ public class MainActivity extends Activity {
             }
             // 「记住了」：新词第一次就点「认识」，说明没出现模糊 / 不认识
             if (wasNew && q == 5) setProgByte(i, 0, 1);
-            // 复习时点「模糊」，不再算「记住了」
-            if (q == 3) setProgByte(i, 0, 0);
+            // 复习时点「模糊」，不再算「记住了」；普通复习也把错词本的连续认识计数清零
+            if (q == 3) {
+                setProgByte(i, 0, 0);
+                if (wMode != 2) setProgByte(i, 7, 0);
+            }
         } else {
             // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
             setProgByte(i, 0, 0);   // 点过「不认识」，不再算「记住了」
+            if (wMode != 2) setProgByte(i, 7, 0);   // 错词本连续认识计数清零
             setProgByte(i, 6, Math.min(255, progByte(i, 6) + 1));
             reps = 0;
             interval = 1;
@@ -14942,7 +15024,7 @@ public class MainActivity extends Activity {
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (wCounted.add(i)) {
             if (wasNew) { wStatNewDone++; bumpNewToday(); markNewLearned(i); }
-            else { wStatReviewDone++; if (wStage == 0) bumpReviewDone(); }
+            else { wStatReviewDone++; if (wStage == 0 && wMode != 2) bumpReviewDone(); }
         }
         wQueuePos++;
         nextCard();
