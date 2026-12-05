@@ -45,10 +45,10 @@ bash scripts/build.sh
 # 数据体检
 python tools/check_data.py    # 期望「未发现问题」
 
-# 发版（必须等用户指令）
-python scripts/release.py --pre   # 测试版
-python scripts/release.py         # 正式版
-python scripts/release.py --promote  # 预发布转正
+# 发版（统一走 scripts/publish.py：自动算版本号、构建、API 提交、发布、下载远端包核对）
+python scripts/publish.py --pre --note "改动一" --note "改动二"   # 测试版，自动 bump 到 preN+1
+python scripts/publish.py --stable --note "改动一"                 # 正式版（manifest 的 versionName 不能带 pre）
+# 旧 release.py 保留作参考，不再手搓临时脚本
 ```
 
 编译退出码 0 只说明能编译，**不代表运行不崩**——见踩坑第 1 条。
