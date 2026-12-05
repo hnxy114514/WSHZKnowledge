@@ -2246,86 +2246,20 @@ public class MainActivity extends Activity {
     }
 
     /** 直连 + 各镜像依次尝试下载，边下边更新进度；成功后落到 filesDir/update.apk。 */
+    /** 下载 APK：直连 + 镜像循环，具体实现见 ApkUpdater（纯网络、带进度与取消）。 */
     private void downloadApkWithMirrors(String originUrl, String tag) throws Exception {
-        File dir = getFilesDir();
-        // 每次下载前先清掉上次遗留的安装包（含半截的 .tmp），避免旧包占空间、也避免装错版本
-        deleteQuietly(new File(dir, APK_FILE));
-        deleteQuietly(new File(dir, APK_FILE + ".tmp"));
-        String lastErr = null;
-        for (int i = 0; i <= MIRRORS.length; i++) {
-            if (downloadCancel) throw new Exception("已取消");
-            String src = sourceName(i);
-            String u = (i == 0) ? originUrl : MIRRORS[i - 1] + originUrl;
-            progressShow("正在下载 " + tagWithV(tag), i == 0 ? "直连，正在连接…" : "切换镜像 " + src + "…", 0);
-            File tmp = new File(dir, APK_FILE + ".tmp");
-            if (tmp.exists() && !tmp.delete()) { }
-            HttpURLConnection cn = null;
-            FileOutputStream fos = null;
-            try {
-                cn = (HttpURLConnection) new URL(u).openConnection();
-                activeCn = cn;
-                // 直连只在前面几秒试一下：超过 5 秒还没动静就直接换镜像，别让人干等（反馈 #43）
-                boolean direct = (i == 0);
-                cn.setConnectTimeout(direct ? 5000 : 8000);
-                cn.setReadTimeout(direct ? 5000 : 20000);
-                cn.setInstanceFollowRedirects(true);
-                cn.setRequestProperty("User-Agent", "HZKnowledge-Android");
-                int total = cn.getContentLength();
-                InputStream is = cn.getInputStream();
-                fos = new FileOutputStream(tmp);
-                byte[] b = new byte[16384];
-                int n, done = 0, lastPct = -1;
-                long t0 = System.currentTimeMillis();
-                while ((n = is.read(b)) > 0) {
-                    if (downloadCancel) throw new Exception("已取消");
-                    if (direct && done == 0 && System.currentTimeMillis() - t0 > 5000) {
-                        throw new Exception("直连太慢");
+        ApkUpdater.download(this, originUrl, tag, getFilesDir(), APK_FILE, MIRRORS,
+                new ApkUpdater.Progress() {
+                    public void show(final String title, final String detail, final int percent) {
+                        progressShow(title, detail, percent);
                     }
-                    fos.write(b, 0, n);
-                    done += n;
-                    if (done < 150 * 1024 && System.currentTimeMillis() - t0 > (direct ? 8000 : 15000)) {
-                        throw new Exception("连接太慢");
-                    }
-                    int pct = (total > 0) ? (int) (done * 100L / total) : -1;
-                    if (pct != lastPct) {
-                        lastPct = pct;
-                        progressShow("正在下载 " + tagWithV(tag), progressText(done, total, src), pct);
-                    }
-                }
-                is.close();
-                fos.close();
-                fos = null;
-                if (total > 0 && done < total) throw new Exception("连接中断");
-                if (done < 200 * 1024) throw new Exception("返回内容不是安装包");
-                File dst = new File(dir, APK_FILE);
-                if (dst.exists() && !dst.delete()) { }
-                if (!tmp.renameTo(dst)) throw new Exception("保存安装包失败");
-                prefs.edit().putString("apk_tag", tag).apply();
-                return;
-            } catch (Exception e) {
-                lastErr = e.getMessage();
-                if (tmp.exists() && !tmp.delete()) { }
-            } finally {
-                if (fos != null) { try { fos.close(); } catch (Exception ignored) { } }
-                if (cn != null) { try { cn.disconnect(); } catch (Exception ignored) { } }
-                if (activeCn == cn) activeCn = null;
-            }
-        }
-        throw new Exception(lastErr == null ? "所有下载源都失败" : lastErr);
-    }
-
-    private String sourceName(int i) {
-        if (i <= 0) return "直连";
-        String s = MIRRORS[i - 1].replace("https://", "");
-        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
-    }
-
-    private String progressText(long done, long total, String src) {
-        if (total > 0) {
-            return String.format(Locale.US, "%d%% · %.1f/%.1f MB · %s",
-                    (int) (done * 100L / total), done / 1048576.0, total / 1048576.0, src);
-        }
-        return String.format(Locale.US, "%.1f MB · %s", done / 1048576.0, src);
+                },
+                new ApkUpdater.Cancelled() {
+                    public boolean cancelled() { return downloadCancel; }
+                },
+                new ApkUpdater.ConnSink() {
+                    public void set(HttpURLConnection cn) { activeCn = cn; }
+                });
     }
 
     /** 进度卡片：不挡操作、不拦截点击，随时可见下载状态。 */

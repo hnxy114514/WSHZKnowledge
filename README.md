@@ -31,8 +31,8 @@
 > known 一边未学取 OR；会话 ts / 切书复位；MainActivity.java 18537 行，知识库数据未变）
 > 复核时间：2026-12-05（v4.3.0：正式版；今日统计/会话收口到 WordDayStats / WordSession，
 > MainActivity.java 18473 行、WordCloud.java 959 行；拆分路线见 docs/拆分规划.md）
-> 复核时间：2026-12-05（v4.3.1：MainActivity 再拆出 Http / DailySentence / DictDownloader 三个模块（功能无变化），
-> MainActivity.java 18218 行）
+> 复核时间：2026-12-05（v4.3.1：MainActivity 再拆出 Http / DailySentence / DictDownloader / ApkUpdater 四个模块（功能无变化），
+> MainActivity.java 18152 行）
 > 复核时间：2026-12-04（v4.2.8：错词本页面说明文字改成新规则的说法）
 > 复核时间：2026-12-04（v4.2.7：背单词加「每天复习」上限（默认 50，可调）、「已掌握」改 21 天、
 > 复习排队按到期早/lapse 多、模糊间隔减半；错词本合并成「错词本」（今天段只读 + 反复忘段）；
@@ -55,10 +55,11 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18218 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（18152 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
+│   │   │   ├── ApkUpdater.java          APK 下载：直连 + 镜像，进度/取消（135 行）
 │   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（959 行）
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
 │   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（425 行）
