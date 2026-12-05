@@ -1799,8 +1799,9 @@ public class MainActivity extends Activity {
     }
 
     /** 直连失败时换支持 API 转发的镜像取 release 信息。
-     *  正式版通道永远都查；测试开关只是「多给两个候选」，不能比正式版还差——
-     *  否则正式版比缓存里的预发布新时，开了测试版的人反而收不到更新。 */
+     *  正式版通道永远都查；测试开关打开时以 beta.json 为权威——同版本号下正式版可能更「大」，
+     *  但测试频道要推的就是 beta.json 指的那个包，不能因为它比 latest「小」就被盖掉；
+     *  beta.json 拿不到才退回 latest / Release 列表。 */
     private JSONObject fetchLatestRelease() throws Exception {
         // 必须带时间戳参数：镜像普遍缓存 /releases/latest，不带的话刚发版也会拿回上一个版本
         String q = "?nocache=" + System.currentTimeMillis();
@@ -1843,13 +1844,20 @@ public class MainActivity extends Activity {
             }
         }
         String btag = fetchBetaTag();
-        if (btag.length() > 0 && (best == null || compareSemver(btag, bestTag) > 0)) {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("tag_name", btag);
-                best = o;
+        if (btag.length() > 0) {
+            // 测试通道以 beta.json 为准：4.3.2 正式版比 4.3.2pre3「大」，但测试频道要推的是 pre3。
+            // 能对上列表里同一个 Release 就用它（带更新说明和下载地址），对不上就只要 tag。
+            if (listTop != null && btag.equals(listTop.optString("tag_name", ""))) {
+                best = listTop;
                 bestTag = btag;
-            } catch (Exception ignored) { }
+            } else {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("tag_name", btag);
+                    best = o;
+                    bestTag = btag;
+                } catch (Exception ignored) { }
+            }
         }
         betaFetchFailed = (best == null);
         if (best == null) throw (last == null) ? new Exception("无法获取版本号") : last;
