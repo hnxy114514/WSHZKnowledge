@@ -1774,9 +1774,14 @@ public class MainActivity extends Activity {
         String staticTag = "";
         try { staticTag = fetchStaticTag(); } catch (Exception ignored) { }
 
+        // 测试通道下 beta.json 是唯一权威，version.json 只作 API 全挂时的兜底，不参与比大小：
+        // 否则同主版本的正式版（如 4.3.3）会按「正式版 > 测试版」盖掉 4.3.3pre3，误推正式版。
         String best = apiTag;
-        if (best.length() == 0) best = staticTag;
-        else if (staticTag.length() > 0 && compareSemver(staticTag, best) > 0) best = staticTag;
+        if (best.length() == 0) {
+            best = staticTag;
+        } else if (!betaChannel && staticTag.length() > 0 && compareSemver(staticTag, best) > 0) {
+            best = staticTag;
+        }
         if (best == null || best.length() == 0) throw new Exception("无法获取版本号");
 
         r.tag = best;
