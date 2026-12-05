@@ -1,0 +1,711 @@
+package com.lizard.hsknowledge;
+
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
+/** 背单词 · 学习页（组队列 / 出卡 / 评分 / 完成）。持有 MainActivity，走 a.* 访问宿主。 */
+final class WordStudyScreen {
+    final MainActivity a;
+
+    WordStudyScreen(MainActivity a) {
+        this.a = a;
+    }
+
+    void build() {
+        a.wordStudyScroll = new OverScrollScrollView(a);
+        a.wordStudyScroll.setVerticalScrollBarEnabled(false);
+        a.roundPadScroll(a.wordStudyScroll);
+        a.wordStudyInner = new LinearLayout(a);
+        a.wordStudyInner.setOrientation(LinearLayout.VERTICAL);
+        a.wordStudyScroll.addView(a.wordStudyInner);
+        a.wordStudyScreen.addView(a.wordStudyScroll, a.lw());
+    }
+
+    void startWordSession(int mode) {
+        if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
+        // 云端拉回且还没背完的会话：直接接上，不重新组队列
+        // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
+        if (a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
+                && (a.wSessionMode < 0 || mode == 3 || a.wSessionMode == mode)) {
+            a.wSessionRestored = false;
+            a.wMode = mode;
+            a.showScreen(MainActivity.S_WORD_STUDY);
+            nextCard();
+            return;
+        }
+        buildWordQueue(mode);
+        a.wQueuePos = 0;
+        a.wCurIdx = -1;
+        a.wFlipped = false;
+        a.showScreen(MainActivity.S_WORD_STUDY);
+        nextCard();
+    }
+
+    /** 组今日队列：到期复习在前，再补每日新词。 */
+    private void buildWordQueue(int mode) {
+        int n = a.wWords.size(), today = a.todayDay();
+        ArrayList<Integer> due = new ArrayList<Integer>();
+        ArrayList<Integer> fresh = new ArrayList<Integer>();
+
+        if (mode == 2) {
+            // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
+            for (int i = 0; i < n; i++) if (a.progByte(i, 6) >= 2) due.add(i);
+            // 错词本不算进「今日复习计划」，否则主页会显示「今天复习 100 个」这种怪数字
+        } else {
+            for (int i = 0; i < n; i++) {
+                int interval = a.progShort(i, 1);
+                int reps = a.progByte(i, 5);
+                if (interval == 0 && reps == 0) fresh.add(i);
+                else if (a.progShort(i, 3) <= today) due.add(i);
+            }
+            // 到期日早的先还债；同一天到期的，先处理忘得多的（lapse 大）
+            java.util.Collections.sort(due, new java.util.Comparator<Integer>() {
+                public int compare(Integer x, Integer y) {
+                    int da = a.progShort(x, 3), db = a.progShort(y, 3);
+                    if (da != db) return da - db;
+                    return a.progByte(y, 6) - a.progByte(x, 6);
+                }
+            });
+            // 每天最多复习「复习上限」个（今天已经复习过的也扣掉），其余顺延
+            int reviewLeft = Math.max(0, a.wordDailyReview - a.reviewDoneToday());
+            // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
+            a.bumpReviewTotal(a.reviewDoneToday() + Math.min(reviewLeft, due.size()));
+            if (reviewLeft < due.size()) {
+                due = new ArrayList<Integer>(due.subList(0, reviewLeft));
+            }
+        }
+        // 每天的新词配额要扣掉今天已经学过的，否则一天能无限往下背；
+        // mode 3 是「长按继续」，用户自己要求超额，就不再扣
+        int quotaLeft = (mode == 3) ? a.wordDailyNew
+                : Math.max(0, a.wordDailyNew - a.wordNewToday());
+        int take = (mode == 0 || mode == 3) ? Math.min(quotaLeft, fresh.size()) : 0;
+        a.wMainQueue = new int[due.size() + take];
+        int k = 0;
+        for (int i = 0; i < due.size(); i++) a.wMainQueue[k++] = due.get(i);
+        for (int i = 0; i < take; i++) a.wMainQueue[k++] = fresh.get(i);
+
+        // 阶段切分：到期的先复习，复习全部走完再学新词；没有到期词就直接进学习阶段
+        a.wDueCount = due.size();
+        a.wStage = (a.wDueCount > 0) ? 0 : 1;
+        a.wQueue = (a.wStage == 0)
+                ? java.util.Arrays.copyOfRange(a.wMainQueue, 0, a.wDueCount)
+                : java.util.Arrays.copyOfRange(a.wMainQueue, a.wDueCount, a.wMainQueue.length);
+        if (a.wQueue.length == 0) a.wQueue = null;     // 今天没词可背
+
+        // 重来池：上限就是队列长度（每个词最多进一次）
+        int cap = (a.wQueue == null) ? 8 : a.wQueue.length;
+        a.wRetry = new int[Math.max(8, cap + 8)];
+        a.wRetryN = 0;
+        a.wRound = 1;
+        a.wStatDue = due.size();
+        a.wStatFresh = take;
+        a.wStatNewDone = 0;
+        a.wStatReviewDone = 0;
+        a.wStatHard = 0;
+        a.wCounted.clear();
+        a.wMissed.clear();
+    }
+
+    /** 完成一次完整会话就记一天；昨天打过卡就续，断了从 1 重新算。 */
+    private void doCheckin() {
+        int today = a.todayDay();
+        int last = a.prefs.getInt("word_ci_last", 0);
+        if (last == today) return;
+        int streak = (last == today - 1) ? a.prefs.getInt("word_ci_streak", 0) + 1 : 1;
+        ArrayList<String> days = a.checkinHistory();
+        if (!days.contains(String.valueOf(today))) days.add(String.valueOf(today));
+        while (days.size() > 30) days.remove(0);
+        a.prefs.edit().putInt("word_ci_last", today)
+                .putInt("word_ci_streak", streak)
+                .putString("word_ci_hist", android.text.TextUtils.join(",", days))
+                .apply();
+    }
+
+    private void addRetry(int idx) {
+        if (a.wRetryN >= a.wRetry.length) {
+            int[] t = new int[a.wRetry.length * 2];
+            System.arraycopy(a.wRetry, 0, t, 0, a.wRetry.length);
+            a.wRetry = t;
+        }
+        a.wRetry[a.wRetryN++] = idx;
+    }
+
+    /** 下一张卡。一轮走完还有「不认识」的，本阶段内再走一轮（最多 3 轮）；本阶段走完就切下一阶段。 */
+    void nextCard() {
+        if (a.wQueue == null) {
+            finishSession();
+            return;
+        }
+        if (a.wQueuePos >= a.wQueue.length) {
+            if (a.wRetryN > 0 && a.wRound < 3) {
+                // 本阶段还有没记住的，再来一轮
+                a.wRound++;
+                a.wQueue = java.util.Arrays.copyOf(a.wRetry, a.wRetryN);
+                a.wRetryN = 0;
+                a.wQueuePos = 0;
+                a.toast((a.wStage == 0 ? "复习" : "学习") + " 第 " + a.wRound + " 轮 · "
+                        + a.wQueue.length + " 个还不熟的");
+            } else if (a.wStage == 0 && a.wDueCount < (a.wMainQueue == null ? 0 : a.wMainQueue.length)) {
+                // 复习阶段结束，进学习阶段
+                a.wStage = 1;
+                a.wRound = 1;
+                a.wRetryN = 0;
+                a.wQueuePos = 0;
+                a.wQueue = java.util.Arrays.copyOfRange(a.wMainQueue, a.wDueCount, a.wMainQueue.length);
+                a.toast("复习完成 · 开始学 " + a.wQueue.length + " 个新词");
+            } else {
+                finishSession();
+                return;
+            }
+        }
+        a.wCurIdx = a.wQueue[a.wQueuePos];
+        a.wFlipped = false;
+        if (a.wQuizNext != null) {
+            a.wQuizHandler.removeCallbacks(a.wQuizNext);
+            a.wQuizNext = null;
+        }
+        a.wAutoSpoken = -1;          // 每个词重新出现都该读一次
+        a.wPicBm = null;
+        a.wPicUrl = null;
+        a.stopVoice();
+        renderWordStudy(false);
+    }
+
+    /**
+     * 全部阶段走完：把今天到期、但最终仍没记住的词推到明天，再进完成页。
+     * 答错时到期日设的是「今天」，所以中途退出再进来它还会出现；
+     * 只有走完全部阶段，才统一收尾到明天——这样中途退出不会被误判成「背完了」。
+     */
+    private void finishSession() {
+        if (a.wMainQueue != null) {
+            int today = a.todayDay();
+            for (int k = 0; k < a.wMainQueue.length; k++) {
+                int i = a.wMainQueue[k];
+                if (a.progShort(i, 1) == 0 && a.progByte(i, 5) == 0) continue;
+                if (a.progShort(i, 3) <= today) {
+                    a.setProgShort(i, 3, Math.min(65535, today + 1));
+                }
+            }
+            a.saveWordProgress();
+        }
+        // 背完自动推一次云端，换设备能接着背（没绑定就什么都不做）。
+        // 必须走后台线程：原来直接调 WordCloud.push，主线程发网络会抛
+        // NetworkOnMainThreadException，异常被 req() 吞掉就永远传不上去。
+        a.autoPush();
+        renderWordStudy(true);
+    }
+
+    void renderWordStudy(boolean finished) {
+        a.wordStudyInner.removeAllViews();
+        a.wordStudyInner.addView(a.makeBack("‹ 返回", new View.OnClickListener() {
+            public void onClick(View v) { a.goBack(a.backTarget()); }
+        }), a.wrapM());
+
+        int total = (a.wQueue == null) ? 0 : a.wQueue.length;
+        if (finished || total == 0) {
+            // 错词本是单独刷词，不算当天任务完成，也不计打卡
+            if (total > 0 && a.wMode != 2) doCheckin();   // 走到「背完了」这一页才算今天打过卡
+            TextView done = new TextView(a);
+            done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
+            done.setTextSize(a.m.backSize);
+            done.setTextColor(MainActivity.C_PRIMARY);
+            done.setGravity(Gravity.CENTER);
+            done.setPadding(0, a.dp(24), 0, a.dp(10));
+            a.wordStudyInner.addView(done, a.wrap());
+            TextView tip = new TextView(a);
+            if (total == 0) {
+                tip.setText("去设置里换一本词书，或者明天再来。");
+            } else {
+                StringBuilder sb = new StringBuilder();
+                if (a.wStatReviewDone > 0) sb.append("复习 ").append(a.wStatReviewDone).append(" 个");
+                if (a.wStatNewDone > 0) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append("新学 ").append(a.wStatNewDone).append(" 个");
+                }
+                if (a.wStatHard > 0) sb.append(" · ").append(a.wStatHard).append(" 次没记住");
+                int tomorrowDue = a.countDueAt(a.todayDay() + 1);
+                sb.append("\n明天要复习 ").append(tomorrowDue).append(" 个");
+                if (a.wordDailyReview > 0 && tomorrowDue > a.wordDailyReview) {
+                    sb.append("（先做 ").append(a.wordDailyReview).append(" 个）");
+                }
+                if (a.wStatHard > 0) sb.append("\n没记住的已经记进错词本");
+                tip.setText(sb.toString());
+                tip.setLineSpacing(a.dp(2), 1.2f);
+            }
+            tip.setTextSize(a.m.subtitleSize - 1f);
+            tip.setTextColor(MainActivity.C_SUB);
+            tip.setGravity(Gravity.CENTER);
+            tip.setPadding(a.dp(12), 0, a.dp(12), a.dp(16));
+            a.wordStudyInner.addView(tip, a.wrap());
+            TextView back = new TextView(a);
+            back.setText("回到背单词");
+            back.setTextSize(a.m.subtitleSize);
+            back.setGravity(Gravity.CENTER);
+            back.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10));
+            back.setTextColor(MainActivity.C_PRIMARY);
+            back.setBackground(a.clickBg(MainActivity.C_PILL));
+            back.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { a.goBack(MainActivity.S_WORD_HOME); }
+            });
+            a.wordStudyInner.addView(back, a.wrapGap(6));
+            a.padInner(a.wordStudyInner);
+            return;
+        }
+
+        // 顶部进度：复习阶段和学习阶段各算各的，不再混成一个总数
+        TextView prog = new TextView(a);
+        String prefix;
+        if (a.wStage == 0) {
+            prefix = (a.wRound > 1) ? ("复习 第 " + a.wRound + " 轮 · ") : "复习 ";
+        } else {
+            prefix = "第 " + a.wRound + " 轮 · ";
+        }
+        prog.setText(prefix + (a.wQueuePos + 1) + " / " + total);
+        prog.setTextSize(a.m.subtitleSize - 1f);
+        prog.setTextColor(MainActivity.C_SUB);
+        prog.setGravity(Gravity.CENTER);
+        a.wordStudyInner.addView(prog, a.wrapGap(4));
+
+        if (shouldQuiz(a.wCurIdx)) {
+            renderWordQuiz();
+        } else {
+            renderSelfRateCard();
+        }
+
+        if (!a.online()) {
+            a.wordStudyInner.addView(a.grayTip("离线模式：无法查看助记图片和收听单词发音"), a.wrapGap(6));
+        }
+        a.padInner(a.wordStudyInner);
+    }
+
+    /** 背过至少一次的词才出选择题；新词第一次见还是看卡片自评。 */
+    private boolean shouldQuiz(int idx) {
+        if (idx < 0) return false;
+        if (!a.prefs.getBoolean("word_quiz", true)) return false;
+        if (a.wMissed.contains(idx)) return false;   // 这轮答错过的，下次先给卡片看释义
+        return WordProgress.started(a.wProg, idx);
+    }
+
+    /** 取第一条中文释义，形如「n. 通道；进入」。 */
+    private String firstMeaning(JSONObject cc) {
+        if (cc == null) return "";
+        JSONArray tr = cc.optJSONArray("trans");
+        if (tr == null) return "";
+        for (int i = 0; i < tr.length(); i++) {
+            JSONObject t = tr.optJSONObject(i);
+            if (t == null) continue;
+            String cn = t.optString("tranCn", "").trim();
+            if (cn.length() == 0) continue;
+            String pos = t.optString("pos", "").trim();
+            return (pos.length() > 0 ? pos + " " : "") + cn;
+        }
+        return "";
+    }
+
+    /** 第 i 个词的第一条释义。 */
+    private String meaningAt(int i) {
+        JSONObject o = a.readWordLine(i);
+        JSONObject w = (o == null) ? null : o.optJSONObject("content");
+        if (w != null) w = w.optJSONObject("word");
+        return firstMeaning(w == null ? null : w.optJSONObject("content"));
+    }
+
+    /** 随机找几个别的词的释义当干扰项（去重）。挑不满就返回已有的，按实际数量出题。 */
+    private ArrayList<String> randomMeanings(int exclude, String avoid, int count) {
+        ArrayList<String> out = new ArrayList<String>();
+        int n = a.wWords.size();
+        if (n < 16) return out;
+        int tries = 0;
+        while (out.size() < count && tries < 40) {
+            tries++;
+            int i = (int) (Math.random() * n);
+            if (i == exclude) continue;
+            String m = meaningAt(i);
+            if (m.length() == 0 || m.equals(avoid) || out.contains(m)) continue;
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** 复习词的四选一：给英文，选正确的中文释义。点对算「认识」，点错算「不认识」。 */
+    private void renderWordQuiz() {
+        a.wQuizAnswered = false;
+        a.wCardBox = null;              // 选择题不用那张可翻面的卡
+        a.wFlipped = true;
+
+        JSONObject o = a.readWordLine(a.wCurIdx);
+        JSONObject word = (o == null) ? null : o.optJSONObject("content");
+        JSONObject w = (word == null) ? null : word.optJSONObject("word");
+        JSONObject cc = (w == null) ? null : w.optJSONObject("content");
+        String head = (w == null) ? "" : w.optString("wordHead", "");
+        a.wCurHead = head;
+
+        final String right = firstMeaning(cc);
+        ArrayList<String> wrongs = (right.length() == 0)
+                ? new ArrayList<String>() : randomMeanings(a.wCurIdx, right, 3);
+        if (right.length() == 0 || wrongs.isEmpty()) {
+            renderSelfRateCard();     // 没释义或凑不出干扰项，退回自评
+            return;
+        }
+
+        if (a.autoSpeakOn()) a.speakWord(head);
+
+        // 题干：词 + 音标（静音时不出喇叭）
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(MainActivity.C_PILL);
+        cbg.setCornerRadius(a.dp(16));
+        card.setBackgroundDrawable(cbg);
+
+        TextView tv = new TextView(a);
+        tv.setText(head);
+        tv.setTextSize(a.m.titleSize - 1f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(Color.WHITE);
+        tv.setGravity(Gravity.CENTER);
+        card.addView(tv);
+
+        String phone = (cc == null) ? "" : cc.optString("usphone", "");
+        if (phone.length() == 0 && cc != null) phone = cc.optString("ukphone", "");
+        LinearLayout phRow = new LinearLayout(a);
+        phRow.setOrientation(LinearLayout.HORIZONTAL);
+        phRow.setGravity(Gravity.CENTER);
+        if (phone.length() > 0) {
+            TextView ph = new TextView(a);
+            ph.setText("/" + phone + "/");
+            ph.setTextSize(a.m.subtitleSize);
+            ph.setTextColor(MainActivity.C_SUB);
+            if (!a.muteOn()) ph.setPadding(0, 0, a.dp(8), 0);
+            phRow.addView(ph);
+        }
+        if (!a.muteOn()) {
+            TextView spk = new TextView(a);
+            spk.setPadding(a.dp(9), a.dp(7), a.dp(9), a.dp(7));
+            spk.setBackground(a.clickBg(0xFF14384A));
+            a.applyIconOnly(spk, "ic_volume", MainActivity.C_PRIMARY, 15);
+            spk.setContentDescription("播放发音");
+            spk.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    a.vibrate();
+                    a.speakWord(a.wCurHead);
+                }
+            });
+            phRow.addView(spk);
+        }
+        if (phRow.getChildCount() > 0) {
+            LinearLayout.LayoutParams plp = a.wrap();
+            plp.topMargin = a.dp(4);
+            card.addView(phRow, plp);
+        }
+        a.wordStudyInner.addView(card, a.wrapGap(8));
+
+        // 选项竖着排：圆屏横着放不下四个，竖着每个都是整行，点起来也准
+        final int total = wrongs.size() + 1;
+        final String[] opts = new String[total];
+        a.wQuizAnswer = (int) (Math.random() * total);
+        opts[a.wQuizAnswer] = right;
+        int k = 0;
+        for (int i = 0; i < total; i++) {
+            if (i == a.wQuizAnswer) continue;
+            opts[i] = wrongs.get(k++);
+        }
+
+        final TextView[] btns = new TextView[total];
+        for (int i = 0; i < total; i++) {
+            final int idx = i;
+            TextView b = new TextView(a);
+            b.setText((char) ('A' + i) + ". " + opts[i]);
+            b.setTextSize(a.m.subtitleSize - 0.5f);
+            b.setTextColor(MainActivity.C_TEXT);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(a.dp(10), a.dp(11), a.dp(10), a.dp(11));
+            b.setBackground(a.pill(MainActivity.C_PILL));
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (a.wQuizAnswered) return;
+                    a.wQuizAnswered = true;
+                    a.vibrate();
+                    boolean ok = (idx == a.wQuizAnswer);
+                    for (int j = 0; j < btns.length; j++) {
+                        if (btns[j] != null) btns[j].setClickable(false);
+                    }
+                    btns[idx].setTextColor(ok ? MainActivity.C_PRIMARY : 0xFFFF8A80);
+                    btns[idx].setBackground(a.pill(ok ? 0xFF14384A : 0xFF3A1A1A));
+                    if (!ok) {
+                        btns[a.wQuizAnswer].setTextColor(MainActivity.C_PRIMARY);
+                        btns[a.wQuizAnswer].setBackground(a.pill(0xFF14384A));
+                    }
+                    final boolean good = ok;
+                    a.wQuizNext = new Runnable() {
+                        public void run() {
+                            if (a.screen != MainActivity.S_WORD_STUDY) return;
+                            rateWord(good ? 5 : 1);
+                        }
+                    };
+                    a.wQuizHandler.postDelayed(a.wQuizNext, ok ? 650 : 1700);
+                }
+            });
+            btns[i] = b;
+            a.wordStudyInner.addView(b, a.wrapGap(5));
+        }
+    }
+
+    /** 自评卡片：新词第一次见、或者这个课程关了选择题时走这里。 */
+    private void renderSelfRateCard() {
+        // 卡片区
+        a.wCardBox = new LinearLayout(a);
+        a.wCardBox.setOrientation(LinearLayout.VERTICAL);
+        a.wCardBox.setPadding(a.dp(14), a.dp(16), a.dp(14), a.dp(16));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(MainActivity.C_PILL);
+        cbg.setCornerRadius(a.dp(16));
+        a.wCardBox.setBackgroundDrawable(cbg);
+        a.wCardBox.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                // 只能展开，不能收回：收回去只会让人以为「还得再看一遍」
+                if (a.wFlipped) return;
+                a.wFlipped = true;
+                renderWordCard();
+                // 展开时再读一遍（自动发音开着才做）
+                if (a.autoSpeakOn()) a.speakWord(a.wCurHead);
+            }
+        });
+        a.wordStudyInner.addView(a.wCardBox, a.wrapGap(10));
+        renderWordCard();
+
+        // 三档评分：翻面前只给「看释义」，避免瞎点
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        final String[] labels = {"不认识", "模糊", "认识"};
+        final int[] qs = {1, 3, 5};
+        final int[] colors = {0xFFFF8A80, 0xFFFFB74D, MainActivity.C_PRIMARY};
+        for (int i = 0; i < labels.length; i++) {
+            final int q = qs[i];
+            TextView b = new TextView(a);
+            b.setText(labels[i]);
+            b.setTextSize(a.m.subtitleSize - 1f);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(a.dp(6), a.dp(9), a.dp(6), a.dp(9));
+            b.setTextColor(colors[i]);
+            b.setBackground(a.pill(q == 5 ? 0xFF14384A : MainActivity.C_PILL));
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    a.vibrate();
+                    if (!a.wFlipped) { a.wFlipped = true; renderWordCard(); return; }
+                    rateWord(q);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = a.dp(3);
+            lp.rightMargin = a.dp(3);
+            bar.addView(b, lp);
+        }
+        a.wordStudyInner.addView(bar, a.wrapGap(6));
+    }
+
+    /** 只重画卡片内容（翻面/切词都不重建整页，避免滚动位置跳动）。 */
+    private void renderWordCard() {
+        if (a.wCardBox == null) return;
+        a.wCardBox.removeAllViews();
+        JSONObject o = a.readWordLine(a.wCurIdx);
+        JSONObject word = (o == null) ? null : o.optJSONObject("content");
+        JSONObject w = (word == null) ? null : word.optJSONObject("word");
+        JSONObject cc = (w == null) ? null : w.optJSONObject("content");
+
+        TextView head = new TextView(a);
+        head.setText(w == null ? "（读取失败）" : w.optString("wordHead", ""));
+        head.setTextSize(a.m.titleSize);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextColor(Color.WHITE);
+        head.setGravity(Gravity.CENTER);
+        a.wCardBox.addView(head, a.wrap());
+
+        final String headWord = (w == null) ? "" : w.optString("wordHead", "");
+        a.wCurHead = headWord;
+
+        // 音标 + 发音按钮同一行：只给音标不会读，按钮必须挨着它
+        if (cc != null) {
+            String phone = cc.optString("usphone", "");
+            if (phone.length() == 0) phone = cc.optString("ukphone", "");
+            LinearLayout phRow = new LinearLayout(a);
+            phRow.setOrientation(LinearLayout.HORIZONTAL);
+            phRow.setGravity(Gravity.CENTER);
+
+            if (phone.length() > 0) {
+                TextView ph = new TextView(a);
+                ph.setText("/" + phone + "/");
+                ph.setTextSize(a.m.subtitleSize);
+                ph.setTextColor(MainActivity.C_SUB);
+                ph.setPadding(0, 0, a.dp(8), 0);
+                phRow.addView(ph);
+            }
+
+            if (!a.muteOn()) {
+                TextView spk = new TextView(a);
+                spk.setPadding(a.dp(9), a.dp(7), a.dp(9), a.dp(7));
+                spk.setBackground(a.clickBg(0xFF14384A));
+                a.applyIconOnly(spk, "ic_volume", MainActivity.C_PRIMARY, 15);
+                spk.setContentDescription("播放发音");
+                spk.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        a.vibrate();
+                        a.speakWord(headWord);
+                    }
+                });
+                phRow.addView(spk);
+            }
+
+            LinearLayout.LayoutParams plp = a.wrap();
+            plp.topMargin = a.dp(4);
+            a.wCardBox.addView(phRow, plp);
+        }
+
+        // 自动发音：卡片一出现就读一遍。翻面会再调一次 renderWordCard，靠 wAutoSpoken 挡住不重复响
+        if (a.autoSpeakOn() && a.wCurIdx >= 0 && a.wAutoSpoken != a.wCurIdx) {
+            a.wAutoSpoken = a.wCurIdx;
+            a.speakWord(headWord);
+        }
+
+        if (!a.wFlipped) {
+            TextView hint = new TextView(a);
+            hint.setText("轻点卡片看释义");
+            hint.setTextSize(a.m.subtitleSize - 2f);
+            hint.setTextColor(0xFF666666);
+            hint.setGravity(Gravity.CENTER);
+            hint.setPadding(0, a.dp(12), 0, a.dp(2));
+            a.wCardBox.addView(hint, a.wrap());
+            return;
+        }
+
+        JSONArray trans = (cc == null) ? null : cc.optJSONArray("trans");
+        if (trans != null) {
+            for (int i = 0; i < trans.length(); i++) {
+                JSONObject t = trans.optJSONObject(i);
+                if (t == null) continue;
+                String pos = t.optString("pos", "");
+                String cn = t.optString("tranCn", "");
+                if (cn.length() == 0) continue;
+                TextView tv = new TextView(a);
+                tv.setText((pos.length() > 0 ? pos + "  " : "") + cn);
+                tv.setTextSize(a.m.backSize - 1f);
+                tv.setTextColor(MainActivity.C_TEXT);
+                tv.setPadding(0, a.dp(6), 0, 0);
+                a.wCardBox.addView(tv, a.wrap());
+            }
+        }
+
+        // 助记图：词条自带就用自己的；没有就查全局索引，任何词书的同一个词都能配上图
+        String picUrl = (cc == null) ? "" : cc.optString("picture", "");
+        if (picUrl.length() == 0) picUrl = a.picUrlFor(headWord);
+        if (picUrl.length() > 0) a.addWordPicture(picUrl);
+
+        JSONObject sen = (cc == null) ? null : cc.optJSONObject("sentence");
+        JSONArray ss = (sen == null) ? null : sen.optJSONArray("sentences");
+        if (ss != null && ss.length() > 0) {
+            JSONObject s0 = ss.optJSONObject(0);
+            if (s0 != null) {
+                String en = s0.optString("sContent", "");
+                String cn = s0.optString("sCn", "");
+                if (en.length() > 0) {
+                    TextView e1 = new TextView(a);
+                    e1.setText(en);
+                    e1.setTextSize(a.m.subtitleSize - 1f);
+                    e1.setTextColor(0xFFB0BEC5);
+                    e1.setPadding(0, a.dp(10), 0, 0);
+                    a.wCardBox.addView(e1, a.wrap());
+                }
+                if (cn.length() > 0) {
+                    TextView e2 = new TextView(a);
+                    e2.setText(cn);
+                    e2.setTextSize(a.m.subtitleSize - 2f);
+                    e2.setTextColor(MainActivity.C_SUB);
+                    a.wCardBox.addView(e2, a.wrap());
+                }
+            }
+        }
+    }
+
+    /** 记忆曲线 1 → 2 → 4 → 7 → 15 → 30 → 60 天。q=5 认识 / 3 模糊 / 1 不认识。
+     *  「不认识」不往后推，而是明天再见 + 本轮进重来池，当天就要再碰一次。 */
+    void rateWord(int q) {
+        int i = a.wCurIdx;
+        int interval = a.progShort(i, 1);
+        int reps = a.progByte(i, 5);
+        int today = a.todayDay();
+        boolean wasNew = (interval == 0 && reps == 0);
+
+        if (q >= 3) {
+            int next;
+            if (interval <= 0) next = 1;
+            else if (interval < 2) next = 2;
+            else if (interval < 4) next = 4;
+            else if (interval < 7) next = 7;
+            else if (interval < 15) next = 15;
+            else if (interval < 30) next = 30;
+            else next = Math.min(60, interval * 2);
+            // 模糊：不往后推，也不允许比原来更短（4→7/2=3 那种倒退没道理）
+            if (q == 3 && interval > 0) next = Math.max(interval, Math.max(1, next / 2));
+            interval = next;
+            reps = Math.min(255, reps + 1);
+            a.wMissed.remove(i);      // 看过卡片答对了，下次回到选择题
+            // 错词本里连着两次点「认识」才移出；中途点模糊/不认识重新计数
+            if (a.wMode == 2) {
+                if (q == 5) {
+                    int hit = a.progByte(i, 7) + 1;
+                    if (hit >= 2) { a.setProgByte(i, 6, 0); a.setProgByte(i, 7, 0); }
+                    else a.setProgByte(i, 7, hit);
+                } else {
+                    a.setProgByte(i, 7, 0);
+                }
+            }
+            // 「记住了」：新词第一次就点「认识」，说明没出现模糊 / 不认识
+            if (wasNew && q == 5) a.setProgByte(i, 0, 1);
+            // 复习时点「模糊」，不再算「记住了」；普通复习也把错词本的连续认识计数清零
+            if (q == 3) {
+                a.setProgByte(i, 0, 0);
+                if (a.wMode != 2) a.setProgByte(i, 7, 0);
+            }
+        } else {
+            // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
+            a.setProgByte(i, 0, 0);   // 点过「不认识」，不再算「记住了」
+            if (a.wMode != 2) a.setProgByte(i, 7, 0);   // 错词本连续认识计数清零
+            a.setProgByte(i, 6, Math.min(255, a.progByte(i, 6) + 1));
+            reps = 0;
+            interval = 1;
+            addRetry(i);
+            a.wMissed.add(i);         // 下一轮先给卡片看释义，不连着考
+            a.wStatHard++;
+            a.markReviewMiss(i);   // 记进错词本「今天」段
+        }
+
+        a.setProgShort(i, 1, interval);
+        // 答对：按间隔排到将来；答错：到期日留「今天」，退出再进来它还会出现，
+        // 直到全部阶段走完由 finishSession 统一推到明天
+        a.setProgShort(i, 3, Math.min(65535, (q >= 3) ? (today + interval) : today));
+        a.setProgByte(i, 5, reps);
+        a.saveWordProgress();
+
+        // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
+        if (a.wCounted.add(i)) {
+            if (wasNew) { a.wStatNewDone++; a.bumpNewToday(); a.markNewLearned(i); }
+            else { a.wStatReviewDone++; if (a.wStage == 0 && a.wMode != 2) a.bumpReviewDone(); }
+        }
+        a.wQueuePos++;
+        nextCard();
+    }
+}

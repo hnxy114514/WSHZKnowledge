@@ -89,8 +89,10 @@ def api(method, path, body=None, token=None, timeout=120):
     else:
         args = args + ["-X", method, API + path]
         code, out, err = curl(args, timeout)
-    if code != 0 or not out:
+    if code != 0:
         raise Fail("API %s %s 失败: %s" % (method, path, (err or out)[:400]))
+    if not (out or "").strip():
+        return {}   # 204 No Content（删除类请求）是成功，不是失败
     try:
         return json.loads(out)
     except Exception:

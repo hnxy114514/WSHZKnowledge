@@ -35,6 +35,8 @@
 > MainActivity.java 18152 行）
 > 复核时间：2026-12-05（v4.3.2pre3：背单词 UI 拆分第一刀——错词本页独立为 WordVocabScreen；
 > 第二刀——自动同步/自动推送/会话序列化独立为 WordSyncController；MainActivity.java 17859 行）
+> 复核时间：2026-12-05（v4.3.3pre3：背单词界面拆分完成——主页/学习页/设置页/搜索页/同步页各自独立成文件，
+> 功能不变；MainActivity.java 15119 行）
 > 复核时间：2026-12-04（v4.2.8：错词本页面说明文字改成新规则的说法）
 > 复核时间：2026-12-04（v4.2.7：背单词加「每天复习」上限（默认 50，可调）、「已掌握」改 21 天、
 > 复习排队按到期早/lapse 多、模糊间隔减半；错词本合并成「错词本」（今天段只读 + 反复忘段）；
@@ -57,7 +59,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（17859 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15119 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -66,8 +68,13 @@ WSHZKnowledge/
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
 │   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（425 行）
 │   │   │   ├── WordSession.java         背单词会话判定：进行中/过期/模式（34 行）
-│   │   │   ├── WordVocabScreen.java     背单词错词本页：今天只读段 + 反复忘段（226 行）
-│   │   │   ├── WordSyncController.java  自动同步/自动推送/会话 JSON（233 行）
+│   │   │   ├── WordVocabScreen.java     背单词错词本页：今天只读段 + 反复忘段（166 行）
+│   │   │   ├── WordSyncController.java  自动同步/自动推送/会话 JSON（216 行）
+│   │   │   ├── WordSettingsScreen.java  背单词设置页：节奏/发音/词书管理（610 行）
+│   │   │   ├── WordSyncScreen.java      背单词云同步页：账号绑定/手动+自动同步（321 行）
+│   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
+│   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（711 行）
+│   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -652,13 +659,17 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 
 ## App 端实现地图（不读代码先看这一节）
 
-Android 端只有 **一个 Activity、五个 Java 文件**：
-`MainActivity.java`（18455 行，界面、排版引擎、联网、更新、背单词与搜词、本地存储全在里面）、
+Android 端 **一个 Activity、多个 Java 文件**（v4.3.3 起背单词各页拆成独立文件）：
+`MainActivity.java`（15119 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
-`WordProgress.java`（背单词 .prog 进度格式的读写与统计：每词 8 字节，MainActivity 和 WordCloud 共用，改格式只改这一处）、
-`OverScrollScrollView.java`（圆屏内容过滚的滚动容器，列表和正文共用；方屏过滚距离为 0）、
+`WordProgress.java`（背单词 .prog 进度格式的读写与统计：每词 8 字节，改格式只改这一处）、
+`WordDayStats.java`（背单词今日统计）、`WordSession.java`（会话判定）、
+`Http.java` / `DailySentence.java` / `DictDownloader.java` / `ApkUpdater.java`（网络与下载）、
+`WordVocabScreen.java` / `WordSyncController.java` / `WordSettingsScreen.java` / `WordSyncScreen.java` /
+`WordHomeScreen.java` / `WordStudyScreen.java` / `WordSearchScreen.java`（背单词各页与同步）、
+`OverScrollScrollView.java`（圆屏内容过滚的滚动容器）、
 `ApkFileProvider.java`（把下载好的安装包以 content:// 交给系统安装器）。
 没有第三方 UI 库，**没有 XML 布局**，除主题与开屏底图外的所有界面都是代码里 new 出来的 View。
 所以改界面 = 改这个文件里的 `buildXxxScreen()` / `renderXxx()`，不需要找 layout 文件。
