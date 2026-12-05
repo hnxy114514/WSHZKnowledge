@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
     // ---------- 主题色 ----------
     private static final int C_BG = 0xFF000000;      // 全局背景：纯黑
     private static final int C_CARD = 0xFF151515;    // 卡片
-    private static final int C_PILL = 0xFF1C1C1C;    // 按钮/列表项
+    static final int C_PILL = 0xFF1C1C1C;    // 按钮/列表项
     private static final int C_PRIMARY = 0xFF4FC3F7; // 主色（青蓝）
     private static final int C_HI = 0xFFFFC107;      // 重点高亮（琥珀金）
 
@@ -153,8 +153,8 @@ public class MainActivity extends Activity {
             "https://raw.githubusercontent.com/" + REPO + "/main/cloud/beta.json";
     private static final String APK_FILE = "update.apk";
     private static final String APK_AUTHORITY = "com.lizard.hsknowledge.fileprovider";
-    private static final int C_TEXT = 0xFFE8E8E8;    // 正文
-    private static final int C_SUB = 0xFF8A8A8A;     // 次要
+    static final int C_TEXT = 0xFFE8E8E8;    // 正文
+    static final int C_SUB = 0xFF8A8A8A;     // 次要
 
     // ---------- 数据模型 ----------
     // 层级只有一种东西：Node。有 children 就是分组节点，否则是叶子知识点。
@@ -243,7 +243,7 @@ public class MainActivity extends Activity {
     // ---------- 导航 ----------
     // 层级只有一种列表页 S_NODE：底下有几级下级就走几层，靠 children 自动判断。
     // 常量连续编号，screens 顺序与之一一对应（screenView 是唯一映射表）。
-    private static final int S_SUBJECT = 0, S_NODE = 1, S_DETAIL = 2, S_SETTINGS = 3,
+    static final int S_SUBJECT = 0, S_NODE = 1, S_DETAIL = 2, S_SETTINGS = 3,
             S_SEARCH = 4, S_FEEDBACK = 5, S_MYFEEDBACK = 6, S_PROFILE = 7,
             S_CHANGELOG = 8, S_ABOUT = 9, S_DISPLAY = 10, S_TODAY = 11,
             S_EXTRA = 12, S_FAV = 13, S_HIST = 14, S_FAV_SUB = 15, S_DAILY = 16, S_SENT = 17,
@@ -254,7 +254,7 @@ public class MainActivity extends Activity {
             S_WORD_VOCAB = 28,   // 错词本
             S_WORD_SYNC = 29;    // 云端同步
     private static final int SCREEN_COUNT = 30;
-    private int screen = S_SUBJECT;
+    int screen = S_SUBJECT;
     private Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
     private final ArrayList<Node> navStack = new ArrayList<Node>();
@@ -548,10 +548,10 @@ public class MainActivity extends Activity {
     private ScrollView orderScroll;
 
     // ---- 单词功能（四屏共用一套词书数据）----
-    private LinearLayout wordHomeScreen, wordHomeInner, wordStudyScreen, wordStudyInner,
+    LinearLayout wordHomeScreen, wordHomeInner, wordStudyScreen, wordStudyInner,
             wordSearchScreen, wordSearchInner, wordSettingsScreen, wordSettingInner,
             wordVocabScreen, wordVocabInner;
-    private ScrollView wordHomeScroll, wordStudyScroll, wordSearchScroll, wordSettingScroll,
+    ScrollView wordHomeScroll, wordStudyScroll, wordSearchScroll, wordSettingScroll,
             wordVocabScroll;
 
     // 收藏与历史记录（都按节点稳定编号记在本地）
@@ -601,7 +601,7 @@ public class MainActivity extends Activity {
     }
 
     /** 列表顶部的灰色操作提示（收藏页的长按说明等），只有一句、居中。 */
-    private TextView grayTip(String text) {
+    TextView grayTip(String text) {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(m.subtitleSize - 2.5f);
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
     private int progBarW;
 
     // ---------- 设置 ----------
-    private SharedPreferences prefs;
+    SharedPreferences prefs;
     private float fontSizeSp = 14f;
     private float listSizeSp = 15f;
     private float titleSizeSp = 0f;      // 0 表示按屏型取默认值
@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
     private static final String[] DEFAULT_ORDER = {"chinese", "math", "english", "physics", "chem", "bio", "politics", "history", "geography"};
 
     // ---------- 一套系统两套参数 ----------
-    private class Metrics {
+    class Metrics {
         final boolean round;
         final int sidePad, topPad, bottomPad;
         final int roundSafe; // 圆屏四角被裁的安全边距，用于需贴边的元素（如全屏关闭按钮）
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
             secTagSize = Math.max(8f, subtitleSize - 1f);
         }
     }
-    private Metrics m;
+    Metrics m;
 
     /** 正文字号（含整体缩放）。 */
     private float fsSp() { return fontSizeSp * uiScale; }
@@ -739,7 +739,7 @@ public class MainActivity extends Activity {
     private float chatBarSize()  { return Math.max(9f * uiScale, lsSp() - 3f); }
     private float chatTinySize() { return Math.max(8f * uiScale, fsSp() - 3f); }
 
-    private int dp(float v) {
+    int dp(float v) {
         float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 getResources().getDisplayMetrics());
         return Math.round(px * uiScale);
@@ -2487,12 +2487,12 @@ public class MainActivity extends Activity {
     }
 
     /** 所有提示都走同一个气泡（见 showBubble），不再用系统 Toast，避免样式各行其是。 */
-    private void toast(final String msg) {
+    void toast(final String msg) {
         showBubble(msg);
     }
 
     /** Activity 是否还活着。后台线程回来碰 UI 前先查这个，销毁了就别动。 */
-    private boolean alive() {
+    boolean alive() {
         return !isFinishing() && !isDestroyed();
     }
 
@@ -6317,7 +6317,7 @@ public class MainActivity extends Activity {
 
     /** 圆屏给滚动容器加内部安全 padding（上下各 roundSafe）：内容滚到顶/底时停在圆弧安全区，
      *  中间滚动时内容可穿过 padding（clipToPadding=false），不会出现固定黑边。方屏不加。 */
-    private void roundPadScroll(ScrollView sc) {
+    void roundPadScroll(ScrollView sc) {
         if (m == null || !m.round) return;
         if (sc instanceof OverScrollScrollView) {
             ((OverScrollScrollView) sc).setMaxOver(overDist());
@@ -6339,7 +6339,7 @@ public class MainActivity extends Activity {
 
     /** 正文页（关于 / 更新日志 / 反馈 / 个人主页 / 显示调节）也和列表一样加上下占位，
      *  否则这些页没有上下留白，首尾内容划不到屏幕中间。 */
-    private void padInner(LinearLayout inner) {
+    void padInner(LinearLayout inner) {
         if (overDist() <= 0) return;
         inner.addView(makeScrollSpacer(), 0);
         inner.addView(makeScrollSpacer());
@@ -6801,7 +6801,7 @@ public class MainActivity extends Activity {
     }
 
     /** 页面标题（收藏、最近浏览这类列表页顶上那行）。 */
-    private TextView pageTitle(String text) {
+    TextView pageTitle(String text) {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(m.subtitleSize + 2f);
@@ -7536,7 +7536,7 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    private TextView makeBack(String label, View.OnClickListener onClick) {
+    TextView makeBack(String label, View.OnClickListener onClick) {
         TextView b = new TextView(this);
         b.setText(label);
         b.setTextSize(m.backSize);
@@ -7570,7 +7570,7 @@ public class MainActivity extends Activity {
     }
 
     /** 交互震动反馈：轻点一下。受设置开关与节流控制，避免连点狂震。 */
-    private void vibrate() {
+    void vibrate() {
         if (!haptic) return;
         long now = System.currentTimeMillis();
         if (now - lastVibrate < 60) return;
@@ -7619,25 +7619,25 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
     }
 
-    private LinearLayout.LayoutParams wrap() {
+    LinearLayout.LayoutParams wrap() {
         return new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
     }
 
     /** 同上，但底部留出间距。新页的按钮之间都靠它撑开——不在调用处一个个手写 margin。 */
-    private LinearLayout.LayoutParams wrapGap(int bottomDp) {
+    LinearLayout.LayoutParams wrapGap(int bottomDp) {
         LinearLayout.LayoutParams lp = wrap();
         lp.bottomMargin = dp(bottomDp);
         return lp;
     }
 
-    private LinearLayout.LayoutParams wrapM() {
+    LinearLayout.LayoutParams wrapM() {
         LinearLayout.LayoutParams lp = wrap();
         lp.bottomMargin = dp(6);
         return lp;
     }
 
-    private LinearLayout.LayoutParams lw() {
+    LinearLayout.LayoutParams lw() {
         return new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
     }
@@ -9623,7 +9623,7 @@ public class MainActivity extends Activity {
         applyDisplayChange(S_SETTINGS);
     }
 
-    private TextView sectionHeader(String label) {
+    TextView sectionHeader(String label) {
         TextView t = new TextView(this);
         t.setText(label);
         t.setGravity(Gravity.CENTER);
@@ -10140,7 +10140,7 @@ public class MainActivity extends Activity {
 
     /** 返回上一级：先把「恢复位置」标记打在目标页上，再切页。
      *  这样从子页退回时回到原处，之后重新点进这一页则是默认位置，不会停在半中间。 */
-    private void goBack(int t) {
+    void goBack(int t) {
         if (t < 0) return;
         if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPush();
         restoreNext[t] = true;
@@ -10197,7 +10197,7 @@ public class MainActivity extends Activity {
     }
 
     /** 当前页的上一级页面（主页返回 -1）。 */
-    private int backTarget() {
+    int backTarget() {
         if (screen == S_DETAIL) return detailBack;
         if (screen == S_EXTRA) return S_DETAIL;
         if (screen == S_NODE) return S_SUBJECT;   // 栈空时才到这里（有栈已被 nodeBack 处理）
@@ -11560,7 +11560,7 @@ public class MainActivity extends Activity {
     // 另建一份「行偏移索引」。查词时按偏移读那一行，不整本解析——词库再大也不拖慢启动。
 
     /** 一本词书。words/size 来自内置清单 dict_books.json。 */
-    private static class WordBook {
+    static class WordBook {
         String id, name, file;
         int words;
         long size;
@@ -11574,20 +11574,20 @@ public class MainActivity extends Activity {
     }
 
     private final List<WordBook> wordBooks = new ArrayList<WordBook>();
-    private WordBook curBook;                       // 当前要背的词书
-    private final ArrayList<String> wWords = new ArrayList<String>();   // 词头（按文件行序 = 学习顺序）
+    WordBook curBook;                       // 当前要背的词书
+    final ArrayList<String> wWords = new ArrayList<String>();   // 词头（按文件行序 = 学习顺序）
     private final ArrayList<Integer> wOff = new ArrayList<Integer>();   // 每行在 JSON 里的字节偏移
     private final ArrayList<Integer> wLen = new ArrayList<Integer>();   // 每行字节长度
     private int[] wSorted;                          // 按词头字母排序后的下标，搜索用
     private byte[] wProg;                           // 进度：每词 8 字节
-    private boolean wordIdxReady = false;
-    private int wordDailyNew = 10;                  // 每日新词数
-    private int wordDailyReview = 50;               // 每日最多复习数，超出的顺延
+    boolean wordIdxReady = false;
+    int wordDailyNew = 10;                  // 每日新词数
+    int wordDailyReview = 50;               // 每日最多复习数，超出的顺延
     private static final java.util.regex.Pattern W_HEAD =
             java.util.regex.Pattern.compile("\"wordHead\"\\s*:\\s*\"([^\"]+)\"");
     /** buildWordIndex 里按字节找词头用，比正则快得多（不需要整行解码）。 */
 
-    private File dictDir() {
+    File dictDir() {
         File d = new File(getFilesDir(), "dict");
         if (!d.exists()) d.mkdirs();
         return d;
@@ -11603,17 +11603,17 @@ public class MainActivity extends Activity {
     private String wCurHead = "";      // 当前词（展开时再读一遍用）
 
     // ---- 一期：当天重来池 + 复习统计 ----
-    private int[] wRetry;              // 本轮评过「不认识」的词
-    private int wRetryN;
-    private int wRound = 1;            // 第几轮，最多 3
-    private int[] wMainQueue;          // 本次完整队列：复习词在前、新词在后（阶段切换要用）
-    private int wDueCount;             // 前多少个是复习词
-    private int wStage;                // 0 复习阶段 / 1 学习阶段
-    private boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
-    private int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
-    private int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
-    private int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本
-    private final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
+    int[] wRetry;              // 本轮评过「不认识」的词
+    int wRetryN;
+    int wRound = 1;            // 第几轮，最多 3
+    int[] wMainQueue;          // 本次完整队列：复习词在前、新词在后（阶段切换要用）
+    int wDueCount;             // 前多少个是复习词
+    int wStage;                // 0 复习阶段 / 1 学习阶段
+    boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
+    int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
+    int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
+    int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本
+    final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
     private Bitmap wPicBm;             // 当前词的助记图（翻面复用，避免每次重解码）
     private String wPicUrl;
 
@@ -12093,7 +12093,7 @@ public class MainActivity extends Activity {
     }
 
     /** 载入当前词书的索引和进度（进背单词页/搜索页时调，一次约 50ms）。 */
-    private boolean ensureWordIndex() {
+    boolean ensureWordIndex() {
         if (wordIdxReady) return true;
         loadWordBooks();
         if (curBook == null || !bookDownloaded(curBook)) return false;
@@ -12147,7 +12147,7 @@ public class MainActivity extends Activity {
     }
 
     /** 读第 i 个词的完整 JSON（按偏移 seek 一行）。 */
-    private JSONObject readWordLine(int i) {
+    JSONObject readWordLine(int i) {
         try {
             RandomAccessFile rf = new RandomAccessFile(bookJson(curBook.id), "r");
             try {
@@ -12165,7 +12165,7 @@ public class MainActivity extends Activity {
     }
 
     // ---- SM-2（字段格式统一在 WordProgress）----
-    private int progByte(int i, int k) { return WordProgress.getByte(wProg, i, k); }
+    int progByte(int i, int k) { return WordProgress.getByte(wProg, i, k); }
     private void setProgByte(int i, int k, int v) { WordProgress.setByte(wProg, i, k, v); }
     private int progShort(int i, int k) { return WordProgress.getShort(wProg, i, k); }
     private void setProgShort(int i, int k, int v) { WordProgress.setShort(wProg, i, k, v); }
@@ -12189,139 +12189,26 @@ public class MainActivity extends Activity {
 
     // ================= 单词：错词本 =================
 
-    private void buildWordVocabScreen() {
-        wordVocabScroll = new OverScrollScrollView(this);
-        wordVocabScroll.setVerticalScrollBarEnabled(false);
-        roundPadScroll(wordVocabScroll);
-        wordVocabInner = new LinearLayout(this);
-        wordVocabInner.setOrientation(LinearLayout.VERTICAL);
-        wordVocabScroll.addView(wordVocabInner);
-        wordVocabScreen.addView(wordVocabScroll, lw());
+    private WordVocabScreen wordVocabScreenObj;
+
+    private WordVocabScreen wordVocabScreenObj() {
+        if (wordVocabScreenObj == null) wordVocabScreenObj = new WordVocabScreen(this);
+        return wordVocabScreenObj;
     }
 
-    /** 忘过 2 次以上的词。清一色从进度第 6 字节读，不另存列表。 */
-    private ArrayList<Integer> vocabIndexes() {
+    private void buildWordVocabScreen() {
+        wordVocabScreenObj().build();
+    }
+
+    void renderWordVocab() {
+        wordVocabScreenObj().render();
+    }
+
+    /** 忘过 2 次以上的词（主页入口计数用）。 */
+    ArrayList<Integer> vocabIndexes() {
         ArrayList<Integer> list = new ArrayList<Integer>();
-        if (wWords == null) return list;
         for (int i = 0; i < wWords.size(); i++) if (progByte(i, 6) >= 2) list.add(i);
         return list;
-    }
-
-    private void renderWordVocab() {
-        wordVocabInner.removeAllViews();
-        wordVocabInner.addView(makeBack("‹ 返回", new View.OnClickListener() {
-            public void onClick(View v) { goBack(backTarget()); }
-        }), wrapM());
-        wordVocabInner.addView(pageTitle("错词本"), wrap());
-
-        if (!ensureWordIndex()) {
-            wordVocabInner.addView(grayTip("词书还没准备好，先去设置里下载一本。"), wrap());
-            return;
-        }
-
-        // 今天没记住的：只做查看，不再单独做一键回顾（背词时的重来轮已经回顾过了）
-        final ArrayList<Integer> missToday = reviewMissList();
-        if (!missToday.isEmpty()) {
-            wordVocabInner.addView(sectionHeader("今天没记住（" + missToday.size() + " 个）"), wrap());
-            wordVocabInner.addView(grayTip("今天背词时点「不认识/模糊」的词，只做查看；"
-                    + "背词时的重来轮已经帮你回顾过。"), wrap());
-            for (int i = 0; i < missToday.size(); i++) {
-                int idx = missToday.get(i);
-                if (idx >= 0 && idx < wWords.size()) {
-                    wordVocabInner.addView(vocabRow(idx), wrapGap(4));
-                }
-            }
-        }
-
-        final ArrayList<Integer> list = vocabIndexes();
-        if (list.isEmpty()) {
-            wordVocabInner.addView(grayTip(missToday.isEmpty()
-                    ? "错词本还是空的。今天点「不认识」或「模糊」的词会显示在「今天没记住」里；"
-                    + "连着忘两次以上的词会进「反复忘的」，刷会了自动移出。"
-                    : "反复忘的词还没有。连着忘两次以上才会收进这里。"), wrap());
-            padInner(wordVocabInner);
-            return;
-        }
-
-        wordVocabInner.addView(sectionHeader("反复忘的（" + list.size() + " 个）"), wrap());
-        wordVocabInner.addView(grayTip("连着忘两次以上的词会收进这里；刷这些词时连续两次点「认识」"
-                + "才算刷会、自动移出（中途点「模糊/不认识」会重新计数）。"),
-                wrap());
-
-        TextView brush = wordBtn("刷这些词（" + list.size() + " 个）", true);
-        brush.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                openWordStudy(2);
-            }
-        });
-        wordVocabInner.addView(brush, wrapGap(8));
-
-        for (int i = 0; i < list.size(); i++) {
-            wordVocabInner.addView(vocabRow(list.get(i)), wrapGap(4));
-        }
-        padInner(wordVocabInner);
-    }
-
-    /** 错词一行：左边词 + 第一条释义，右边忘了几次。点开看完整词条。 */
-    private View vocabRow(final int idx) {
-        JSONObject o = readWordLine(idx);
-        JSONObject w = (o == null) ? null : o.optJSONObject("content");
-        if (w != null) w = w.optJSONObject("word");
-        JSONObject cc = (w == null) ? null : w.optJSONObject("content");
-        String head = (w == null) ? ("#" + idx) : w.optString("wordHead", "#" + idx);
-
-        String mean = "";
-        JSONArray tr = (cc == null) ? null : cc.optJSONArray("trans");
-        if (tr != null && tr.length() > 0) {
-            JSONObject t = tr.optJSONObject(0);
-            if (t != null) mean = (t.optString("pos", "") + " " + t.optString("tranCn", "")).trim();
-        }
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(9), dp(12), dp(9));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(C_PILL);
-        bg.setCornerRadius(dp(12));
-        row.setBackgroundDrawable(bg);
-
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-
-        TextView t1 = new TextView(this);
-        t1.setText(head);
-        t1.setTextSize(m.backSize - 1f);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
-        t1.setTextColor(C_TEXT);
-        left.addView(t1);
-
-        if (mean.length() > 0) {
-            TextView t2 = new TextView(this);
-            t2.setText(mean);
-            t2.setTextSize(m.subtitleSize - 2f);
-            t2.setTextColor(C_SUB);
-            t2.setSingleLine(true);
-            t2.setEllipsize(TextUtils.TruncateAt.END);
-            left.addView(t2);
-        }
-        row.addView(left, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView cnt = new TextView(this);
-        cnt.setText("忘 " + progByte(idx, 6) + " 次");
-        cnt.setTextSize(m.subtitleSize - 2.5f);
-        cnt.setTextColor(0xFFFF8A80);
-        row.addView(cnt);
-
-        row.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                showWordDetail(idx);
-            }
-        });
-        return row;
     }
 
     private void buildWordSettingsScreen() {
@@ -12536,7 +12423,7 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private void renderWordSettings() {
+    void renderWordSettings() {
         dlActView = null;         // 整页重画了，旧引用作废；wordBookRow 里会重新挂上
         loadWordBooks();
         wordSettingInner.removeAllViews();
@@ -12674,7 +12561,7 @@ public class MainActivity extends Activity {
         renderWordSync();
     }
 
-    private void renderWordSync() {
+    void renderWordSync() {
         wordSyncInner.removeAllViews();
         wordSyncInner.addView(makeBack("‹ 返回", new View.OnClickListener() {
             public void onClick(View v) { goBack(wordSyncBack); }
@@ -12761,7 +12648,7 @@ public class MainActivity extends Activity {
 
     private boolean cloudSyncing;
     private boolean syncAutoDone;
-    private long lastPushAt;
+    long lastPushAt;
 
     private void doCloudSync() { doCloudSync(false); }
 
@@ -12815,121 +12702,31 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private long lastResumeSyncAt;
+    private WordSyncController syncCtl;
 
-    /**
-     * 回到前台时静默同步一次：手机打开 App 那一刻就把手表刚背的进度拉下来，
-     * 不用先点进「云端同步」页。
-     * 只在没有进行中的学习页时恢复会话，别打断正在背的卡片；拉到新进度就刷当前页。
-     */
-    private void autoSyncResume() {
-        if (!WordCloud.bound(this)) return;
-        long now = System.currentTimeMillis();
-        if (now - lastResumeSyncAt < 30000) return;   // 频繁切前后台不重复打网络
-        lastResumeSyncAt = now;
-        final String session = buildSessionJson();
-        final int atScreen = screen;
-        new Thread(new Runnable() {
-            public void run() {
-                String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                final String pulled = WordCloud.takePulled();
-                final int pulledBooks = WordCloud.takePulledCount();
-                final boolean pulledToday = WordCloud.takeTodayChanged();
-                final boolean pulledRhythm = WordCloud.takeRhythmChanged();
-                if (err != null) {
-                    // 部分失败：已拉到的先刷新，别让旧内存把云端进度盖回去
-                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
-                        public void run() {
-                            if (!alive()) return;
-                            reloadCurBookProgress();
-                            wordIdxReady = false;
-                            if (screen == S_WORD_HOME) renderWordHome();
-                        }
-                    });
-                    return;
-                }
-                if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (!alive()) return;
-                        reloadCurBookProgress();
-                        if (atScreen != S_WORD_STUDY && pulled != null) applySession(pulled);
-                        wordDailyNew = prefs.getInt("word_daily_new", 10);
-                        wordDailyReview = prefs.getInt("word_daily_review", 50);
-                        if (screen == S_WORD_HOME) renderWordHome();
-                        else if (screen == S_WORD_SYNC) renderWordSync();
-                        else if (screen == S_WORD_VOCAB) renderWordVocab();
-                        else if (screen == S_WORD_SETTINGS) renderWordSettings();
-                    }
-                });
-            }
-        }).start();
+    private WordSyncController syncCtl() {
+        if (syncCtl == null) syncCtl = new WordSyncController(this);
+        return syncCtl;
     }
 
-    private long lastAutoSyncAt;
+    long lastResumeSyncAt;
+
+    long lastAutoSyncAt;
 
     /**
      * 进背单词主页时静默同步一次：这个时候没有进行中的会话，
      * 拉到云端的「背到哪了」也不会打断正在背的东西。
      */
     private void autoSyncHome() {
-        if (!WordCloud.bound(this)) return;
-        long now = System.currentTimeMillis();
-        if (now - lastAutoSyncAt < 20000) return;   // 来回切页不重复打网络
-        lastAutoSyncAt = now;
-
-        final String session = buildSessionJson();
-        new Thread(new Runnable() {
-            public void run() {
-                String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                final String pulled = WordCloud.takePulled();
-                final int pulledBooks = WordCloud.takePulledCount();
-                final boolean pulledToday = WordCloud.takeTodayChanged();
-                final boolean pulledRhythm = WordCloud.takeRhythmChanged();
-                if (err != null) {
-                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
-                        public void run() {
-                            reloadCurBookProgress();
-                            wordIdxReady = false;
-                            if (screen == S_WORD_HOME) renderWordHome();
-                        }
-                    });
-                    return;
-                }
-                if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        reloadCurBookProgress();
-                        if (pulled != null) applySession(pulled);
-                        wordDailyNew = prefs.getInt("word_daily_new", 10);
-                        wordDailyReview = prefs.getInt("word_daily_review", 50);
-                        // 只有「云端更推进、真的拉下来了」才提示；平时只推不打扰
-                        toast("已同步云端的进度");
-                        if (screen == S_WORD_HOME) renderWordHome();
-                        else if (screen == S_WORD_VOCAB) renderWordVocab();
-                        else if (screen == S_WORD_SETTINGS) renderWordSettings();
-                    }
-                });
-            }
-        }).start();
+        syncCtl().autoSyncHome();
     }
 
-    /** 进出学习界面时静默推一次，把刚背的传上去。只推不拉，别覆盖正在背的状态。 */
     private void autoPush() {
-        if (!WordCloud.bound(this)) return;
-        long now = System.currentTimeMillis();
-        if (now - lastPushAt < 8000) return;    // 来回切页、进出前后台别重复打网络
-        lastPushAt = now;
-        final String session = buildSessionJson();
-        new Thread(new Runnable() {
-            public void run() {
-                String err = WordCloud.push(MainActivity.this, dictDir(), session);
-                if (err != null) {
-                    // 推失败（网络/坚果云 5xx）：下一轮自动同步立刻重试，别被 8 秒节流吞掉
-                    lastPushAt = 0;
-                }
-            }
-        }).start();
+        syncCtl().autoPush();
+    }
+
+    private void autoSyncResume() {
+        syncCtl().autoSyncResume();
     }
 
     /** 绑定：先在后台验证账号（建目录），通过才保存。 */
@@ -13080,106 +12877,16 @@ public class MainActivity extends Activity {
         return et;
     }
 
-    private long wSessionTs;   // 会话最后一次真实修改的时间（不是序列化时间）
-    private int wSessionMode;  // 云端会话当时的模式（0 混合 / 1 只复习 / 2 错词本 / 3 继续）
+    long wSessionTs;   // 会话最后一次真实修改的时间（不是序列化时间）
+    int wSessionMode;  // 云端会话当时的模式（0 混合 / 1 只复习 / 2 错词本 / 3 继续）
 
     /** 把「背到哪了」打包成 JSON，跟进度一起走云端。 */
     private String buildSessionJson() {
-        try {
-            org.json.JSONObject o = new org.json.JSONObject();
-            o.put("book", curBook == null ? "" : curBook.id);
-            o.put("stage", wStage);
-            o.put("round", wRound);
-            o.put("pos", wQueuePos);
-            o.put("dueCount", wDueCount);
-            o.put("main", intArrayJson(wMainQueue));
-            o.put("queue", intArrayJson(wQueue));
-            o.put("retry", intArrayJson(wRetry, wRetryN));
-            o.put("statDue", wStatDue);
-            o.put("statFresh", wStatFresh);
-            o.put("statNewDone", wStatNewDone);
-            o.put("statReviewDone", wStatReviewDone);
-            o.put("statHard", wStatHard);
-            // 没背到一半时 ts=0：云端有进行中的会话才拉得下来；serialize 时间不能当修改时间用
-            boolean activeSession = WordSession.active(wQueue, wQueuePos,
-                    !wCounted.isEmpty() || wStatNewDone + wStatReviewDone > 0);
-            o.put("ts", activeSession ? (wSessionTs > 0 ? wSessionTs : System.currentTimeMillis()) : 0);
-            // 有没有背到一半：云端合并时只认「有进行中的会话」，手机空会话不会把手表的覆盖掉
-            o.put("active", activeSession);
-            // 记下这次背的模式：只有复习/错词本/混合各自接续，别拿只复习去接混合会话
-            o.put("mode", wMode);
-            return o.toString();
-        } catch (Throwable t) {
-            return null;
-        }
+        return syncCtl().buildSessionJson();
     }
 
-    private static org.json.JSONArray intArrayJson(int[] a) {
-        return intArrayJson(a, a == null ? 0 : a.length);
-    }
-
-    private static org.json.JSONArray intArrayJson(int[] a, int n) {
-        org.json.JSONArray arr = new org.json.JSONArray();
-        if (a != null) {
-            for (int i = 0; i < n && i < a.length; i++) arr.put(a[i]);
-        }
-        return arr;
-    }
-
-    /** 拉取云端后把「背到哪了」恢复到内存；词书对不上、会话太旧、下标越界都忽略。 */
     private void applySession(String json) {
-        if (json == null || curBook == null) return;
-        try {
-            org.json.JSONObject o = new org.json.JSONObject(json);
-            if (!curBook.id.equals(o.optString("book"))) return;
-            // 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉
-            long ts = WordSession.ts(o);
-            if (WordSession.expired(ts)) return;
-            int[] main = toIntArray(o.optJSONArray("main"));
-            int[] queue = toIntArray(o.optJSONArray("queue"));
-            int[] retry = toIntArray(o.optJSONArray("retry"));
-            // 词书可能更新过（词数变了），越界下标直接当无效会话，避免闪退
-            if (!inRange(main) || !inRange(queue) || !inRange(retry)) return;
-
-            wSessionMode = WordSession.mode(o);
-            wCounted.clear();
-            wMissed.clear();
-            wStage = o.optInt("stage", 1);
-            wRound = o.optInt("round", 1);
-            wDueCount = o.optInt("dueCount", 0);
-            wMainQueue = main;
-            wQueue = queue;
-            wQueuePos = o.optInt("pos", 0);
-
-            wRetryN = retry == null ? 0 : retry.length;
-            wRetry = new int[Math.max(8, wRetryN + 8)];
-            if (retry != null) System.arraycopy(retry, 0, wRetry, 0, retry.length);
-
-            wStatDue = o.optInt("statDue", 0);
-            wStatFresh = o.optInt("statFresh", 0);
-            wStatNewDone = o.optInt("statNewDone", 0);
-            wStatReviewDone = o.optInt("statReviewDone", 0);
-            wStatHard = o.optInt("statHard", 0);
-            wSessionTs = ts > 0 ? ts : System.currentTimeMillis();
-
-            // 有待背内容才标记「可接续」，避免把已经背完的会话再拉起来
-            boolean active = o.optBoolean("active", true);
-            wSessionRestored = active && wQueue != null && wQueuePos < wQueue.length;
-        } catch (Throwable ignored) { }
-    }
-
-    /** 会话里的词号是否都在当前词书范围内；词表还没加载时不拦。 */
-    private boolean inRange(int[] a) {
-        if (a == null || wWords == null || wWords.isEmpty()) return true;
-        for (int v : a) if (v < 0 || v >= wWords.size()) return false;
-        return true;
-    }
-
-    private static int[] toIntArray(org.json.JSONArray a) {
-        if (a == null) return null;
-        int[] r = new int[a.length()];
-        for (int i = 0; i < r.length; i++) r[i] = a.optInt(i, 0);
-        return r;
+        syncCtl().applySession(json);
     }
 
     private int wordSettingBack = S_WORD_HOME;
@@ -13237,14 +12944,14 @@ public class MainActivity extends Activity {
     // ================= 单词：云端拉取后刷新进度 =================
 
     /** 从云端拉回进度后，把当前词书的 .prog 重新读进内存，不重建索引。 */
-    private void reloadCurBookProgress() {
+    void reloadCurBookProgress() {
         if (curBook == null || wProg == null) return;
         // 词书版本不同会让 .prog 长度不同，读得动的部分先读，别整个放弃
         WordProgress.loadCompat(bookProg(curBook.id), wProg);
     }
 
     /** 单词页的主按钮：字号、内边距、圆角统一，只靠底色和加粗区分主次。 */
-    private TextView wordBtn(String text, boolean primary) {
+    TextView wordBtn(String text, boolean primary) {
         TextView b = new TextView(this);
         b.setText(text);
         b.setTextSize(m.subtitleSize);
@@ -13531,7 +13238,7 @@ public class MainActivity extends Activity {
         wordHomeScreen.addView(wordHomeScroll, lw());
     }
 
-    private void renderWordHome() {
+    void renderWordHome() {
         wordHomeDayTag = todayTag();     // 记下这次是按哪个本地日历日算的配额 / 到期数
         loadWordBooks();
         wordHomeInner.removeAllViews();
@@ -13875,7 +13582,7 @@ public class MainActivity extends Activity {
 
     // ---- 今日回顾：只记当天「没记住 / 模糊」的词，按词书分开，跨天自动作废 ----
 
-    private ArrayList<Integer> reviewMissList() {
+    ArrayList<Integer> reviewMissList() {
         return WordDayStats.missList(this, curBook == null ? "" : curBook.id);
     }
 
@@ -13893,8 +13600,8 @@ public class MainActivity extends Activity {
 
     // ================= 单词：背词卡片 =================
 
-    private int[] wQueue;          // 今日队列（词下标）
-    private int wQueuePos;         // 当前做到第几个
+    int[] wQueue;          // 今日队列（词下标）
+    int wQueuePos;         // 当前做到第几个
     private int wCurIdx = -1;      // 当前词下标
     private boolean wFlipped;      // 是否已翻到释义面
     private LinearLayout wCardBox; // 卡片区（翻面只重画这块）
@@ -13935,7 +13642,7 @@ public class MainActivity extends Activity {
     }
 
     /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续。 */
-    private void openWordStudy(int mode) {
+    void openWordStudy(int mode) {
         wMode = mode;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
         // 此刻推本地旧进度会把别的设备刚背的覆盖掉。退出/背完时 autoPush 会推。
@@ -14289,7 +13996,7 @@ public class MainActivity extends Activity {
             new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable wQuizNext;
     /** 本轮答错过的词：下次出现先走自评卡片，看懂了再考。 */
-    private final java.util.HashSet<Integer> wMissed = new java.util.HashSet<Integer>();
+    final java.util.HashSet<Integer> wMissed = new java.util.HashSet<Integer>();
 
     /** 背过至少一次的词才出选择题；新词第一次见还是看卡片自评。 */
     private boolean shouldQuiz(int idx) {
@@ -15742,7 +15449,7 @@ public class MainActivity extends Activity {
     /** 词条详情。和「选单词书」「词书操作」同一套弹窗：
      *  以前这里直接 new AlertDialog().setPositiveButton("关闭")，出来的是系统默认样式，
      *  圆角、边框、按钮位置全跟 App 不一样，看着很突兀。 */
-    private void showWordDetail(int idx) {
+    void showWordDetail(int idx) {
         JSONObject o = readWordLine(idx);
         if (o == null) { toast("读取失败"); return; }
         JSONObject w = o.optJSONObject("content");
