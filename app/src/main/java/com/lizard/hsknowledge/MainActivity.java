@@ -13031,21 +13031,24 @@ public class MainActivity extends Activity {
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
+                final boolean pulledRhythm = WordCloud.takeRhythmChanged();
                 runOnUiThread(new Runnable() {
                     public void run() {
                         cloudSyncing = false;
                         if (!silent) progressHide();
                         if (err != null) {
                             if (!silent) toast(err);
-                        } else if (pulled != null || pulledBooks > 0 || pulledToday) {
+                        } else if (pulled != null || pulledBooks > 0 || pulledToday || pulledRhythm) {
                             reloadCurBookProgress();
                             if (pulled != null) applySession(pulled);
                             wordDailyNew = prefs.getInt("word_daily_new", 10);
+                            wordDailyReview = prefs.getInt("word_daily_review", 50);
                             if (!silent) toast(pulled != null || pulledBooks > 0
                                     ? "已从云端拉取，点「开始背单词」接着背"
                                     : "已同步云端的今日记录");
                             if (screen == S_WORD_HOME) renderWordHome();
                             else if (screen == S_WORD_VOCAB) renderWordVocab();
+                            else if (screen == S_WORD_SETTINGS) renderWordSettings();
                         } else if (!silent) {
                             toast("已同步");
                         }
@@ -13077,16 +13080,19 @@ public class MainActivity extends Activity {
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
-                if (pulled == null && pulledBooks == 0 && !pulledToday) return;
+                final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (!alive()) return;
                         reloadCurBookProgress();
                         if (atScreen != S_WORD_STUDY && pulled != null) applySession(pulled);
                         wordDailyNew = prefs.getInt("word_daily_new", 10);
+                        wordDailyReview = prefs.getInt("word_daily_review", 50);
                         if (screen == S_WORD_HOME) renderWordHome();
                         else if (screen == S_WORD_SYNC) renderWordSync();
                         else if (screen == S_WORD_VOCAB) renderWordVocab();
+                        else if (screen == S_WORD_SETTINGS) renderWordSettings();
                     }
                 });
             }
@@ -13113,16 +13119,19 @@ public class MainActivity extends Activity {
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
-                if (pulled == null && pulledBooks == 0 && !pulledToday) return;
+                final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         reloadCurBookProgress();
                         if (pulled != null) applySession(pulled);
                         wordDailyNew = prefs.getInt("word_daily_new", 10);
+                        wordDailyReview = prefs.getInt("word_daily_review", 50);
                         // 只有「云端更推进、真的拉下来了」才提示；平时只推不打扰
                         toast("已同步云端的进度");
                         if (screen == S_WORD_HOME) renderWordHome();
                         else if (screen == S_WORD_VOCAB) renderWordVocab();
+                        else if (screen == S_WORD_SETTINGS) renderWordSettings();
                     }
                 });
             }
