@@ -13080,6 +13080,7 @@ public class MainActivity extends Activity {
                         wordDailyNew = prefs.getInt("word_daily_new", 10);
                         if (screen == S_WORD_HOME) renderWordHome();
                         else if (screen == S_WORD_SYNC) renderWordSync();
+                        else if (screen == S_WORD_VOCAB) renderWordVocab();
                     }
                 });
             }
@@ -13114,6 +13115,7 @@ public class MainActivity extends Activity {
                         // 只有「云端更推进、真的拉下来了」才提示；平时只推不打扰
                         toast("已同步云端的进度");
                         if (screen == S_WORD_HOME) renderWordHome();
+                        else if (screen == S_WORD_VOCAB) renderWordVocab();
                     }
                 });
             }
@@ -13704,11 +13706,9 @@ public class MainActivity extends Activity {
         big.setTextColor(hasBook ? C_PRIMARY : C_SUB);
         card.addView(big);
         final int[] st = ready ? wordStats() : new int[]{0, 0, 0};
-        final int known = ready ? WordProgress.knownCount(wProg, wWords.size()) : 0;
         TextView sub = new TextView(this);
         if (ready) {
-            sub.setText("已掌握 " + st[0] + " · 记住了 " + known
-                    + " · 学习中 " + st[1] + " · 未学 " + st[2]);
+            sub.setText("已掌握 " + st[0] + " · 学习中 " + st[1] + " · 未学 " + st[2]);
         } else {
             sub.setText("先从下面选一本，再开始背");
         }
@@ -13718,18 +13718,17 @@ public class MainActivity extends Activity {
         card.addView(sub);
 
         if (ready) {
-            // 今日任务：把「还要背多少」摆在最显眼的位置，别让人点进去才知道
+            // 今日任务：新词 / 复习都写成「已做 / 今天计划」，记住了按今天新学的词算
             int dueNow = countDue();
-            int dueShown = Math.min(dueNow,
-                    Math.max(0, wordDailyReview - reviewDoneToday()));
             int doneToday = wordNewToday();
-            int quotaLeft = Math.max(0, wordDailyNew - doneToday);
-            int freshToday = Math.min(quotaLeft, countFresh());
+            int doneRev = reviewDoneToday();
+            int planRev = wordReviewTotalToday();
+            int newToday = todayNewIds().size();
+            int knownToday = knownTodayCount();
             TextView tl = new TextView(this);
             tl.setText("今日　新词 " + doneToday + "/" + wordDailyNew
-                    + (freshToday > 0 ? "（还剩 " + freshToday + "）" : "（今日已背完）")
-                    + " · 复习 " + dueShown + " 个"
-                    + (dueNow > dueShown ? "（其余顺延）" : ""));
+                    + " · 复习 " + doneRev + "/" + planRev
+                    + "\n记住 " + knownToday + "/" + newToday + "（今天新学的）");
             tl.setTextSize(m.subtitleSize - 1f);
             tl.setTextColor(dueNow > 0 ? C_PRIMARY : C_TEXT);
             tl.setPadding(0, dp(6), 0, 0);
@@ -14116,6 +14115,7 @@ public class MainActivity extends Activity {
         if (mode == 2) {
             // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
             for (int i = 0; i < n; i++) if (progByte(i, 6) >= 2) due.add(i);
+            bumpReviewTotal(reviewDoneToday() + due.size());
         } else {
             for (int i = 0; i < n; i++) {
                 int interval = progShort(i, 1);
@@ -14133,6 +14133,8 @@ public class MainActivity extends Activity {
             });
             // 每天最多复习「复习上限」个（今天已经复习过的也扣掉），其余顺延
             int reviewLeft = Math.max(0, wordDailyReview - reviewDoneToday());
+            // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
+            bumpReviewTotal(reviewDoneToday() + Math.min(reviewLeft, due.size()));
             if (reviewLeft < due.size()) {
                 due = new ArrayList<Integer>(due.subList(0, reviewLeft));
             }
@@ -14245,6 +14247,61 @@ public class MainActivity extends Activity {
                 ? prefs.getInt("word_review_done_cnt", 0) : 0;
         prefs.edit().putInt("word_review_done_day", day)
                 .putInt("word_review_done_cnt", n + 1).apply();
+    }
+
+    /** 今天计划复习多少个（已复习 + 今天还能复习的），跨设备取大的。 */
+    private int wordReviewTotalToday() {
+        if (prefs.getInt("word_review_total_day", 0) != todayDay()) return 0;
+        return prefs.getInt("word_review_total", 0);
+    }
+
+    private void bumpReviewTotal(int plan) {
+        if (plan <= wordReviewTotalToday()) return;
+        prefs.edit().putInt("word_review_total_day", todayDay())
+                .putInt("word_review_total", plan).apply();
+    }
+
+    /** 今天新学过的词号（本词书），跨设备同步后是并集。 */
+    private ArrayList<Integer> todayNewIds() {
+        ArrayList<Integer> out = new ArrayList<Integer>();
+        if (curBook == null || prefs.getInt("word_new_day", 0) != todayDay()) return out;
+        String raw = prefs.getString("word_new_ids_" + curBook.id, "");
+        if (raw.length() == 0) return out;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(raw);
+            for (int i = 0; i < a.length(); i++) {
+                int idx = a.optInt(i, -1);
+                if (idx >= 0) out.add(idx);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** 今天新学的词里，从头到尾没点过「模糊/不认识」的个数。 */
+    private int knownTodayCount() {
+        int c = 0;
+        for (int idx : todayNewIds()) {
+            if (WordProgress.known(wProg, idx)) c++;
+        }
+        return c;
+    }
+
+    /** 记下今天新学的词号：统计「记住 X/今天新学数」用。 */
+    private void markNewLearned(int idx) {
+        if (curBook == null || idx < 0) return;
+        try {
+            org.json.JSONArray a;
+            if (prefs.getInt("word_new_day", 0) == todayDay()) {
+                String raw = prefs.getString("word_new_ids_" + curBook.id, "");
+                a = raw.length() > 0 ? new org.json.JSONArray(raw) : new org.json.JSONArray();
+            } else {
+                a = new org.json.JSONArray();
+            }
+            for (int i = 0; i < a.length(); i++) if (a.optInt(i, -1) == idx) return;
+            a.put(idx);
+            prefs.edit().putInt("word_new_day", todayDay())
+                    .putString("word_new_ids_" + curBook.id, a.toString()).apply();
+        } catch (Throwable ignored) { }
     }
 
     private void addRetry(int idx) {
@@ -14823,7 +14880,7 @@ public class MainActivity extends Activity {
 
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (wCounted.add(i)) {
-            if (wasNew) { wStatNewDone++; bumpNewToday(); }
+            if (wasNew) { wStatNewDone++; bumpNewToday(); markNewLearned(i); }
             else { wStatReviewDone++; if (wStage == 0) bumpReviewDone(); }
         }
         wQueuePos++;

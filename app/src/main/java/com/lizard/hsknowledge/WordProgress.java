@@ -202,8 +202,15 @@ public final class WordProgress {
         boolean changed = false;
         for (int i = 0; i < n; i++) {
             if (moreAdvanced(src, i, dst, i)) {
+                // 整词跟随：第 0 字节（「记住了」）也以更推进的那份为准
                 System.arraycopy(src, i * PER, dst, i * PER, PER);
                 changed = true;
+            } else if (!moreAdvanced(dst, i, src, i) && dst[i * PER] != src[i * PER]) {
+                // 进度并列时「记住了」取并集：一台认为记住就算记住，换设备别丢
+                if (src[i * PER] != 0) {
+                    dst[i * PER] = 1;
+                    changed = true;
+                }
             }
         }
         return changed;

@@ -165,6 +165,10 @@ final class WordCloud {
         // 清单由种过词的那台设备写进云端，另一台设备（手机）读到后也会清，避免脏数据来回弹。
         applyCleanup(base, e, p, remote, local, dictDir, remoteL);
 
+        // 今日统计（新词/复习/记住了/错词清单）也跨设备合并：换设备不丢当天记录
+        JSONObject today = mergeToday(readToday(c), remote.optJSONObject("today"));
+        applyToday(c, today);
+
         TreeSet<String> all = new TreeSet<String>(local.keySet());
         all.addAll(remoteL.keySet());
 
@@ -296,6 +300,8 @@ final class WordCloud {
 
         Map<String, Integer> local = localLearned(dictDir);
         applyCleanup(base, e, p, remote, local, dictDir, remoteLearned);
+        // 背完自动上传时也把「今天」合并进去（手机端可能刚背过一半）
+        applyToday(c, mergeToday(readToday(c), remote.optJSONObject("today")));
 
         int ok = 0, failed = 0, skipped = 0, failCode = 0;
 
@@ -399,6 +405,9 @@ final class WordCloud {
             ci.put("hist", prefs(c).getString("word_ci_hist", ""));
 
             o.put("v", 3);
+            // 今日统计：新词/复习数、今日新学词号、今日没记住清单（跨设备合并用）
+            JSONObject today = readToday(c);
+            if (today.length() > 0) o.put("today", today);
             o.put("books", books);
             o.put("learned", learned);
             o.put("ci", ci);
@@ -550,6 +559,163 @@ final class WordCloud {
         int dn = remote.optInt("dailyNew", 0);
         if (dn > 0) prefs(c).edit().putInt("word_daily_new", dn).apply();
         mark(c, "已下载 " + n + " 本词书的进度");
+    }
+
+    // ── 今日统计（跨设备） ────────────────────────────────────
+    // 本地 prefs 里的「今天」：新词数、复习数、今日新学词号、今日没记住清单。
+    // sync / push 时和云端 manifest 的 today 块合并，换设备才有同一份当天记录。
+
+    /** 本地日号，口径必须和 MainActivity.todayDay() 一样。 */
+    private static int localDay() {
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        long now = System.currentTimeMillis();
+        return (int) ((now + tz.getOffset(now)) / 86400000L);
+    }
+
+    /** 把本地 prefs 的「今天」读成 JSON；没有今天的记录就返回空对象。 */
+    static JSONObject readToday(Context c) {
+        JSONObject t = new JSONObject();
+        try {
+            int today = localDay();
+            int nd = prefs(c).getInt("word_new_day", 0);
+            int rd = prefs(c).getInt("word_review_day", 0);
+            int rtd = prefs(c).getInt("word_review_total_day", 0);
+            if (nd != today && rd != today && rtd != today) return t;
+            t.put("day", today);
+            t.put("new", nd == today ? prefs(c).getInt("word_new_cnt", 0) : 0);
+            t.put("review", rd == today ? prefs(c).getInt("word_review_done_cnt", 0) : 0);
+            t.put("reviewTotal", rtd == today ? prefs(c).getInt("word_review_total", 0) : 0);
+            JSONObject newIds = new JSONObject();
+            JSONObject miss = new JSONObject();
+            for (Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
+                String k = en.getKey();
+                if (!(en.getValue() instanceof String)) continue;
+                if (k.startsWith("word_new_ids_")) {
+                    JSONArray a = safeArr((String) en.getValue());
+                    if (a != null && a.length() > 0) newIds.put(k.substring(13), a);
+                } else if (k.startsWith("word_review_") && !isTodayScalar(k)) {
+                    JSONArray a = safeArr((String) en.getValue());
+                    if (a != null && a.length() > 0) miss.put(k.substring(12), a);
+                }
+            }
+            t.put("newIds", newIds);
+            t.put("miss", miss);
+        } catch (Throwable ignored) { }
+        return t;
+    }
+
+    private static boolean isTodayScalar(String k) {
+        return k.equals("word_review_day") || k.equals("word_review_done_day")
+                || k.equals("word_review_done_cnt") || k.equals("word_review_total")
+                || k.equals("word_review_total_day");
+    }
+
+    private static JSONArray safeArr(String s) {
+        try {
+            return new JSONArray(s);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 合并两份 today：day 不同取新的；同一天计数取大、清单取并集。 */
+    static JSONObject mergeToday(JSONObject a, JSONObject b) {
+        if (a == null || a.length() == 0) return b;
+        if (b == null || b.length() == 0) return a;
+        int da = a.optInt("day", 0), db = b.optInt("day", 0);
+        if (da == 0) return b;
+        if (db == 0) return a;
+        if (da != db) return da > db ? a : b;
+        try {
+            JSONObject out = new JSONObject();
+            out.put("day", da);
+            out.put("new", Math.max(a.optInt("new", 0), b.optInt("new", 0)));
+            out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
+            out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
+            out.put("newIds", unionMap(a.optJSONObject("newIds"), b.optJSONObject("newIds")));
+            out.put("miss", unionMap(a.optJSONObject("miss"), b.optJSONObject("miss")));
+            return out;
+        } catch (Throwable t) {
+            return a;
+        }
+    }
+
+    /** 两个 {书: [词号]} 按书取并集去重。 */
+    private static JSONObject unionMap(JSONObject a, JSONObject b) throws Exception {
+        JSONObject out = new JSONObject();
+        java.util.LinkedHashSet<String> books = new java.util.LinkedHashSet<String>();
+        if (a != null) {
+            Iterator<?> it = a.keys();
+            while (it.hasNext()) books.add(String.valueOf(it.next()));
+        }
+        if (b != null) {
+            Iterator<?> it = b.keys();
+            while (it.hasNext()) books.add(String.valueOf(it.next()));
+        }
+        for (String book : books) {
+            JSONArray outArr = new JSONArray();
+            java.util.TreeSet<Integer> seen = new java.util.TreeSet<Integer>();
+            addIds(seen, a == null ? null : a.optJSONArray(book));
+            addIds(seen, b == null ? null : b.optJSONArray(book));
+            for (Integer v : seen) outArr.put(v);
+            if (outArr.length() > 0) out.put(book, outArr);
+        }
+        return out;
+    }
+
+    private static void addIds(java.util.TreeSet<Integer> seen, JSONArray a) {
+        if (a == null) return;
+        for (int i = 0; i < a.length(); i++) {
+            int v = a.optInt(i, -1);
+            if (v >= 0) seen.add(v);
+        }
+    }
+
+    /** 把合并好的 today 写回本地 prefs（只应用今天的；跨天直接丢弃）。 */
+    static void applyToday(Context c, JSONObject t) {
+        if (t == null) return;
+        int day = t.optInt("day", 0);
+        if (day != localDay()) return;
+        try {
+            SharedPreferences.Editor ed = prefs(c).edit();
+            ed.putInt("word_new_day", day).putInt("word_new_cnt", t.optInt("new", 0));
+            ed.putInt("word_review_day", day)
+                    .putInt("word_review_done_day", day)
+                    .putInt("word_review_done_cnt", t.optInt("review", 0))
+                    .putInt("word_review_total_day", day)
+                    .putInt("word_review_total", t.optInt("reviewTotal", 0));
+            JSONObject newIds = t.optJSONObject("newIds");
+            if (newIds != null) {
+                Iterator<?> it = newIds.keys();
+                while (it.hasNext()) {
+                    String book = String.valueOf(it.next());
+                    JSONArray a = newIds.optJSONArray(book);
+                    if (a != null) ed.putString("word_new_ids_" + book, a.toString());
+                }
+            }
+            JSONObject miss = t.optJSONObject("miss");
+            if (miss != null) {
+                Iterator<?> it = miss.keys();
+                while (it.hasNext()) {
+                    String book = String.valueOf(it.next());
+                    JSONArray a = miss.optJSONArray(book);
+                    if (a != null) ed.putString("word_review_" + book, a.toString());
+                }
+            }
+            // 今天清单里没有的书：清掉「今天」的旧残留，别把昨天的清单串到明天
+            for (Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
+                String k = en.getKey();
+                if (!(en.getValue() instanceof String)) continue;
+                if (k.startsWith("word_new_ids_") && (newIds == null || !newIds.has(k.substring(13)))) {
+                    ed.remove(k);
+                }
+                if (k.startsWith("word_review_") && !isTodayScalar(k)
+                        && (miss == null || !miss.has(k.substring(12)))) {
+                    ed.remove(k);
+                }
+            }
+            ed.apply();
+        } catch (Throwable ignored) { }
     }
 
     // ── 统计 ──────────────────────────────────────────────────
