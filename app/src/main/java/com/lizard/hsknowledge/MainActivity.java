@@ -447,7 +447,7 @@ public class MainActivity extends Activity {
     private final Map<Integer, String> dailyPool = new LinkedHashMap<Integer, String>();
     private final List<Integer> dailyFav = new ArrayList<Integer>();
     private final List<Integer> dailyHist = new ArrayList<Integer>();
-    private static final int DAILY_WANT = 10;      // 每次至少备 10 条，少了要补
+    // 每次至少备 10 条，少了要补（现在在 DailySentence.WANT）
     private static final int DAILY_HIST_MAX = 50;
     // 每日一句的收藏 / 浏览记录列表（句子存在 pool 里，这里只列号）
     private LinearLayout sentScreen;
@@ -1923,23 +1923,7 @@ public class MainActivity extends Activity {
     }
 
     private String httpGetText(String urlStr, int connectMs, int readMs) throws Exception {
-        HttpURLConnection cn = (HttpURLConnection) new URL(urlStr).openConnection();
-        try {
-            cn.setConnectTimeout(connectMs);
-            cn.setReadTimeout(readMs);
-            cn.setInstanceFollowRedirects(true);
-            cn.setRequestProperty("Accept", "application/vnd.github+json");
-            cn.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            InputStream is = cn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = is.read(b)) > 0) bos.write(b, 0, n);
-            is.close();
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            cn.disconnect();
-        }
+        return Http.getText(urlStr, Http.GITHUB_ACCEPT, connectMs, readMs);
     }
 
     /** 给有道词典用的请求：Accept 必须是 application/json，别的都返回 500。
@@ -1947,24 +1931,7 @@ public class MainActivity extends Activity {
      *  有道 jsonapi 对这个头直接 500，词组/句子查不出来、弹窗打不开——就是这个原因。
      *  suggest 接口倒是不挑，但两条路统一走这里，省得以后再踩。 */
     private String httpGetTextDict(String urlStr, int connectMs, int readMs) throws Exception {
-        HttpURLConnection cn = (HttpURLConnection) new URL(urlStr).openConnection();
-        try {
-            cn.setConnectTimeout(connectMs);
-            cn.setReadTimeout(readMs);
-            cn.setInstanceFollowRedirects(true);
-            cn.setRequestProperty("Accept", "application/json");
-            cn.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko)");
-            InputStream is = cn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = is.read(b)) > 0) bos.write(b, 0, n);
-            is.close();
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            cn.disconnect();
-        }
+        return Http.getTextDict(urlStr, connectMs, readMs);
     }
 
     // ================= 启动时的通道探测 =================
@@ -7239,24 +7206,7 @@ public class MainActivity extends Activity {
         if (manual && dailyHint != null && kind.equals(dailyKind)) dailyHint.setText("正在从网络取句子…");
         new Thread(new Runnable() {
             public void run() {
-                final List<String> got = new ArrayList<String>();
-                String cats = "phil".equals(kind) ? "c=k&c=d" : "c=i";
-                for (int i = 0; i < DAILY_WANT * 3 && got.size() < DAILY_WANT; i++) {
-                    try {
-                        String body = httpGetText("https://v1.hitokoto.cn/?" + cats
-                                + "&encode=json&charset=utf-8", 4000, 5000);
-                        JSONObject o = new JSONObject(body);
-                        String t = o.optString("hitokoto", "").trim();
-                        String from = o.optString("from", "").trim();
-                        String who = o.optString("from_who", "").trim();
-                        if (t.length() == 0) continue;
-                        if ("null".equalsIgnoreCase(who)) who = "";
-                        if ("null".equalsIgnoreCase(from)) from = "";
-                        String src = who.length() > 0 ? who : from;
-                        String line = src.length() > 0 ? (t + "\n—— " + src) : t;
-                        if (!got.contains(line)) got.add(line);
-                    } catch (Exception ignored) { }
-                }
+                final List<String> got = DailySentence.fetch(kind);
                 runOnUiThread(new Runnable() {
                     public void run() {
                         dailyLoadingKinds.remove(kind);
@@ -11702,7 +11652,6 @@ public class MainActivity extends Activity {
     private static final java.util.regex.Pattern W_HEAD =
             java.util.regex.Pattern.compile("\"wordHead\"\\s*:\\s*\"([^\"]+)\"");
     /** buildWordIndex 里按字节找词头用，比正则快得多（不需要整行解码）。 */
-    private static final byte[] HEAD_KEY = ("\"wordHead\"").getBytes();
 
     private File dictDir() {
         File d = new File(getFilesDir(), "dict");
@@ -11812,29 +11761,7 @@ public class MainActivity extends Activity {
 
     /** 小文件下载（发音 10 KB、助记图 45 KB），不参与词书下载进度。 */
     private void downToFile(String url, File out) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        try {
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(15000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            int code = c.getResponseCode();
-            if (code >= 400) throw new Exception("HTTP " + code);
-            InputStream in = c.getInputStream();
-            File tmp = new File(out.getAbsolutePath() + ".part");
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp);
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-            fos.flush();
-            fos.close();
-            in.close();
-            if (tmp.length() < 300) { tmp.delete(); throw new Exception("文件不完整"); }
-            if (out.exists()) out.delete();
-            if (!tmp.renameTo(out)) throw new Exception("写入失败");
-        } finally {
-            try { c.disconnect(); } catch (Exception ignored) { }
-        }
+        Http.downToFile(url, out);
     }
 
     private void playVoice(File f) {
@@ -12174,37 +12101,13 @@ public class MainActivity extends Activity {
     /** 正在下载那行的进度按钮；有它就只改这几个字，不重画整页（80 行重建很贵）。 */
     private TextView dlActView;
 
-    /** 带进度的下载。大小已知时按已读数算百分比。 */
-    private void fetchToFile(String url, File out, long expectSize) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        try {
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            InputStream in = c.getInputStream();
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
-            long total = c.getContentLength() > 0 ? c.getContentLength() : expectSize;
-            long got = 0;
-            byte[] buf = new byte[16 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                fos.write(buf, 0, n);
-                got += n;
-                if (total > 0) {
-                    int pct = (int) (got * 100 / total);
-                    if (pct / 5 != downloadPct / 5) showDlProgress("下载中", pct);
-                }
-            }
-            fos.flush();
-            fos.close();
-            in.close();
-        } finally {
-            try { c.disconnect(); } catch (Exception ignored) { }
-        }
-        if (out.length() < 1000) throw new Exception("文件不完整");
-    }
 
+    /** 带进度的下载：逻辑在 DictDownloader。 */
+    private void fetchToFile(String url, File out, long expectSize) throws Exception {
+        DictDownloader.fetchToFile(url, out, expectSize, new DictDownloader.Progress() {
+            public void onProgress(String stage, int pct) { showDlProgress(stage, pct); }
+        });
+    }
     /** 推进下载进度。只改那一行按钮上的字——renderWordSettings 会重建 80 行，每 5% 重来一次太亏。 */
     private void showDlProgress(final String stage, final int pct) {
         dlStage = stage;
@@ -12223,111 +12126,20 @@ public class MainActivity extends Activity {
         return dlStage + " " + downloadPct + "%";
     }
 
-    /** 解压 zip 里的 JSON，并建行偏移索引。 */
+
+    /** 解压 zip 里的 JSON，并建行偏移索引（逻辑在 DictDownloader）。 */
     private void extractAndIndex(WordBook b, File zip) throws Exception {
-        File json = bookJson(b.id);
-        java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(
-                new BufferedInputStream(new java.io.FileInputStream(zip)));
-        try {
-            java.util.zip.ZipEntry e = zin.getNextEntry();
-            if (e == null) throw new Exception("压缩包是空的");
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(json);
-            byte[] buf = new byte[32 * 1024];
-            int n;
-            while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
-            fos.flush();
-            fos.close();
-        } finally {
-            try { zin.close(); } catch (Exception ignored) { }
-        }
-        buildWordIndex(b, json);
+        DictDownloader.extractZip(zip, bookJson(b.id));
+        DictDownloader.buildIndex(bookJson(b.id), bookIdx(b.id), new DictDownloader.Progress() {
+            public void onProgress(String stage, int pct) { showDlProgress(stage, pct); }
+        });
     }
-
-    /** 扫一遍 JSON 记录每行的字节偏移与词头，写成 <id>.idx。只做一次，之后读索引。
-     *
-     *  这里必须顺序流式扫，不能用 RandomAccessFile.readLine()：
-     *  那个方法是「每次 read() 一个字节」，19 MB 的词书要发近两千万次 native 调用，
-     *  手表上几十秒起步——用户看到的「下载到 100% 又卡很久」主要就是这一步（另一步是解压）。
-     *  改成 64 KB 缓冲顺序读，并且只在字节里找 "wordHead" 那一小段，
-     *  整行的中文释义一个字都不解码（原来每行都要 new 一个 1.5 KB 的 String）。 */
-    private void buildWordIndex(WordBook b, File json) throws Exception {
-        // 用局部集合，不碰成员数组：这个方法跑在下载线程里，而主线程可能正在搜索页读它们。
-        // 下载完成后会把 wordIdxReady 置 false，下次进页面由 ensureWordIndex() 重新读索引。
-        ArrayList<String> words = new ArrayList<String>();
-        ArrayList<Integer> offs = new ArrayList<Integer>();
-        ArrayList<Integer> lens = new ArrayList<Integer>();
-
-        final long total = json.length();
-        final byte[] buf = new byte[64 * 1024];
-        final byte[] line = new byte[64 * 1024];      // 单行上限；超长行只用于取词头，多余的截掉
-        int lineLen = 0;
-        long lineStart = 0;                          // 当前行在文件里的起始字节位置
-        long pos = 0;                                // 已读总字节
-        int last5 = -1;
-
-        InputStream raw = new BufferedInputStream(new java.io.FileInputStream(json), 64 * 1024);
-        try {
-            int n;
-            while ((n = raw.read(buf)) > 0) {
-                for (int i = 0; i < n; i++) {
-                    byte c = buf[i];
-                    if (c == '\n') {
-                        String w = headOf(line, lineLen);
-                        if (w != null) {
-                            words.add(w);
-                            offs.add((int) lineStart);
-                            lens.add((int) (pos + i - lineStart + 1));   // 含换行符，与 readLine 的取值一致
-                        }
-                        lineStart = pos + i + 1;
-                        lineLen = 0;
-                    } else if (lineLen < line.length) {
-                        line[lineLen++] = c;
-                    }
-                }
-                pos += n;
-                // 「整理中」按已读字节报百分比：这一步是 100% 之后最长的，必须有反馈
-                if (total > 0) {
-                    int pct = (int) (pos * 100 / total);
-                    if (pct / 5 != last5) {
-                        last5 = pct / 5;
-                        showDlProgress("整理中", pct);
-                    }
-                }
-            }
-            // 最后一行可能没有换行符
-            if (lineLen > 0) {
-                String w = headOf(line, lineLen);
-                if (w != null) {
-                    words.add(w);
-                    offs.add((int) lineStart);
-                    lens.add((int) (pos - lineStart));
-                }
-            }
-        } finally {
-            try { raw.close(); } catch (Exception ignored) { }
-        }
-
-        // 写索引：magic + 条数 + 每条（词、偏移、长度）
-        DataOutputStream out = new DataOutputStream(new BufferedOutputStream(
-                new java.io.FileOutputStream(bookIdx(b.id))));
-        try {
-            out.writeInt(0x48575A31);   // "HWZ1"
-            out.writeInt(words.size());
-            for (int i = 0; i < words.size(); i++) {
-                wStr(out, words.get(i));
-                out.writeInt(offs.get(i));
-                out.writeInt(lens.get(i));
-            }
-            out.flush();
-        } finally {
-            out.close();
-        }
-    }
+    private static final byte[] HEAD_KEY = ("\"wordHead\"").getBytes();
 
     /** 一行 JSON 的字节里取 "wordHead" 的值；没有就返回 null。
      *  词头是纯英文（可能带空格、连字符、撇号），按 ASCII 直接切出来，
      *  不像原来那样把整行（含中文释义、例句）都解码成 String。 */
-    private static String headOf(byte[] line, int len) {
+    static String headOf(byte[] line, int len) {
         for (int i = 0; i + HEAD_KEY.length <= len; i++) {
             int k = 0;
             while (k < HEAD_KEY.length && line[i + k] == HEAD_KEY[k]) k++;
@@ -12385,7 +12197,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < n; i++) wSorted[i] = idx[i];
         // 进度：每词 8 字节，首次全 0（格式与读写统一在 WordProgress）
         byte[] p = WordProgress.alloc(n);
-        WordProgress.load(bookProg(curBook.id), p);
+        // 这里以前用严格 load()：云端拉下来的 .prog 只要长度和本地词书差一点（词书更新过、
+        // 两台设备装的版本不同），就一个字节都不读，整本变回「未学」，看起来就是没背过。
+        // 改成读得动的部分，长度不一致时也不会把已有进度丢光。
+        WordProgress.loadCompat(bookProg(curBook.id), p);
         wProg = p;
         wordIdxReady = true;
         return true;
@@ -12394,6 +12209,7 @@ public class MainActivity extends Activity {
     private void saveWordProgress() {
         if (wProg == null || curBook == null) return;
         WordProgress.save(bookProg(curBook.id), wProg);
+        wSessionTs = System.currentTimeMillis();   // 会话真实修改时间：同步时拿它比新旧
     }
 
     /** 读第 i 个词的完整 JSON（按偏移 seek 一行）。 */
@@ -13037,6 +12853,12 @@ public class MainActivity extends Activity {
                         cloudSyncing = false;
                         if (!silent) progressHide();
                         if (err != null) {
+                            // 拉了一半失败：已经落盘的部分也要生效，否则用户接着背会用旧内存整本覆盖
+                            if (pulledBooks > 0) {
+                                reloadCurBookProgress();
+                                wordIdxReady = false;
+                                if (screen == S_WORD_HOME) renderWordHome();
+                            }
                             if (!silent) toast(err);
                         } else if (pulled != null || pulledBooks > 0 || pulledToday || pulledRhythm) {
                             reloadCurBookProgress();
@@ -13076,11 +12898,22 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (err != null) {
+                    // 部分失败：已拉到的先刷新，别让旧内存把云端进度盖回去
+                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (!alive()) return;
+                            reloadCurBookProgress();
+                            wordIdxReady = false;
+                            if (screen == S_WORD_HOME) renderWordHome();
+                        }
+                    });
+                    return;
+                }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
@@ -13115,11 +12948,20 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 String err = WordCloud.sync(MainActivity.this, dictDir(), session);
-                if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
+                if (err != null) {
+                    if (pulledBooks > 0) runOnUiThread(new Runnable() {
+                        public void run() {
+                            reloadCurBookProgress();
+                            wordIdxReady = false;
+                            if (screen == S_WORD_HOME) renderWordHome();
+                        }
+                    });
+                    return;
+                }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
@@ -13147,7 +12989,11 @@ public class MainActivity extends Activity {
         final String session = buildSessionJson();
         new Thread(new Runnable() {
             public void run() {
-                WordCloud.push(MainActivity.this, dictDir(), session);
+                String err = WordCloud.push(MainActivity.this, dictDir(), session);
+                if (err != null) {
+                    // 推失败（网络/坚果云 5xx）：下一轮自动同步立刻重试，别被 8 秒节流吞掉
+                    lastPushAt = 0;
+                }
             }
         }).start();
     }
@@ -13300,6 +13146,9 @@ public class MainActivity extends Activity {
         return et;
     }
 
+    private long wSessionTs;   // 会话最后一次真实修改的时间（不是序列化时间）
+    private int wSessionMode;  // 云端会话当时的模式（0 混合 / 1 只复习 / 2 错词本 / 3 继续）
+
     /** 把「背到哪了」打包成 JSON，跟进度一起走云端。 */
     private String buildSessionJson() {
         try {
@@ -13317,9 +13166,14 @@ public class MainActivity extends Activity {
             o.put("statNewDone", wStatNewDone);
             o.put("statReviewDone", wStatReviewDone);
             o.put("statHard", wStatHard);
-            o.put("ts", System.currentTimeMillis());
+            // 没背到一半时 ts=0：云端有进行中的会话才拉得下来；serialize 时间不能当修改时间用
+            boolean activeSession = WordSession.active(wQueue, wQueuePos,
+                    !wCounted.isEmpty() || wStatNewDone + wStatReviewDone > 0);
+            o.put("ts", activeSession ? (wSessionTs > 0 ? wSessionTs : System.currentTimeMillis()) : 0);
             // 有没有背到一半：云端合并时只认「有进行中的会话」，手机空会话不会把手表的覆盖掉
-            o.put("active", wQueue != null && wQueuePos < wQueue.length);
+            o.put("active", activeSession);
+            // 记下这次背的模式：只有复习/错词本/混合各自接续，别拿只复习去接混合会话
+            o.put("mode", wMode);
             return o.toString();
         } catch (Throwable t) {
             return null;
@@ -13338,21 +13192,31 @@ public class MainActivity extends Activity {
         return arr;
     }
 
-    /** 拉取云端后把「背到哪了」恢复到内存；词书对不上就忽略。 */
+    /** 拉取云端后把「背到哪了」恢复到内存；词书对不上、会话太旧、下标越界都忽略。 */
     private void applySession(String json) {
         if (json == null || curBook == null) return;
         try {
             org.json.JSONObject o = new org.json.JSONObject(json);
             if (!curBook.id.equals(o.optString("book"))) return;
+            // 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉
+            long ts = WordSession.ts(o);
+            if (WordSession.expired(ts)) return;
+            int[] main = toIntArray(o.optJSONArray("main"));
+            int[] queue = toIntArray(o.optJSONArray("queue"));
+            int[] retry = toIntArray(o.optJSONArray("retry"));
+            // 词书可能更新过（词数变了），越界下标直接当无效会话，避免闪退
+            if (!inRange(main) || !inRange(queue) || !inRange(retry)) return;
 
+            wSessionMode = WordSession.mode(o);
+            wCounted.clear();
+            wMissed.clear();
             wStage = o.optInt("stage", 1);
             wRound = o.optInt("round", 1);
             wDueCount = o.optInt("dueCount", 0);
-            wMainQueue = toIntArray(o.optJSONArray("main"));
-            wQueue = toIntArray(o.optJSONArray("queue"));
+            wMainQueue = main;
+            wQueue = queue;
             wQueuePos = o.optInt("pos", 0);
 
-            int[] retry = toIntArray(o.optJSONArray("retry"));
             wRetryN = retry == null ? 0 : retry.length;
             wRetry = new int[Math.max(8, wRetryN + 8)];
             if (retry != null) System.arraycopy(retry, 0, wRetry, 0, retry.length);
@@ -13362,11 +13226,19 @@ public class MainActivity extends Activity {
             wStatNewDone = o.optInt("statNewDone", 0);
             wStatReviewDone = o.optInt("statReviewDone", 0);
             wStatHard = o.optInt("statHard", 0);
+            wSessionTs = ts > 0 ? ts : System.currentTimeMillis();
 
             // 有待背内容才标记「可接续」，避免把已经背完的会话再拉起来
             boolean active = o.optBoolean("active", true);
             wSessionRestored = active && wQueue != null && wQueuePos < wQueue.length;
         } catch (Throwable ignored) { }
+    }
+
+    /** 会话里的词号是否都在当前词书范围内；词表还没加载时不拦。 */
+    private boolean inRange(int[] a) {
+        if (a == null || wWords == null || wWords.isEmpty()) return true;
+        for (int v : a) if (v < 0 || v >= wWords.size()) return false;
+        return true;
     }
 
     private static int[] toIntArray(org.json.JSONArray a) {
@@ -13399,7 +13271,8 @@ public class MainActivity extends Activity {
                         }
                         if (n < 1 || n > 200) { toast("请填 1～200 之间"); return; }
                         wordDailyNew = n;
-                        prefs.edit().putInt("word_daily_new", n).apply();
+                        prefs.edit().putInt("word_daily_new", n)
+                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
                         renderWordSettings();
                     }
                 });
@@ -13420,7 +13293,8 @@ public class MainActivity extends Activity {
                         }
                         if (n < 0 || n > 300) { toast("请填 0～300 之间"); return; }
                         wordDailyReview = n;
-                        prefs.edit().putInt("word_daily_review", n).apply();
+                        prefs.edit().putInt("word_daily_review", n)
+                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
                         renderWordSettings();
                     }
                 });
@@ -13541,6 +13415,7 @@ public class MainActivity extends Activity {
                     curBook = b;
                     prefs.edit().putString("word_book", b.id).apply();
                     wordIdxReady = false;
+                    resetWordSession();
                     toast("已切换到「" + b.name + "」");
                     renderWordSettings();
                 }
@@ -13589,6 +13464,7 @@ public class MainActivity extends Activity {
                     curBook = b;
                     prefs.edit().putString("word_book", b.id).apply();
                     wordIdxReady = false;
+                    resetWordSession();
                     toast("已切换到「" + b.name + "」");
                     renderWordSettings();
                 }
@@ -13621,6 +13497,7 @@ public class MainActivity extends Activity {
                                     prefs.edit().remove("word_book").apply();
                                     wProg = null;
                                     wordIdxReady = false;
+                                    resetWordSession();
                                 }
                                 if (screen == S_WORD_STUDY || screen == S_WORD_VOCAB) {
                                     goBack(S_WORD_HOME);
@@ -13656,24 +13533,7 @@ public class MainActivity extends Activity {
         bookProg(b.id).delete();
         // 这本今天的所有记录一起清（新词数、复习数、错词清单），今日计数要跟着减回去，
         // 否则清掉一本后主页还显示「今天记住 3 个」，那 3 个已经不存在了
-        int removedNew = arrLen(prefs.getString("word_new_ids_" + b.id, ""));
-        int removedReview = arrLen(prefs.getString("word_review_total_" + b.id, ""));
-        android.content.SharedPreferences.Editor ed = prefs.edit()
-                .remove("word_new_ids_" + b.id)
-                .remove("word_review_" + b.id)
-                .remove("word_review_total_" + b.id);
-        if (prefs.getInt("word_new_day", 0) == todayDay()) {
-            ed.putInt("word_new_cnt", Math.max(0, prefs.getInt("word_new_cnt", 0) - removedNew));
-        }
-        if (prefs.getInt("word_review_done_day", 0) == todayDay()) {
-            ed.putInt("word_review_done_cnt",
-                    Math.max(0, prefs.getInt("word_review_done_cnt", 0) - removedReview));
-        }
-        if (prefs.getInt("word_review_total_day", 0) == todayDay()) {
-            ed.putInt("word_review_total_plan",
-                    Math.max(0, prefs.getInt("word_review_total_plan", 0) - removedReview));
-        }
-        ed.apply();
+        WordDayStats.removeBook(this, b.id);
         // 记下「这本书什么时候清的」：下一次同步会把云端这本归零，
         // 另一台设备读到这个时间戳也会跟着清，不会再把旧进度拉回来
         try {
@@ -13686,12 +13546,9 @@ public class MainActivity extends Activity {
             wProg = null;
             wordIdxReady = false;
             // 会话也一起清掉：否则下次推送又把「背到一半」的旧队列传上云
-            wQueue = null;
-            wQueuePos = 0;
-            wMainQueue = null;
-            wSessionRestored = false;
+            resetWordSession();
             // 今日新词额度也一起归零，否则清空后今天一个都背不了
-            prefs.edit().remove("word_new_day").remove("word_new_cnt").apply();
+            prefs.edit().remove(WordDayStats.K_NEW_DAY).remove(WordDayStats.K_NEW_CNT).apply();
             if (screen == S_WORD_STUDY) goBack(S_WORD_HOME);
             ensureWordIndex();       // 重新读索引 + 建全 0 的进度
         }
@@ -13783,7 +13640,7 @@ public class MainActivity extends Activity {
             int dueNow = countDue();
             int doneToday = wordNewToday();
             int doneRev = reviewDoneToday();
-            int planRev = wordReviewTotalToday();
+            int planRev = Math.max(wordReviewTotalToday(), doneRev);
             int newToday = todayNewIds().size();
             int knownToday = knownTodayCount();
             TextView tl = new TextView(this);
@@ -13913,6 +13770,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 vibrate();
                 if (curBook == null || !bookDownloaded(curBook)) { toast("先选一本单词书"); return; }
+                if (dueShow == 0) { toast("今天的复习量已经做完了，剩下的明天继续"); return; }
                 if (countDue() == 0) { toast("今天没有到期的词"); return; }
                 openWordStudy(1);
             }
@@ -14083,42 +13941,20 @@ public class MainActivity extends Activity {
 
     // ---- 今日回顾：只记当天「没记住 / 模糊」的词，按词书分开，跨天自动作废 ----
 
-    private String reviewKey() {
-        String id = (curBook == null) ? "" : curBook.id;
-        return "word_review_" + id;
-    }
-
     private ArrayList<Integer> reviewMissList() {
-        ArrayList<Integer> out = new ArrayList<Integer>();
-        if (prefs.getInt("word_review_day", 0) != todayDay()) return out;
-        String raw = prefs.getString(reviewKey(), "");
-        if (raw.length() == 0) return out;
-        try {
-            org.json.JSONArray a = new org.json.JSONArray(raw);
-            for (int i = 0; i < a.length(); i++) {
-                int idx = a.optInt(i, -1);
-                if (idx >= 0 && !out.contains(idx)) out.add(idx);
-            }
-        } catch (Throwable ignored) { }
-        return out;
+        return WordDayStats.missList(this, curBook == null ? "" : curBook.id);
     }
 
     private void markReviewMiss(int idx) {
-        ArrayList<Integer> list = reviewMissList();
-        if (idx < 0 || list.contains(idx)) return;
-        list.add(idx);
-        saveReviewMiss(list);
+        if (curBook != null) WordDayStats.markMiss(this, curBook.id, idx);
     }
 
     private void saveReviewMiss(ArrayList<Integer> list) {
-        org.json.JSONArray a = new org.json.JSONArray();
-        for (int i = 0; i < list.size(); i++) a.put(list.get(i));
-        prefs.edit().putInt("word_review_day", todayDay())
-                .putString(reviewKey(), a.toString()).apply();
+        if (curBook != null) WordDayStats.saveMiss(this, curBook.id, list);
     }
 
     private void clearReviewMiss() {
-        prefs.edit().remove(reviewKey()).apply();
+        if (curBook != null) WordDayStats.clearMiss(this, curBook.id);
     }
 
     // ================= 单词：背词卡片 =================
@@ -14141,7 +13977,30 @@ public class MainActivity extends Activity {
 
     private void openWordStudy() { openWordStudy(0); }
 
-    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续 / 4 今日回顾。 */
+    /** 切书/删书：把会话状态清干净，别让上一本的「背到哪了」写到新书里（越界会闪退）。 */
+    private void resetWordSession() {
+        wQueue = null;
+        wMainQueue = null;
+        wQueuePos = 0;
+        wRound = 1;
+        wStage = 1;
+        wDueCount = 0;
+        wRetryN = 0;
+        wCurIdx = -1;
+        wFlipped = false;
+        wSessionRestored = false;
+        wSessionTs = 0;
+        wSessionMode = 0;
+        wCounted.clear();
+        wMissed.clear();
+        wStatDue = 0;
+        wStatFresh = 0;
+        wStatNewDone = 0;
+        wStatReviewDone = 0;
+        wStatHard = 0;
+    }
+
+    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续。 */
     private void openWordStudy(int mode) {
         wMode = mode;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
@@ -14152,7 +14011,9 @@ public class MainActivity extends Activity {
     private void startWordSession(int mode) {
         if (!ensureWordIndex()) { toast("词书还没准备好"); return; }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
-        if (wSessionRestored && wQueue != null && wQueuePos < wQueue.length) {
+        // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
+        if (wSessionRestored && wQueue != null && wQueuePos < wQueue.length
+                && (wSessionMode < 0 || mode == 3 || wSessionMode == mode)) {
             wSessionRestored = false;
             wMode = mode;
             showScreen(S_WORD_STUDY);
@@ -14176,7 +14037,7 @@ public class MainActivity extends Activity {
         if (mode == 2) {
             // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
             for (int i = 0; i < n; i++) if (progByte(i, 6) >= 2) due.add(i);
-            bumpReviewTotal(reviewDoneToday() + due.size());
+            // 错词本不算进「今日复习计划」，否则主页会显示「今天复习 100 个」这种怪数字
         } else {
             for (int i = 0; i < n; i++) {
                 int interval = progShort(i, 1);
@@ -14285,57 +14146,34 @@ public class MainActivity extends Activity {
 
     /** 今天已经学了多少个新词。跨天自动归零。 */
     private int wordNewToday() {
-        int day = prefs.getInt("word_new_day", 0);
-        if (day != todayDay()) return 0;
-        return prefs.getInt("word_new_cnt", 0);
+        return WordDayStats.newCount(this);
     }
 
     private void bumpNewToday() {
-        int day = todayDay();
-        int n = (prefs.getInt("word_new_day", 0) == day) ? prefs.getInt("word_new_cnt", 0) : 0;
-        prefs.edit().putInt("word_new_day", day).putInt("word_new_cnt", n + 1).apply();
+        WordDayStats.bumpNew(this);
     }
 
     /** 今天已经复习了多少个到期词。跨天自动归零。 */
     private int reviewDoneToday() {
-        if (prefs.getInt("word_review_done_day", 0) != todayDay()) return 0;
-        return prefs.getInt("word_review_done_cnt", 0);
+        return WordDayStats.reviewDone(this);
     }
 
     private void bumpReviewDone() {
-        int day = todayDay();
-        int n = (prefs.getInt("word_review_done_day", 0) == day)
-                ? prefs.getInt("word_review_done_cnt", 0) : 0;
-        prefs.edit().putInt("word_review_done_day", day)
-                .putInt("word_review_done_cnt", n + 1).apply();
+        WordDayStats.bumpReviewDone(this);
     }
 
     /** 今天计划复习多少个（已复习 + 今天还能复习的），跨设备取大的。 */
     private int wordReviewTotalToday() {
-        if (prefs.getInt("word_review_total_day", 0) != todayDay()) return 0;
-        return prefs.getInt("word_review_total", 0);
+        return WordDayStats.reviewTotal(this);
     }
 
     private void bumpReviewTotal(int plan) {
-        if (plan <= wordReviewTotalToday()) return;
-        prefs.edit().putInt("word_review_total_day", todayDay())
-                .putInt("word_review_total", plan).apply();
+        WordDayStats.bumpReviewTotal(this, plan);
     }
 
     /** 今天新学过的词号（本词书），跨设备同步后是并集。 */
     private ArrayList<Integer> todayNewIds() {
-        ArrayList<Integer> out = new ArrayList<Integer>();
-        if (curBook == null || prefs.getInt("word_new_day", 0) != todayDay()) return out;
-        String raw = prefs.getString("word_new_ids_" + curBook.id, "");
-        if (raw.length() == 0) return out;
-        try {
-            org.json.JSONArray a = new org.json.JSONArray(raw);
-            for (int i = 0; i < a.length(); i++) {
-                int idx = a.optInt(i, -1);
-                if (idx >= 0) out.add(idx);
-            }
-        } catch (Throwable ignored) { }
-        return out;
+        return WordDayStats.newIds(this, curBook == null ? "" : curBook.id);
     }
 
     /** 今天新学的词里，从头到尾没点过「模糊/不认识」的个数。 */
@@ -14349,20 +14187,7 @@ public class MainActivity extends Activity {
 
     /** 记下今天新学的词号：统计「记住 X/今天新学数」用。 */
     private void markNewLearned(int idx) {
-        if (curBook == null || idx < 0) return;
-        try {
-            org.json.JSONArray a;
-            if (prefs.getInt("word_new_day", 0) == todayDay()) {
-                String raw = prefs.getString("word_new_ids_" + curBook.id, "");
-                a = raw.length() > 0 ? new org.json.JSONArray(raw) : new org.json.JSONArray();
-            } else {
-                a = new org.json.JSONArray();
-            }
-            for (int i = 0; i < a.length(); i++) if (a.optInt(i, -1) == idx) return;
-            a.put(idx);
-            prefs.edit().putInt("word_new_day", todayDay())
-                    .putString("word_new_ids_" + curBook.id, a.toString()).apply();
-        } catch (Throwable ignored) { }
+        if (curBook != null) WordDayStats.markNewLearned(this, curBook.id, idx);
     }
 
     private void addRetry(int idx) {
@@ -14447,7 +14272,8 @@ public class MainActivity extends Activity {
 
         int total = (wQueue == null) ? 0 : wQueue.length;
         if (finished || total == 0) {
-            if (total > 0) doCheckin();   // 走到「背完了」这一页才算今天打过卡
+            // 错词本是单独刷词，不算当天任务完成，也不计打卡
+            if (total > 0 && wMode != 2) doCheckin();   // 走到「背完了」这一页才算今天打过卡
             TextView done = new TextView(this);
             done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
             done.setTextSize(m.backSize);
@@ -14468,7 +14294,7 @@ public class MainActivity extends Activity {
                 if (wStatHard > 0) sb.append(" · ").append(wStatHard).append(" 次没记住");
                 int tomorrowDue = countDueAt(todayDay() + 1);
                 sb.append("\n明天要复习 ").append(tomorrowDue).append(" 个");
-                if (tomorrowDue > wordDailyReview) {
+                if (wordDailyReview > 0 && tomorrowDue > wordDailyReview) {
                     sb.append("（先做 ").append(wordDailyReview).append(" 个）");
                 }
                 if (wStatHard > 0) sb.append("\n没记住的已经记进错词本");
@@ -14918,11 +14744,15 @@ public class MainActivity extends Activity {
             }
             // 「记住了」：新词第一次就点「认识」，说明没出现模糊 / 不认识
             if (wasNew && q == 5) setProgByte(i, 0, 1);
-            // 复习时点「模糊」，不再算「记住了」
-            if (q == 3) setProgByte(i, 0, 0);
+            // 复习时点「模糊」，不再算「记住了」；普通复习也把错词本的连续认识计数清零
+            if (q == 3) {
+                setProgByte(i, 0, 0);
+                if (wMode != 2) setProgByte(i, 7, 0);
+            }
         } else {
             // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
             setProgByte(i, 0, 0);   // 点过「不认识」，不再算「记住了」
+            if (wMode != 2) setProgByte(i, 7, 0);   // 错词本连续认识计数清零
             setProgByte(i, 6, Math.min(255, progByte(i, 6) + 1));
             reps = 0;
             interval = 1;
@@ -14942,7 +14772,7 @@ public class MainActivity extends Activity {
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (wCounted.add(i)) {
             if (wasNew) { wStatNewDone++; bumpNewToday(); markNewLearned(i); }
-            else { wStatReviewDone++; if (wStage == 0) bumpReviewDone(); }
+            else { wStatReviewDone++; if (wStage == 0 && wMode != 2) bumpReviewDone(); }
         }
         wQueuePos++;
         nextCard();
@@ -17348,60 +17178,11 @@ public class MainActivity extends Activity {
     /** scheme 用 token（REST 老写法）还是 Bearer（GraphQL 要求），由调用处决定。 */
     private String httpPost(String url, String body, String contentType, String token,
                             String scheme) throws Exception {
-        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
-        try {
-            byte[] data = body.getBytes(StandardCharsets.UTF_8);
-            cn.setRequestMethod("POST");
-            cn.setConnectTimeout(10000);
-            cn.setReadTimeout(15000);
-            cn.setDoOutput(true);
-            cn.setFixedLengthStreamingMode(data.length);
-            cn.setRequestProperty("Content-Type", contentType);
-            cn.setRequestProperty("Accept", "application/json");
-            cn.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            if (token != null) cn.setRequestProperty("Authorization", scheme + " " + token);
-            OutputStream os = cn.getOutputStream();
-            os.write(data);
-            os.close();
-            int code = cn.getResponseCode();
-            InputStream is = (code >= 400) ? cn.getErrorStream() : cn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            if (is != null) {
-                byte[] b = new byte[4096];
-                int n;
-                while ((n = is.read(b)) > 0) bos.write(b, 0, n);
-                is.close();
-            }
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            cn.disconnect();
-        }
+        return Http.post(url, body, contentType, token, scheme);
     }
 
     private String httpGetAuthed(String url) throws Exception {
-        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
-        try {
-            cn.setConnectTimeout(8000);
-            cn.setReadTimeout(12000);
-            cn.setRequestProperty("Accept", "application/vnd.github+json");
-            cn.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            cn.setRequestProperty("Authorization", "token " + ghToken);
-            int code = cn.getResponseCode();
-            InputStream is = (code >= 400) ? cn.getErrorStream() : cn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            if (is != null) {
-                byte[] b = new byte[4096];
-                int n;
-                while ((n = is.read(b)) > 0) bos.write(b, 0, n);
-                is.close();
-            }
-            String s = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-            // 以前 4xx 直接抛异常、错误体被丢掉，界面上只剩「加载失败」四个字
-            if (code >= 400) throw new Exception("HTTP " + code + (s.length() > 0 ? " " + s : ""));
-            return s;
-        } finally {
-            cn.disconnect();
-        }
+        return Http.getAuthed(url, ghToken);
     }
 
     /**
@@ -18416,25 +18197,7 @@ public class MainActivity extends Activity {
     /** 取字节，失败不抛：头像只是点缀，一个源不通就换下一个。
      *  超时单独收紧（头像几 KB，3+5 秒够了），别沿用更新包的 6+9 秒。 */
     private byte[] httpGetBytesQuiet(String url) {
-        java.net.HttpURLConnection cn = null;
-        try {
-            cn = (java.net.HttpURLConnection) new URL(url).openConnection();
-            cn.setConnectTimeout(3000);
-            cn.setReadTimeout(5000);
-            cn.setInstanceFollowRedirects(true);
-            cn.setRequestProperty("User-Agent", "HZKnowledge-Android");
-            java.io.InputStream is = cn.getInputStream();
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            int n;
-            while ((n = is.read(b)) > 0) bos.write(b, 0, n);
-            is.close();
-            return bos.toByteArray();
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (cn != null) cn.disconnect();
-        }
+        return Http.getBytesQuiet(url, 3000, 5000);
     }
 
     /** 裁成圆形头像。 */
