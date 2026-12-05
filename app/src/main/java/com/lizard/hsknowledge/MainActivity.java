@@ -13030,17 +13030,22 @@ public class MainActivity extends Activity {
                 final String err = WordCloud.sync(MainActivity.this, dictDir(), session);
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
+                final boolean pulledToday = WordCloud.takeTodayChanged();
                 runOnUiThread(new Runnable() {
                     public void run() {
                         cloudSyncing = false;
                         if (!silent) progressHide();
                         if (err != null) {
                             if (!silent) toast(err);
-                        } else if (pulled != null || pulledBooks > 0) {
+                        } else if (pulled != null || pulledBooks > 0 || pulledToday) {
                             reloadCurBookProgress();
                             if (pulled != null) applySession(pulled);
                             wordDailyNew = prefs.getInt("word_daily_new", 10);
-                            if (!silent) toast("已从云端拉取，点「开始背单词」接着背");
+                            if (!silent) toast(pulled != null || pulledBooks > 0
+                                    ? "已从云端拉取，点「开始背单词」接着背"
+                                    : "已同步云端的今日记录");
+                            if (screen == S_WORD_HOME) renderWordHome();
+                            else if (screen == S_WORD_VOCAB) renderWordVocab();
                         } else if (!silent) {
                             toast("已同步");
                         }
@@ -13071,7 +13076,8 @@ public class MainActivity extends Activity {
                 if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
-                if (pulled == null && pulledBooks == 0) return;
+                final boolean pulledToday = WordCloud.takeTodayChanged();
+                if (pulled == null && pulledBooks == 0 && !pulledToday) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (!alive()) return;
@@ -13106,7 +13112,8 @@ public class MainActivity extends Activity {
                 if (err != null) return;
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
-                if (pulled == null && pulledBooks == 0) return;
+                final boolean pulledToday = WordCloud.takeTodayChanged();
+                if (pulled == null && pulledBooks == 0 && !pulledToday) return;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         reloadCurBookProgress();
@@ -13638,9 +13645,42 @@ public class MainActivity extends Activity {
     /** 清空一本词书的进度：删文件 + 内存里立刻按空进度重建，避免还停在学习页时空指针。 */
     private void clearBookProgress(WordBook b) {
         bookProg(b.id).delete();
+        // 这本今天的所有记录一起清（新词数、复习数、错词清单），今日计数要跟着减回去，
+        // 否则清掉一本后主页还显示「今天记住 3 个」，那 3 个已经不存在了
+        int removedNew = arrLen(prefs.getString("word_new_ids_" + b.id, ""));
+        int removedReview = arrLen(prefs.getString("word_review_total_" + b.id, ""));
+        android.content.SharedPreferences.Editor ed = prefs.edit()
+                .remove("word_new_ids_" + b.id)
+                .remove("word_review_" + b.id)
+                .remove("word_review_total_" + b.id);
+        if (prefs.getInt("word_new_day", 0) == todayDay()) {
+            ed.putInt("word_new_cnt", Math.max(0, prefs.getInt("word_new_cnt", 0) - removedNew));
+        }
+        if (prefs.getInt("word_review_done_day", 0) == todayDay()) {
+            ed.putInt("word_review_done_cnt",
+                    Math.max(0, prefs.getInt("word_review_done_cnt", 0) - removedReview));
+        }
+        if (prefs.getInt("word_review_total_day", 0) == todayDay()) {
+            ed.putInt("word_review_total_plan",
+                    Math.max(0, prefs.getInt("word_review_total_plan", 0) - removedReview));
+        }
+        ed.apply();
+        // 记下「这本书什么时候清的」：下一次同步会把云端这本归零，
+        // 另一台设备读到这个时间戳也会跟着清，不会再把旧进度拉回来
+        try {
+            JSONObject cl = new JSONObject(prefs.getString("word_cleared", "{}"));
+            cl.put(b.id, System.currentTimeMillis());
+            prefs.edit().putString("word_cleared", cl.toString()).apply();
+        } catch (Throwable ignored) {
+        }
         if (curBook != null && curBook.id.equals(b.id)) {
             wProg = null;
             wordIdxReady = false;
+            // 会话也一起清掉：否则下次推送又把「背到一半」的旧队列传上云
+            wQueue = null;
+            wQueuePos = 0;
+            wMainQueue = null;
+            wSessionRestored = false;
             // 今日新词额度也一起归零，否则清空后今天一个都背不了
             prefs.edit().remove("word_new_day").remove("word_new_cnt").apply();
             if (screen == S_WORD_STUDY) goBack(S_WORD_HOME);
@@ -13648,6 +13688,18 @@ public class MainActivity extends Activity {
         }
         toast("已清空「" + b.name + "」的背诵记录");
         renderWordSettings();
+        // 立刻把这次清空写进云端；失败也没关系，下次同步会补
+        autoPush();
+    }
+
+    /** 读 prefs 里存词号数组的长度；格式不对就当 0。 */
+    private int arrLen(String json) {
+        if (json == null || json.length() == 0) return 0;
+        try {
+            return new org.json.JSONArray(json).length();
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     /** 弹窗里的一行动作：点了先关弹窗，再执行。 */

@@ -68,6 +68,9 @@ final class WordCloud {
     /** 最近一次同步拉下来的词书数量，UI 线程用 takePulledCount() 取走。 */
     private static int lastPulledBooks;
 
+    /** 最近一次同步是否改动了「今日」数据（新词/复习/错词），UI 线程用它决定要不要重绘。 */
+    private static boolean lastTodayChanged;
+
     private WordCloud() { }
 
     private static SharedPreferences prefs(Context c) {
@@ -138,6 +141,7 @@ final class WordCloud {
     static synchronized String sync(Context c, File dictDir, String localSession) {
         lastPulled = null;
         lastPulledBooks = 0;
+        lastTodayChanged = false;
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
@@ -150,6 +154,10 @@ final class WordCloud {
             return "同步失败（HTTP " + mcode[0] + "）";
         }
         JSONObject remote = (mcode[0] == 200) ? safeObj(mbody) : new JSONObject();
+
+        // 先处理「清空背诵记录」：一台设备清过，另一台必须跟着清；
+        // 本地清了但云端还没清，也在这里把云端清掉——否则下次同步又被云端拉回来。
+        applyCleared(c, dictDir, remote, base, e, p);
 
         Map<String, Integer> local = localLearned(dictDir);
         Map<String, Integer> remoteL = new TreeMap<String, Integer>();
@@ -165,8 +173,11 @@ final class WordCloud {
         // 清单由种过词的那台设备写进云端，另一台设备（手机）读到后也会清，避免脏数据来回弹。
         applyCleanup(base, e, p, remote, local, dictDir, remoteL);
 
-        // 今日统计（新词/复习/记住了/错词清单）也跨设备合并：换设备不丢当天记录
-        JSONObject today = mergeToday(readToday(c), remote.optJSONObject("today"));
+        // 今日统计（新词/复习/记住了/错词清单）也跨设备合并：换设备不丢当天记录。
+        // 记下有没有真的变——变了但没拉词书时，UI 也要重绘，否则用户看到的是旧数字。
+        JSONObject localToday = readToday(c);
+        JSONObject today = mergeToday(localToday, remote.optJSONObject("today"));
+        lastTodayChanged = !canonToday(localToday).equals(canonToday(today));
         applyToday(c, today);
 
         TreeSet<String> all = new TreeSet<String>(local.keySet());
@@ -260,6 +271,10 @@ final class WordCloud {
         }
         lastPulledBooks = pulled;
         if (pulled == 0 && pushed == 0) {
+            if (lastTodayChanged) {
+                mark(c, "今日数据已更新");
+                return null;
+            }
             mark(c, mcode[0] == 404 ? "云端还没有进度" : "已是最新");
             return null;
         }
@@ -285,17 +300,22 @@ final class WordCloud {
         byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
         if (mcode[0] == 200) {
             remote = safeObj(mbody);
-            JSONObject rl = remote.optJSONObject("learned");
-            if (rl != null) {
-                Iterator<?> it = rl.keys();
-                while (it.hasNext()) {
-                    String id = String.valueOf(it.next());
-                    remoteLearned.put(id, rl.optInt(id, 0));
-                }
-            }
         } else if (mcode[0] != 404) {
             mark(c, "上传失败（HTTP " + mcode[0] + "），云端清单读不到");
             return "上传失败（HTTP " + mcode[0] + "）";
+        }
+
+        // 清空记录也要先对齐，否则手机刚清的进度会被这里用本地旧数据盖回云端
+        applyCleared(c, dictDir, remote, base, e, p);
+
+        // 清空对齐后再读云端已学数（applyCleared 可能把某本改成 0）
+        JSONObject rl = remote.optJSONObject("learned");
+        if (rl != null) {
+            Iterator<?> it = rl.keys();
+            while (it.hasNext()) {
+                String id = String.valueOf(it.next());
+                remoteLearned.put(id, rl.optInt(id, 0));
+            }
         }
 
         Map<String, Integer> local = localLearned(dictDir);
@@ -379,6 +399,203 @@ final class WordCloud {
         return n;
     }
 
+    /** 本次同步有没有改到「今日」数据；取走即清零。 */
+    static boolean takeTodayChanged() {
+        boolean v = lastTodayChanged;
+        lastTodayChanged = false;
+        return v;
+    }
+
+    /** 把「今日」对象规范化成字符串，用来判断合并前后有没有真的变化。 */
+    private static String canonToday(JSONObject t) {
+        if (t == null || t.length() == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(t.optInt("day", 0)).append('|')
+                .append(t.optInt("new", 0)).append('|')
+                .append(t.optInt("review", 0)).append('|')
+                .append(t.optInt("reviewTotal", 0));
+        appendMap(sb, t.optJSONObject("newIds"));
+        appendMap(sb, t.optJSONObject("miss"));
+        return sb.toString();
+    }
+
+    private static void appendMap(StringBuilder sb, JSONObject m) {
+        if (m == null) return;
+        sb.append('#');
+        java.util.TreeSet<String> keys = new java.util.TreeSet<String>();
+        Iterator<?> it = m.keys();
+        while (it.hasNext()) keys.add(String.valueOf(it.next()));
+        for (String k : keys) {
+            sb.append(k).append(':');
+            JSONArray a = m.optJSONArray(k);
+            if (a == null) continue;
+            java.util.TreeSet<Integer> vals = new java.util.TreeSet<Integer>();
+            for (int i = 0; i < a.length(); i++) vals.add(a.optInt(i));
+            for (Integer v : vals) sb.append(v).append(',');
+            sb.append(';');
+        }
+    }
+
+    // ── 清空背诵记录 ──────────────────────────────────────────
+    //
+    // 清除是「写操作」，必须同步到云端；否则下一次 sync 发现云端 learned 更大，
+    // 又整本拉回来——用户看到的就是「清完一同步，进度全回来了」。
+    // 规则：每本书记一个清除时间戳（毫秒），云端 manifest 的 clearedAt 里存一份。
+    //   - 云端时间戳更新 → 本地这本归零（.prog 字节全 0），不进重来池；
+    //   - 本地时间戳更新 → 云端这本归零（PUT 全 0），清单 learned=0。
+    // 时间戳只增不减；两边相等表示已对齐，什么也不做。
+
+    private static final String CLEARED_KEY = "word_cleared";
+
+    private static JSONObject localCleared(Context c) {
+        try {
+            return new JSONObject(prefs(c).getString(CLEARED_KEY, "{}"));
+        } catch (Throwable t) {
+            return new JSONObject();
+        }
+    }
+
+    private static void saveCleared(Context c, JSONObject o) {
+        prefs(c).edit().putString(CLEARED_KEY, o.toString()).apply();
+    }
+
+    /** 云端和本地的清除时间戳对齐；会把 remote 里的 learned/clearedAt 一并改好。 */
+    private static void applyCleared(Context c, File dictDir, JSONObject remote,
+                                     String base, String e, String p) {
+        try {
+            JSONObject localClear = localCleared(c);
+            JSONObject remoteClear = remote.optJSONObject("clearedAt");
+            if (remoteClear == null) remoteClear = new JSONObject();
+            JSONObject remoteLearned = remote.optJSONObject("learned");
+            if (remoteLearned == null) remoteLearned = new JSONObject();
+
+            // 1) 云端清过这本、本地还没清 → 本地归零
+            Iterator<?> it = remoteClear.keys();
+            while (it.hasNext()) {
+                String id = String.valueOf(it.next());
+                long rt = remoteClear.optLong(id, 0);
+                long lt = localClear.optLong(id, 0);
+                if (rt > lt) {
+                    zeroLocalBook(dictDir, id);
+                    removeBookFromToday(c, id);
+                    removeBookFromTodayJson(remote, id);
+                    localClear.put(id, rt);
+                }
+            }
+
+            // 2) 本地清过这本、云端还没清 → 把云端也清掉
+            Iterator<?> it2 = localClear.keys();
+            while (it2.hasNext()) {
+                String id = String.valueOf(it2.next());
+                long lt = localClear.optLong(id, 0);
+                long rt = remoteClear.optLong(id, 0);
+                if (lt > rt) {
+                    zeroCloudBook(base, e, p, id, dictDir);
+                    remoteLearned.put(id, 0);
+                    remoteClear.put(id, lt);
+                    removeBookFromToday(c, id);
+                    removeBookFromTodayJson(remote, id);
+                    clearCloudSessionIf(base, e, p, id);
+                }
+            }
+
+            remote.put("clearedAt", remoteClear);
+            remote.put("learned", remoteLearned);
+            saveCleared(c, localClear);
+        } catch (Throwable ignored) {
+            // 清空记录出问题不能拖垮整次同步；下次同步还会再试
+        }
+    }
+
+    /** 把本地这本的 .prog 全部字节写 0（保留文件长度，词书索引不用动）。 */
+    private static void zeroLocalBook(File dictDir, String id) {
+        File f = new File(dictDir, id + ".prog");
+        if (!f.exists()) return;
+        byte[] d = readAll(f);
+        if (d == null) return;
+        boolean changed = false;
+        for (int i = 0; i < d.length; i++) {
+            if (d[i] != 0) {
+                d[i] = 0;
+                changed = true;
+            }
+        }
+        if (changed) writeAll(f, d);
+    }
+
+    /** 把云端的这本 .prog 写 0；云端没有就删掉，避免另一台设备又拉回旧数据。 */
+    private static void zeroCloudBook(String base, String e, String p, String id, File dictDir) {
+        int[] code = new int[1];
+        byte[] d = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
+        int len = (d != null) ? d.length : 0;
+        if (len == 0) {
+            byte[] l = readAll(new File(dictDir, id + ".prog"));
+            if (l != null) len = l.length;
+        }
+        if (len <= 0) {
+            req("DELETE", base + PREFIX + id + ".prog", e, p, null, null);
+            return;
+        }
+        req("PUT", base + PREFIX + id + ".prog", e, p, new byte[len], null);
+    }
+
+    /** 云端会话如果是被清掉的那本书，删掉它，别让另一台设备续上旧进度。 */
+    private static void clearCloudSessionIf(String base, String e, String p, String id) {
+        int[] code = new int[1];
+        byte[] b = fetchBytesWithCode(base + SESSION, e, p, code);
+        if (code[0] != 200 || b == null) return;
+        JSONObject o = safeObj(b);
+        if (id.equals(o.optString("book", ""))) {
+            req("DELETE", base + SESSION, e, p, null, null);
+        }
+    }
+
+    /** 从云端清单的 today 里去掉这本书——不然合并时又把旧错词/旧新词并回来。 */
+    private static void removeBookFromTodayJson(JSONObject remote, String id) {
+        try {
+            JSONObject t = remote.optJSONObject("today");
+            if (t == null) return;
+            JSONObject newIds = t.optJSONObject("newIds");
+            if (newIds != null) newIds.remove(id);
+            JSONObject miss = t.optJSONObject("miss");
+            if (miss != null) miss.remove(id);
+            remote.put("today", t);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 从「今天」的本地记录里去掉这本书，并把今日计数减回去。 */
+    private static void removeBookFromToday(Context c, String id) {
+        SharedPreferences pr = prefs(c);
+        int removedNew = arrLen(pr.getString("word_new_ids_" + id, ""));
+        int removedReview = arrLen(pr.getString("word_review_total_" + id, ""));
+        SharedPreferences.Editor ed = pr.edit()
+                .remove("word_new_ids_" + id)
+                .remove("word_review_" + id)
+                .remove("word_review_total_" + id);
+        if (pr.getInt("word_new_day", 0) == localDay()) {
+            ed.putInt("word_new_cnt", Math.max(0, pr.getInt("word_new_cnt", 0) - removedNew));
+        }
+        if (pr.getInt("word_review_done_day", 0) == localDay()) {
+            ed.putInt("word_review_done_cnt",
+                    Math.max(0, pr.getInt("word_review_done_cnt", 0) - removedReview));
+        }
+        if (pr.getInt("word_review_total_day", 0) == localDay()) {
+            ed.putInt("word_review_total_plan",
+                    Math.max(0, pr.getInt("word_review_total_plan", 0) - removedReview));
+        }
+        ed.apply();
+    }
+
+    private static int arrLen(String json) {
+        if (json == null || json.length() == 0) return 0;
+        try {
+            return new JSONArray(json).length();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     // ── 清单 ──────────────────────────────────────────────────
 
     /** 写清单：每本学了多少 + 打卡状态。返回 HTTP 码。 */
@@ -413,6 +630,9 @@ final class WordCloud {
             o.put("ci", ci);
             // 学习节奏：每天新词数。哪边的进度更推进，就用哪边的配置
             o.put("dailyNew", prefs(c).getInt("word_daily_new", 10));
+            // 清空背诵记录的时间戳：另一台设备凭它把本地也清掉，避免又拉回旧进度
+            JSONObject cleared = localCleared(c);
+            if (cleared.length() > 0) o.put("clearedAt", cleared);
             if (cleanup != null && cleanup.length() > 0) o.put("cleanup", cleanup);
 
             return req("PUT", dirUrl(c) + MANIFEST, e, p, utf8(o.toString()), null);
