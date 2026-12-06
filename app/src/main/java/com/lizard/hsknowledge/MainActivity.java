@@ -9483,6 +9483,18 @@ public class MainActivity extends Activity {
         routeHint = settingsHint("", false);
         settingsInner.addView(routeHint, wrap());
         refreshRouteHint();
+        // 测试版专用：自检入口（正式版不显示）。测试是通用的，不放背单词设置里。
+        if (appVersion().indexOf("pre") >= 0) {
+            settingsInner.addView(settingsEntry("快速测试", "ic_settings", C_PRIMARY, false,
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            vibrate();
+                            testScreenObj().render();
+                            showScreen(S_TEST);
+                        }
+                    }), topGap(8));
+            settingsInner.addView(settingsHint("逐项检查各页面，失败会给错误代码（如 E001）。", true), wrap());
+        }
 
         settingsInner.addView(sectionHeader("关于"), wrap());
         settingsInner.addView(settingsEntry("关于本应用", "ic_info", C_PRIMARY, true,
