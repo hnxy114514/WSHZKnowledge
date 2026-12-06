@@ -9853,13 +9853,13 @@ public class MainActivity extends Activity {
         if (leavingSc != null) savedScrollY[screen] = leavingSc.getScrollY();
         screen = s;
         if (s == S_WORD_HOME && old != S_WORD_HOME) autoSyncHome();
-        // 顺序必须与 S_* 常量一一对应（0..29）
+        // 顺序必须与 S_* 常量一一对应（0..30）
         View[] screens = {subjectScreen, nodeScreen, detailScreen, settingsScreen,
                 searchScreen, feedbackScreen, mineScreen, profileScreen, changelogScreen, aboutScreen,
                 displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                wordSettingsScreen, wordVocabScreen, wordSyncScreen};
+                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
