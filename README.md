@@ -61,12 +61,13 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15119 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15090 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
 │   │   │   ├── ApkUpdater.java          APK 下载：直连 + 镜像，进度/取消（135 行）
 │   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（959 行）
+│   │   │   ├── Semver.java              版本号解析与比较（纯 Java，桌面可单测）
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
 │   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（425 行）
 │   │   │   ├── WordSession.java         背单词会话判定：进行中/过期/模式（34 行）
@@ -77,6 +78,7 @@ WSHZKnowledge/
 │   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
 │   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（711 行）
 │   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
+│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（164 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/

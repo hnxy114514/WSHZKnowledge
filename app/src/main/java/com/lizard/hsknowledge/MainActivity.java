@@ -252,8 +252,9 @@ public class MainActivity extends Activity {
             // 单词：主页 / 背词 / 搜索 / 设置（都在英语科目里进，或从设置页进）
             S_WORD_HOME = 24, S_WORD_STUDY = 25, S_WORD_SEARCH = 26, S_WORD_SETTINGS = 27,
             S_WORD_VOCAB = 28,   // 错词本
-            S_WORD_SYNC = 29;    // 云端同步
-    private static final int SCREEN_COUNT = 30;
+            S_WORD_SYNC = 29,    // 云端同步
+            S_TEST = 30;         // 快速测试（仅测试版入口）
+    private static final int SCREEN_COUNT = 31;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -1497,7 +1498,7 @@ public class MainActivity extends Activity {
                     final String local = appVersion();
                     RelInfo rel = fetchReleaseInfo();
                     final String remoteTag = rel.tag;
-                    if (compareSemver(local, remoteTag) >= 0) {
+                    if (Semver.compare(local, remoteTag) >= 0) {
                         progressHide();
                         if (!silent) {
                             // 开了测试通道却查不到预发布时要把话说清楚，否则用户只会以为「没有新版」
@@ -1695,7 +1696,7 @@ public class MainActivity extends Activity {
                     });
                     probe.start();
                     try { probe.join(6000); } catch (Exception ignored) { }
-                    if (got[0] != null && got[0].length() > 0 && compareSemver(got[0], useTag) > 0) {
+                    if (got[0] != null && got[0].length() > 0 && Semver.compare(got[0], useTag) > 0) {
                         useTag = got[0];
                         useUrl = got[1];
                     }
@@ -1779,7 +1780,7 @@ public class MainActivity extends Activity {
         String best = apiTag;
         if (best.length() == 0) {
             best = staticTag;
-        } else if (!betaChannel && staticTag.length() > 0 && compareSemver(staticTag, best) > 0) {
+        } else if (!betaChannel && staticTag.length() > 0 && Semver.compare(staticTag, best) > 0) {
             best = staticTag;
         }
         if (best == null || best.length() == 0) throw new Exception("无法获取版本号");
@@ -1843,7 +1844,7 @@ public class MainActivity extends Activity {
         }
         if (listTop != null) {
             String t = listTop.optString("tag_name", "");
-            if (best == null || compareSemver(t, bestTag) > 0) {
+            if (best == null || Semver.compare(t, bestTag) > 0) {
                 best = listTop;
                 bestTag = t;
             }
@@ -2201,56 +2202,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int[] parseSemver(String v) {
-        int[] parts = new int[3];
-        int idx = 0;
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < v.length() && idx < 3; i++) {
-            char c = v.charAt(i);
-            if (c >= '0' && c <= '9') {
-                sb.append(c);
-            } else if (sb.length() > 0) {
-                parts[idx++] = parseIntSafe(sb.toString());
-                sb.setLength(0);
-                if (idx >= 3) break;
-            }
-        }
-        if (sb.length() > 0 && idx < 3) parts[idx++] = parseIntSafe(sb.toString());
-        return parts;
-    }
-
-    private int parseIntSafe(String s) {
-        try { return Integer.parseInt(s); } catch (Exception e) { return 0; }
-    }
-
-    private int compareSemver(String a, String b) {
-        int[] x = parseSemver(a), y = parseSemver(b);
-        for (int i = 0; i < 3; i++) {
-            if (x[i] < y[i]) return -1;
-            if (x[i] > y[i]) return 1;
-        }
-        // 三段一样，再看测试版序号：3.12.5pre2 比 3.12.5pre1 新，但都比正式版 3.12.5 旧。
-        // 不比这一段的话，连着发 pre1/pre2 时 App 会认为「已是最新」，测试版根本收不到。
-        int p = preIndex(a), q = preIndex(b);
-        if (p == 0 && q == 0) return 0;
-        if (p == 0) return 1;                  // a 是正式版 → 比 b 的测试版新
-        if (q == 0) return -1;
-        return (p < q) ? -1 : (p > q ? 1 : 0);
-    }
-
-    /** 取版本号里的测试版序号（3.12.5pre2 → 2），不是测试版返回 0。 */
-    private int preIndex(String v) {
-        if (v == null) return 0;
-        String s = v.toLowerCase();
-        int i = s.indexOf("pre");
-        if (i < 0) return 0;
-        int j = i + 3, n = 0;
-        while (j < s.length() && s.charAt(j) >= '0' && s.charAt(j) <= '9') {
-            n = n * 10 + (s.charAt(j) - '0');
-            j++;
-        }
-        return n > 0 ? n : 1;                  // 只写 pre 不带数字，按 pre1 算
-    }
+    // 版本号解析与比较见 Semver.java（纯 Java，桌面可单测）。
 
     /** 同一个版本下载过一次就直接复用，不再重复下载。 */
     private boolean reuseDownloaded(String tag) {
@@ -2769,6 +2721,9 @@ public class MainActivity extends Activity {
 
         wordSyncScreen = newScreen();
         root.addView(wordSyncScreen, fp());
+
+        testScreen = newScreen();
+        root.addView(testScreen, fp());
 
         todayScreen = newScreen();
         root.addView(todayScreen, fp());
@@ -9842,6 +9797,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: buildWordSyncScreen(); break;
             case S_WORD_SETTINGS: buildWordSettingsScreen(); break;
             case S_WORD_VOCAB: buildWordVocabScreen(); break;
+            case S_TEST: testScreenObj().build(); break;
             default: break;
         }
     }
@@ -9860,7 +9816,7 @@ public class MainActivity extends Activity {
                     displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                    wordSettingsScreen, wordVocabScreen, wordSyncScreen};
+                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -10238,12 +10194,13 @@ public class MainActivity extends Activity {
         if (screen == S_WORD_SYNC) return wordSyncBack;
         if (screen == S_WORD_SETTINGS) return wordSettingBack;
         if (screen == S_WORD_VOCAB) return S_WORD_HOME;
+        if (screen == S_TEST) return S_SETTINGS;
         if (screen == S_AI_HUB) return S_SETTINGS;
         if (screen == S_AI_API_CFG || screen == S_AI_WEB_CFG) return aiCfgBack;
         return -1;
     }
 
-    private View screenView(int s) {
+    View screenView(int s) {
         switch (s) {
             case S_SUBJECT: return subjectScreen;
             case S_NODE: return nodeScreen;
@@ -10275,6 +10232,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: return wordSyncScreen;
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
+            case S_TEST: return testScreen;
             default: return null;
         }
     }
@@ -10424,6 +10382,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: return wordSyncScreen;
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
+            case S_TEST: return testScreen;
             default: return subjectScreen;
         }
     }
@@ -12303,6 +12262,13 @@ public class MainActivity extends Activity {
         return wordSyncScreenObj;
     }
 
+    LinearLayout testScreen;
+    private TestScreen testScreenObj;
+    TestScreen testScreenObj() {
+        if (testScreenObj == null) testScreenObj = new TestScreen(this);
+        return testScreenObj;
+    }
+
     private void buildWordSyncScreen() { wordSyncScreenObj().build(); }
     void renderWordSync() { wordSyncScreenObj().render(); }
     private void doCloudSync() { doCloudSync(false); }
@@ -13949,7 +13915,7 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private String appVersion() {
+    String appVersion() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {

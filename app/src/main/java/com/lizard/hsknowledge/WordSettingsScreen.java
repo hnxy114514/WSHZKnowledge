@@ -325,6 +325,21 @@ final class WordSettingsScreen {
         a.wordSettingInner.addView(a.grayTip(WordCloud.bound(a)
                 ? "背完自动把进度和「背到第几轮、第几个」推到云端，换设备接着背。"
                 : "还没绑定。点上面那行进去绑定，之后换设备才能接着背。"), a.wrap());
+
+        // 测试版专用：快速自检入口（正式版不显示）
+        if (a.appVersion().indexOf("pre") >= 0) {
+            a.wordSettingInner.addView(a.sectionHeader("测试"), a.wrap());
+            a.wordSettingInner.addView(a.valueRow("快速测试", "自动检查各页面并给错误代码",
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            a.vibrate();
+                            a.testScreenObj().render();
+                            a.showScreen(MainActivity.S_TEST);
+                        }
+                    }), a.wrapGap(5));
+            a.wordSettingInner.addView(a.grayTip("测试版专用。点进去后逐项测试，失败会显示 E001 这类错误代码，"
+                    + "把代码告诉我就行。"), a.wrap());
+        }
         a.padInner(a.wordSettingInner);
     }
 

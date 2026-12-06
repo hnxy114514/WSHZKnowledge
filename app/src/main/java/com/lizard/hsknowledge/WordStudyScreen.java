@@ -51,51 +51,25 @@ final class WordStudyScreen {
         nextCard();
     }
 
-    /** 组今日队列：到期复习在前，再补每日新词。 */
+    /** 组今日队列：到期复习在前，再补每日新词（规则见 ReviewQueue）。 */
     private void buildWordQueue(int mode) {
         int n = a.wWords.size(), today = a.todayDay();
-        ArrayList<Integer> due = new ArrayList<Integer>();
-        ArrayList<Integer> fresh = new ArrayList<Integer>();
+        ReviewQueue.Plan plan = ReviewQueue.build(a.wProg, n, today, mode,
+                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday());
 
-        if (mode == 2) {
-            // 错词本：只取「忘过 2 次以上」的，不掺新词、不看到期日
-            for (int i = 0; i < n; i++) if (a.progByte(i, 6) >= 2) due.add(i);
-            // 错词本不算进「今日复习计划」，否则主页会显示「今天复习 100 个」这种怪数字
-        } else {
-            for (int i = 0; i < n; i++) {
-                int interval = a.progShort(i, 1);
-                int reps = a.progByte(i, 5);
-                if (interval == 0 && reps == 0) fresh.add(i);
-                else if (a.progShort(i, 3) <= today) due.add(i);
-            }
-            // 到期日早的先还债；同一天到期的，先处理忘得多的（lapse 大）
-            java.util.Collections.sort(due, new java.util.Comparator<Integer>() {
-                public int compare(Integer x, Integer y) {
-                    int da = a.progShort(x, 3), db = a.progShort(y, 3);
-                    if (da != db) return da - db;
-                    return a.progByte(y, 6) - a.progByte(x, 6);
-                }
-            });
-            // 每天最多复习「复习上限」个（今天已经复习过的也扣掉），其余顺延
-            int reviewLeft = Math.max(0, a.wordDailyReview - a.reviewDoneToday());
-            // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
-            a.bumpReviewTotal(a.reviewDoneToday() + Math.min(reviewLeft, due.size()));
-            if (reviewLeft < due.size()) {
-                due = new ArrayList<Integer>(due.subList(0, reviewLeft));
-            }
-        }
-        // 每天的新词配额要扣掉今天已经学过的，否则一天能无限往下背；
-        // mode 3 是「长按继续」，用户自己要求超额，就不再扣
-        int quotaLeft = (mode == 3) ? a.wordDailyNew
-                : Math.max(0, a.wordDailyNew - a.wordNewToday());
-        int take = (mode == 0 || mode == 3) ? Math.min(quotaLeft, fresh.size()) : 0;
-        a.wMainQueue = new int[due.size() + take];
+        // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
+        if (mode != 2) a.bumpReviewTotal(plan.reviewTotal);
+
+        int[] due = plan.due;
+        int[] fresh = plan.fresh;
+        int take = fresh.length;
+        a.wMainQueue = new int[due.length + take];
         int k = 0;
-        for (int i = 0; i < due.size(); i++) a.wMainQueue[k++] = due.get(i);
-        for (int i = 0; i < take; i++) a.wMainQueue[k++] = fresh.get(i);
+        for (int i = 0; i < due.length; i++) a.wMainQueue[k++] = due[i];
+        for (int i = 0; i < take; i++) a.wMainQueue[k++] = fresh[i];
 
         // 阶段切分：到期的先复习，复习全部走完再学新词；没有到期词就直接进学习阶段
-        a.wDueCount = due.size();
+        a.wDueCount = due.length;
         a.wStage = (a.wDueCount > 0) ? 0 : 1;
         a.wQueue = (a.wStage == 0)
                 ? java.util.Arrays.copyOfRange(a.wMainQueue, 0, a.wDueCount)
@@ -107,7 +81,7 @@ final class WordStudyScreen {
         a.wRetry = new int[Math.max(8, cap + 8)];
         a.wRetryN = 0;
         a.wRound = 1;
-        a.wStatDue = due.size();
+        a.wStatDue = due.length;
         a.wStatFresh = take;
         a.wStatNewDone = 0;
         a.wStatReviewDone = 0;
