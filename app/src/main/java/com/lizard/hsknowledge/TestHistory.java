@@ -37,5 +37,7 @@ final class TestHistory {
 
     Record last() { return list.isEmpty() ? null : list.get(0); }
 
+    void clear() { list.clear(); }
+
     List<Record> all() { return list; }
 }

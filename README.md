@@ -72,7 +72,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15151 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15173 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -96,6 +96,7 @@ WSHZKnowledge/
 │   │   │   ├── TestHistory.java         测试结果历史（内存，最近 10 次，41 行）
 │   │   │   ├── CustomSubjects.java      自定义科目目录扫描与解析（62 行）
 │   │   │   ├── ContentValidator.java    导入文件格式校验（67 行）
+│   │   │   ├── DevToolsScreen.java      开发者工具（导出诊断包等，199 行，仅测试版）
 │   │   │   ├── SyncPolicy.java          同步清单的纯构造（49 行）
 │   │   │   ├── DictFiles.java           词书路径与 .prog 读写（37 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）

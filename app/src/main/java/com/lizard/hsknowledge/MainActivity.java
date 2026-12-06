@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
         final java.util.Set<String> features = new java.util.HashSet<String>();
     }
 
-    private final List<Subject> subjects = new ArrayList<Subject>(16);
+    final List<Subject> subjects = new ArrayList<Subject>(16);
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
     private final List<Node> allHits = new ArrayList<Node>(1800);   // 叶子约 1572，一次分配够，免得反复扩容
     /** 所有分组节点（有下级的），供全局搜索按标题命中；点进去就是那一层的列表。 */
@@ -259,8 +259,9 @@ public class MainActivity extends Activity {
             S_WORD_HOME = 24, S_WORD_STUDY = 25, S_WORD_SEARCH = 26, S_WORD_SETTINGS = 27,
             S_WORD_VOCAB = 28,   // 错词本
             S_WORD_SYNC = 29,    // 云端同步
-            S_TEST = 30;         // 快速测试（仅测试版入口）
-    private static final int SCREEN_COUNT = 31;
+            S_TEST = 30,         // 快速测试（仅测试版入口）
+            S_DEV_TOOLS = 31;    // 开发者工具（仅测试版入口）
+    private static final int SCREEN_COUNT = 32;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -1512,7 +1513,7 @@ public class MainActivity extends Activity {
     }
 
     /** 检查 GitHub Release 最新版：有新版先展示更新说明，确认后再下载覆盖安装。 */
-    private void checkUpdate(final boolean silent) {
+    void checkUpdate(final boolean silent) {
         // 已经在下载、或者更新弹窗正开着，就不再开第二轮：两条线同时下同一个包必然失败
         if (updating || (updateDialog != null && updateDialog.isShowing())) {
             if (!silent) toast(updating ? "正在下载更新，稍等一下" : "更新提示已经弹出来了");
@@ -2754,6 +2755,9 @@ public class MainActivity extends Activity {
 
         testScreen = newScreen();
         root.addView(testScreen, fp());
+
+        devToolsScreen = newScreen();       // 开发者工具（仅测试版入口）
+        root.addView(devToolsScreen, fp());
 
         todayScreen = newScreen();
         root.addView(todayScreen, fp());
@@ -6323,12 +6327,12 @@ public class MainActivity extends Activity {
     }
 
     /** 圆屏占位距离：25% 屏高，方屏 0。 */
-    private int overDist() {
+    int overDist() {
         return (m != null && m.round)
                 ? (int) (getResources().getDisplayMetrics().heightPixels * 0.25f) : 0;
     }
 
-    private View makeScrollSpacer() {
+    View makeScrollSpacer() {
         View v = new View(this);
         v.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, overDist()));
@@ -9347,7 +9351,7 @@ public class MainActivity extends Activity {
 
     // ================= 设置页（分类） =================
     /** 设置页里的一行入口：圆角底、居中、可带图标。所有入口都走这一个方法，样式不会各写一套。 */
-    private TextView settingsEntry(String text, String icon, int color, boolean bold,
+    TextView settingsEntry(String text, String icon, int color, boolean bold,
                                    View.OnClickListener listener) {
         TextView v = new TextView(this);
         v.setText(text);
@@ -9363,7 +9367,7 @@ public class MainActivity extends Activity {
     }
 
     /** 入口 / 开关下面那行小灰字。afterToggle 时下边多留一点，和下一块分开。 */
-    private TextView settingsHint(String text, boolean afterToggle) {
+    TextView settingsHint(String text, boolean afterToggle) {
         TextView v = new TextView(this);
         v.setText(text);
         v.setTextSize(m.subtitleSize - 2f);
@@ -9374,7 +9378,7 @@ public class MainActivity extends Activity {
     }
 
     /** 只加上边距的布局参数（同组里第二个入口起用）。 */
-    private LinearLayout.LayoutParams topGap(int topDp) {
+    LinearLayout.LayoutParams topGap(int topDp) {
         LinearLayout.LayoutParams lp = wrap();
         lp.topMargin = dp(topDp);
         return lp;
@@ -9530,6 +9534,14 @@ public class MainActivity extends Activity {
                         }
                     }), topGap(8));
             settingsInner.addView(settingsHint("逐项检查各页面，失败会给错误代码（如 E001）。", true), wrap());
+            settingsInner.addView(settingsEntry("开发者工具", "ic_settings", C_PRIMARY, false,
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            vibrate();
+                            showScreen(S_DEV_TOOLS);
+                        }
+                    }), topGap(8));
+            settingsInner.addView(settingsHint("导出诊断包、看同步状态、清日志。仅测试版。", true), wrap());
         }
 
         settingsInner.addView(sectionHeader("关于"), wrap());
@@ -9854,6 +9866,7 @@ public class MainActivity extends Activity {
             case S_WORD_SETTINGS: buildWordSettingsScreen(); break;
             case S_WORD_VOCAB: buildWordVocabScreen(); break;
             case S_TEST: testScreenObj().build(); break;
+            case S_DEV_TOOLS: devToolsScreenObj().build(); break;
             default: break;
         }
     }
@@ -9872,7 +9885,7 @@ public class MainActivity extends Activity {
                     displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen};
+                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -9915,7 +9928,7 @@ public class MainActivity extends Activity {
                 displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen};
+                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
@@ -10250,7 +10263,7 @@ public class MainActivity extends Activity {
         if (screen == S_WORD_SYNC) return wordSyncBack;
         if (screen == S_WORD_SETTINGS) return wordSettingBack;
         if (screen == S_WORD_VOCAB) return S_WORD_HOME;
-        if (screen == S_TEST) return S_SETTINGS;
+        if (screen == S_TEST || screen == S_DEV_TOOLS) return S_SETTINGS;
         if (screen == S_AI_HUB) return S_SETTINGS;
         if (screen == S_AI_API_CFG || screen == S_AI_WEB_CFG) return aiCfgBack;
         return -1;
@@ -10289,6 +10302,7 @@ public class MainActivity extends Activity {
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
             case S_TEST: return testScreen;
+            case S_DEV_TOOLS: return devToolsScreen;
             default: return null;
         }
     }
@@ -10439,6 +10453,7 @@ public class MainActivity extends Activity {
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
             case S_TEST: return testScreen;
+            case S_DEV_TOOLS: return devToolsScreen;
             default: return subjectScreen;
         }
     }
@@ -12328,6 +12343,13 @@ public class MainActivity extends Activity {
     TestScreen testScreenObj() {
         if (testScreenObj == null) testScreenObj = new TestScreen(this);
         return testScreenObj;
+    }
+
+    LinearLayout devToolsScreen;
+    private DevToolsScreen devToolsScreenObj;
+    DevToolsScreen devToolsScreenObj() {
+        if (devToolsScreenObj == null) devToolsScreenObj = new DevToolsScreen(this);
+        return devToolsScreenObj;
     }
 
     private void buildWordSyncScreen() { wordSyncScreenObj().build(); }
