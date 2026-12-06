@@ -2,6 +2,13 @@
  "version": 1,
  "log": [
   {
+   "v": "4.3.4pre19",
+   "d": "12-06",
+   "items": [
+    "测试页改一次性：通过后自动关闭（可点已关闭项重开）；发版时用 --tests 指定本版复测项，scope/since 写在 assets/test_scope.json，版本变化才重新出现"
+   ]
+  },
+  {
    "v": "4.3.4pre18",
    "d": "12-06",
    "items": [

@@ -35,6 +35,10 @@ final class TestScreen {
     private final List<Check> checks = new ArrayList<Check>();
     private final List<Flow> flows = new ArrayList<Flow>();
     private final List<String> results = new ArrayList<String>();
+    // 一次性测试：通过后关闭，直到下一版 scope 变化才重新出现
+    private final java.util.Set<String> closed = new java.util.LinkedHashSet<String>();
+    private java.util.Set<String> scope;      // null = 不限制（全部可测）
+    private String scopeSince = "";
 
     private static final int C_OK = 0xFF7ED47E, C_FAIL = 0xFFFF7A7A;
 
@@ -99,6 +103,7 @@ final class TestScreen {
     void render() {
         if (inner == null) build();
         init();
+        loadScope();
         inner.removeAllViews();
         if (history) { renderHistory(); return; }
 
@@ -130,9 +135,16 @@ final class TestScreen {
         });
         inner.addView(hist, a.wrap());
 
-        inner.addView(a.sectionHeader("自动检查（只读）"), a.wrap());
-        for (int i = 0; i < checks.size(); i++) {
-            addCheckRow(checks.get(i), i < results.size() ? results.get(i) : "未测");
+        java.util.List<Integer> act = activeIndexes();
+        inner.addView(a.sectionHeader("本次需复测（" + act.size() + " 项）"), a.wrap());
+        if (act.isEmpty())
+            inner.addView(a.grayTip("本次没有需要复测的项。相关代码下次改动时，会在新的预览版里重新出现。"), a.wrap());
+        for (int idx : act) addCheckRow(checks.get(idx), idx < results.size() ? results.get(idx) : "未测");
+        if (!closed.isEmpty()) {
+            inner.addView(a.sectionHeader("已关闭（已验证）"), a.wrap());
+            inner.addView(a.grayTip("点一行可以重新打开重测。"), a.wrap());
+            for (int i = 0; i < checks.size(); i++)
+                if (closed.contains(checks.get(i).code)) addClosedRow(i);
         }
 
         inner.addView(a.sectionHeader("流程（手动）"), a.wrap());
@@ -140,6 +152,59 @@ final class TestScreen {
 
         inner.addView(a.grayTip("失败行会写清错误代码和原因，把那行发我即可。"), a.wrap());
         a.padInner(inner);
+    }
+
+    /** 读 assets/test_scope.json：scope 缺省 = 全部可测；since 与当前版本不同则清空关闭记录。 */
+    private void loadScope() {
+        if (scope != null) return;
+        JSONObject o = null;
+        try { o = readAssetJson("test_scope.json"); } catch (Throwable ignored) { }
+        if (o == null) { scope = null; return; }
+        JSONArray arr = o.optJSONArray("scope");
+        if (arr == null) { scope = null; return; }
+        scope = new java.util.LinkedHashSet<String>();
+        for (int i = 0; i < arr.length(); i++) scope.add(arr.optString(i));
+        scopeSince = o.optString("since", "");
+        if (!scopeSince.equals(a.appVersion())) {
+            closed.clear();      // 换了一个预览版：旧的「已验证」作废，重新出现
+        } else {
+            String raw = a.prefs.getString("test_closed", "");
+            for (String s : raw.split(",")) if (s.trim().length() > 0) closed.add(s.trim());
+        }
+    }
+
+    private void persistClosed() {
+        StringBuilder sb = new StringBuilder();
+        for (String c : closed) { if (sb.length() > 0) sb.append(','); sb.append(c); }
+        a.prefs.edit().putString("test_closed", sb.toString()).apply();
+    }
+
+    private java.util.List<Integer> activeIndexes() {
+        java.util.List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < checks.size(); i++) {
+            String code = checks.get(i).code;
+            if (scope != null && !scope.contains(code)) continue;
+            if (closed.contains(code)) continue;
+            out.add(i);
+        }
+        return out;
+    }
+
+    private void addClosedRow(final int idx) {
+        Check c = checks.get(idx);
+        TextView t = new TextView(a);
+        t.setText(c.code + "  " + c.name + "  · 已验证（点一下重新打开）");
+        t.setTextColor(MainActivity.C_SUB);
+        t.setTextSize(a.m.subtitleSize);
+        t.setPadding(0, a.dp(3), 0, a.dp(3));
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                closed.remove(checks.get(idx).code);
+                persistClosed();
+                render();
+            }
+        });
+        inner.addView(t, a.wrap());
     }
 
     private void addCheckRow(Check c, String result) {
@@ -188,33 +253,50 @@ final class TestScreen {
     }
 
     private void runAll() {
+        init();
+        loadScope();
+        final java.util.List<Integer> act = activeIndexes();
+        if (act.isEmpty()) {
+            a.toast("本次没有需要复测的项");
+            return;
+        }
         running = true;
         history = false;
         startedAt = System.currentTimeMillis();
+        boolean[] in = new boolean[checks.size()];
+        for (int idx : act) in[idx] = true;
         results.clear();
-        for (int i = 0; i < checks.size(); i++) results.add("等待中…");
+        for (int i = 0; i < checks.size(); i++)
+            results.add(in[i] ? "等待中…" : (closed.contains(checks.get(i).code) ? "已关闭" : "未测"));
         render();
         h.postDelayed(new Runnable() {
             public void run() {
-                for (int i = 0; i < checks.size(); i++) results.set(i, runCheck(checks.get(i).code));
-                finish();
+                for (int idx : act) {
+                    String r = runCheck(checks.get(idx).code);
+                    results.set(idx, r);
+                    if (isPass(r) && !r.startsWith("跳过")) {
+                        closed.add(checks.get(idx).code);
+                        persistClosed();
+                    }
+                }
+                finish(act);
             }
         }, 60);
     }
 
-    private void finish() {
+    private void finish(java.util.List<Integer> act) {
         running = false;
         long cost = System.currentTimeMillis() - startedAt;
         int fail = 0;
         List<String> lines = new ArrayList<String>();
-        for (int i = 0; i < checks.size(); i++) {
-            String r = results.get(i);
+        for (int idx : act) {
+            String r = results.get(idx);
             if (!isPass(r)) fail++;
-            lines.add(checks.get(i).code + " " + checks.get(i).name + "  " + r);
+            lines.add(checks.get(idx).code + " " + checks.get(idx).name + "  " + r);
         }
         TestHistory.get().add(new TestHistory.Record(
                 new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date()),
-                checks.size(), fail, cost, lines));
+                act.size(), fail, cost, lines));
         a.showScreen(MainActivity.S_TEST);
         render();
     }

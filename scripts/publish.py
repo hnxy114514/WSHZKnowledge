@@ -248,6 +248,18 @@ def badging(apk_path):
     return m.group(1), int(c.group(1))
 
 
+def write_test_scope(ver, tests):
+    """--tests all = 全部可测（不写 scope）；--tests E003,E007 = 只测这些；不给 = 本版无复测项。"""
+    p = os.path.join(ROOT, "app/src/main/assets/test_scope.json")
+    obj = {"since": ver}
+    if tests is None:
+        obj["scope"] = []
+    elif tests.strip().lower() != "all":
+        obj["scope"] = [t.strip() for t in tests.split(",") if t.strip()]
+    with io.open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(obj, ensure_ascii=False, indent=0))
+
+
 def put_content(token, path, obj):
     cur = api("GET", "/repos/%s/contents/%s" % (REPO, path), token=token)
     content = base64.b64encode(json.dumps(obj, ensure_ascii=False).encode()).decode()
@@ -304,10 +316,14 @@ def main():
     FAST = fast
     t0 = time.time()
     notes = []
+    tests = None
     i = 0
     while i < len(args):
         if args[i] == "--note" and i + 1 < len(args):
             notes.append(args[i + 1])
+            i += 2
+        elif args[i] == "--tests" and i + 1 < len(args):
+            tests = args[i + 1].strip()
             i += 2
         else:
             i += 1
@@ -350,7 +366,8 @@ def main():
 
     write_manifest(text, new_ver, new_code)
     write_changelog(new_ver, notes)
-    print("已写入 manifest 与 changelog")
+    write_test_scope(new_ver, tests)
+    print("已写入 manifest、changelog 与测试范围")
 
     build()
     bad_ver, bad_code = badging(APK)
