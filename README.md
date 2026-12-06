@@ -83,14 +83,14 @@ WSHZKnowledge/
 │   │   │   ├── Rhythm.java              学习节奏：每天新词/复习上限 + 云端同步字段
 │   │   │   ├── UpdatePolicy.java        更新选版：正式/测试通道取哪个 tag（纯 Java）
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
-│   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（425 行）
+│   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（450 行）
 │   │   │   ├── WordSession.java         背单词会话判定：进行中/过期/模式（34 行）
 │   │   │   ├── WordVocabScreen.java     背单词错词本页：今天只读段 + 反复忘段（166 行）
 │   │   │   ├── WordSyncController.java  自动同步/自动推送/会话 JSON（216 行）
 │   │   │   ├── WordSettingsScreen.java  背单词设置页：节奏/发音/词书管理（609 行）
 │   │   │   ├── WordSyncScreen.java      背单词云同步页：账号绑定/手动+自动同步（321 行）
-│   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
-│   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（685 行）
+│   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（374 行）
+│   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分/轮状态（778 行）
 │   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
 │   │   │   ├── TestScreen.java          测试版快速测试页：分组检查 + 历史 + 手动流程（402 行）
 │   │   │   ├── TestHistory.java         测试结果历史（内存，最近 10 次，41 行）
@@ -941,6 +941,12 @@ Node {
 （prefs `word_review_<bookId>` + `word_review_day`，跨天作废）；「反复忘的」是 `lapse >= 2` 的长期清单，
 可以「刷这些词」（复用学习页，不进打卡、不动每日新词配额）。刷这些词时**连续两次点「认识」**才移出
 （`.prog` 第 7 字节记连续认识次数，别和第 6 字节 `lapse` 混）。背单词主页只留一个「错词本（今天 X · 反复 Y）」入口。
+
+**长按追加轮（v4.4.1 起）**：「开始背单词」按钮蓝色时只能点、长按无反应；一轮背完按钮转灰，**长按**开下一轮。
+一轮 = 固定一批词（追加轮大小跟「每天新背」设置，默认 20 个），混合取词：当天到期的复习词优先（不受「每天复习」上限约束），
+不够再用新词补满（突破每日新词额度，但不碰今天不该复习的词——间隔曲线和「已掌握」判定不受影响）。
+每天最多 3 轮（含默认第一轮）；只复习 / 错词本不算轮。中途退出再进接着这一轮背剩下的（`word_round_state`，
+`WordStudyScreen.saveLocalRound/restoreLocalRound`），不会重新抽词；轮次存 `word_round_cnt`，参与今日块同步（取大）。
 
 **同步与今日数据（v4.2.10–v4.2.13）**：`manifest.json` 除 `learned` 外还有 `today`（每本当天新学/复习/未记住 + 日期）、
 `rhythm`（每日新背/复习上限 + 时间戳）、`clearedAt`（清空记录时间戳）、`cleanup`（预置词清理清单）；

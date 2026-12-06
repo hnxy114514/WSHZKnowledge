@@ -33,6 +33,12 @@ final class WordStudyScreen {
 
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
+        // 本地保存的未完成轮：接着背，不重新组队列（长按追加轮也先走这里）
+        if (restoreLocalRound()) {
+            a.showScreen(MainActivity.S_WORD_STUDY);
+            nextCard();
+            return;
+        }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
         // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
         if (a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
@@ -51,6 +57,85 @@ final class WordStudyScreen {
         nextCard();
     }
 
+    // ---- 本地轮状态：退出再进接着这一轮，不重新抽词 ----
+
+    void saveLocalRound() {
+        if (a.wQueue == null || a.wQueue.length == 0 || a.wQueuePos >= a.wQueue.length) {
+            clearLocalRound();
+            return;
+        }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("day", a.todayDay());
+            o.put("mode", a.wMode);
+            o.put("pos", a.wQueuePos);
+            o.put("stage", a.wStage);
+            o.put("round", a.wRound);
+            o.put("due", a.wDueCount);
+            o.put("main", intArray(a.wMainQueue));
+            o.put("queue", intArray(a.wQueue));
+            o.put("retry", intArray(a.wRetryN > 0
+                    ? java.util.Arrays.copyOf(a.wRetry, a.wRetryN) : new int[0]));
+            o.put("retryN", a.wRetryN);
+            o.put("statDue", a.wStatDue);
+            o.put("statFresh", a.wStatFresh);
+            o.put("statNewDone", a.wStatNewDone);
+            o.put("statReviewDone", a.wStatReviewDone);
+            o.put("statHard", a.wStatHard);
+            a.prefs.edit().putString("word_round_state", o.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    private boolean restoreLocalRound() {
+        String raw = a.prefs.getString("word_round_state", "");
+        if (raw.length() == 0) return false;
+        try {
+            JSONObject o = new JSONObject(raw);
+            if (o.optInt("day", 0) != a.todayDay()) { clearLocalRound(); return false; }
+            int[] queue = toIntArray(o.optJSONArray("queue"));
+            int pos = o.optInt("pos", 0);
+            if (queue.length == 0 || pos >= queue.length) { clearLocalRound(); return false; }
+            a.wMainQueue = toIntArray(o.optJSONArray("main"));
+            a.wQueue = queue;
+            a.wQueuePos = pos;
+            a.wStage = o.optInt("stage", 0);
+            a.wRound = Math.max(1, o.optInt("round", 1));
+            a.wDueCount = o.optInt("due", 0);
+            a.wRetry = toIntArray(o.optJSONArray("retry"));
+            if (a.wRetry.length < 8) a.wRetry = java.util.Arrays.copyOf(a.wRetry, 8);
+            a.wRetryN = Math.min(o.optInt("retryN", 0), a.wRetry.length);
+            a.wStatDue = o.optInt("statDue", 0);
+            a.wStatFresh = o.optInt("statFresh", 0);
+            a.wStatNewDone = o.optInt("statNewDone", 0);
+            a.wStatReviewDone = o.optInt("statReviewDone", 0);
+            a.wStatHard = o.optInt("statHard", 0);
+            a.wMode = o.optInt("mode", 0);
+            a.wCounted.clear();
+            a.wMissed.clear();
+            for (int k = 0; k < pos && k < queue.length; k++) a.wCounted.add(queue[k]);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    void clearLocalRound() {
+        a.prefs.edit().remove("word_round_state").apply();
+    }
+
+    private static JSONArray intArray(int[] v) {
+        JSONArray a = new JSONArray();
+        if (v != null) for (int i = 0; i < v.length; i++) a.put(v[i]);
+        return a;
+    }
+
+    private static int[] toIntArray(JSONArray a) {
+        if (a == null) return new int[0];
+        int[] out = new int[a.length()];
+        for (int i = 0; i < a.length(); i++) out[i] = a.optInt(i, -1);
+        return out;
+    }
+
     /** 组今日队列：到期复习在前，再补每日新词（规则见 ReviewQueue）。 */
     private void buildWordQueue(int mode) {
         int n = a.wWords.size(), today = a.todayDay();
@@ -58,7 +143,7 @@ final class WordStudyScreen {
                 a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday());
 
         // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
-        if (mode != 2) a.bumpReviewTotal(plan.reviewTotal);
+        if (mode == 0) a.bumpReviewTotal(plan.reviewTotal);
 
         int[] due = plan.due;
         int[] fresh = plan.fresh;
@@ -161,6 +246,13 @@ final class WordStudyScreen {
      * 只有走完全部阶段，才统一收尾到明天——这样中途退出不会被误判成「背完了」。
      */
     private void finishSession() {
+        // 这一轮背完了：清掉本地轮状态，轮次 +1（第一轮/追加轮都算，每天最多 3 轮）
+        int mode = a.wMode;
+        clearLocalRound();
+        if (mode == 0 || mode == 3) {
+            WordDayStats.bumpRound(a);
+            a.prefs.edit().putInt("word_plan_done_day", a.todayDay()).apply();
+        }
         if (a.wMainQueue != null) {
             int today = a.todayDay();
             for (int k = 0; k < a.wMainQueue.length; k++) {
@@ -680,6 +772,7 @@ final class WordStudyScreen {
             else { a.wStatReviewDone++; if (a.wStage == 0 && a.wMode != 2) a.bumpReviewDone(); }
         }
         a.wQueuePos++;
+        saveLocalRound();
         nextCard();
     }
 }

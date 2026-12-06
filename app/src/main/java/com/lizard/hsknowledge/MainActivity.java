@@ -2479,7 +2479,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         foreground = false;
-        if (screen == S_WORD_STUDY) autoPush();   // 背完直接切后台/锁屏，也要把进度推上去
+        if (screen == S_WORD_STUDY) {
+            wordStudyScreenObj().saveLocalRound();   // 中途退出：记住这一轮背到哪，回来接着背
+            autoPush();   // 背完直接切后台/锁屏，也要把进度推上去
+        }
         if (aiWebView != null) {
             try { aiWebView.onPause(); aiWebView.pauseTimers(); }
             catch (Throwable ignored) { }

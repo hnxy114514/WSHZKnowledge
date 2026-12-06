@@ -44,7 +44,15 @@ public final class ReviewQueueTest {
         T.eq(mode2.reviewTotal, 0, "mode2 no review plan");
 
         ReviewQueue.Plan mode3 = ReviewQueue.build(p, 10, TODAY, 3, 50, 10, 0, 99);
-        T.eq(mode3.fresh.length, 3, "mode3 ignores new quota");
+        T.arr(mode3.due, new int[]{9, 3, 4, 5}, "mode3 extra round: due first, ignores 50 cap");
+        T.arr(mode3.fresh, new int[]{0, 1, 2}, "mode3 fresh breaks quota to fill round");
+
+        ReviewQueue.Plan extra = ReviewQueue.build(p, 10, TODAY, 3, 50, 4, 0, 99);
+        T.arr(extra.due, new int[]{9, 3, 4, 5}, "mode3 round size 4: due fills first");
+        T.eq(extra.fresh.length, 0, "mode3 round full with due");
+
+        ReviewQueue.Plan extra2 = ReviewQueue.build(p, 10, TODAY, 3, 50, 10, 0, 99);
+        T.eq(extra2.due.length + extra2.fresh.length, 7, "mode3 total capped by available words");
 
         System.exit(T.done("ReviewQueueTest"));
     }

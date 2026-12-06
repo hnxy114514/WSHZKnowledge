@@ -160,8 +160,12 @@ final class WordHomeScreen {
         a.wordHomeInner.addView(ciCard, a.wrapGap(8));
 
         // 开始背单词（没选词书时禁用态）
-        // 今日新词配额用完、又没有到期复习 → 按钮转灰，想继续得长按
-        final boolean allDone = ready && a.wordNewToday() >= a.wordDailyNew && a.countDue() == 0;
+        // 一轮背完按钮转灰：长按开下一轮（每天最多 3 轮，含默认第一轮；只复习/错词本不算轮）
+        final int rounds = WordDayStats.rounds(a);
+        final boolean planDone = a.prefs.getInt("word_plan_done_day", 0) == a.todayDay();
+        final boolean pending = a.prefs.getString("word_round_state", "").length() > 0;
+        final boolean allDone = planDone && !pending;
+        final boolean noMore = allDone && rounds >= 3;
         TextView start = a.wordBtn("开始背单词", true);
         if (!ready || allDone) {
             start.setTextColor(0xFF4A4A4A);
@@ -175,8 +179,9 @@ final class WordHomeScreen {
                     a.toast("先选一本单词书");
                     return;
                 }
-                if (a.wordNewToday() >= a.wordDailyNew && a.countDue() == 0) {
-                    a.toast("如果想要继续背单词，请长按该按钮。");
+                if (pending) { a.openWordStudy(0); return; }   // 接着没背完的这一轮
+                if (allDone) {
+                    a.toast(noMore ? "今天 3 轮背完了，明天继续" : "长按按钮继续背下一轮");
                     return;
                 }
                 a.openWordStudy(0);
@@ -186,8 +191,11 @@ final class WordHomeScreen {
             public boolean onLongClick(View v) {
                 if (a.curBook == null || !a.bookDownloaded(a.curBook)) return false;
                 a.vibrate();
-                a.toast("继续背 " + a.wordDailyNew + " 个新词");
-                a.openWordStudy(3);       // 放开今日配额
+                if (pending) { a.openWordStudy(0); return true; }   // 先接着背完这一轮
+                if (!allDone) { a.toast("先背完这一轮"); return true; }
+                if (noMore) { a.toast("今天 3 轮背完了，明天继续"); return true; }
+                a.toast("继续背 " + a.wordDailyNew + " 个（先轮到期的）");
+                a.openWordStudy(3);
                 return true;
             }
         });

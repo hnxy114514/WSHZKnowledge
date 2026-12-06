@@ -58,6 +58,17 @@ final class ReviewQueue {
             }
         });
 
+        if (mode == 3) {
+            // 追加轮（长按开始）：混合 20 个 = 到期复习优先（不限每日 50 上限）+ 新词突破额度补满。
+            // 不碰今天不该复习的词，所以各词的间隔曲线 / 21 天「已掌握」判定不受影响。
+            int roundSize = Math.max(1, dailyNew);
+            int takeDue = Math.min(roundSize, due.size());
+            ArrayList<Integer> dueTake = new ArrayList<Integer>(due.subList(0, takeDue));
+            int takeFresh = Math.min(roundSize - takeDue, fresh.size());
+            ArrayList<Integer> freshTake = new ArrayList<Integer>(fresh.subList(0, takeFresh));
+            return new Plan(toArray(dueTake), toArray(freshTake), 0);
+        }
+
         int reviewLeft = Math.max(0, dailyReview - reviewDone);
         int reviewTotal = reviewDone + Math.min(reviewLeft, due.size());
         if (reviewLeft < due.size()) {

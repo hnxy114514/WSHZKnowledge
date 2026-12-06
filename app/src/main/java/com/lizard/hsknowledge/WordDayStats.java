@@ -87,6 +87,26 @@ final class WordDayStats {
         prefs(c).edit().putInt(K_REVIEW_TOTAL_DAY, today()).putInt(K_REVIEW_TOTAL, plan).apply();
     }
 
+    // ---- 今天背完几轮（默认第一轮 + 长按追加，每天最多 3 轮）----
+
+    static int rounds(Context c) {
+        SharedPreferences p = prefs(c);
+        return p.getInt("word_round_day", 0) == today() ? p.getInt("word_round_cnt", 0) : 0;
+    }
+
+    /** 背完一整轮（含重来池）后调用；上限 3 轮。 */
+    static void bumpRound(Context c) {
+        int n = rounds(c);
+        if (n >= 3) return;
+        prefs(c).edit().putInt("word_round_day", today()).putInt("word_round_cnt", n + 1).apply();
+    }
+
+    static void setRounds(Context c, int n) {
+        if (n <= rounds(c)) return;
+        prefs(c).edit().putInt("word_round_day", today())
+                .putInt("word_round_cnt", Math.min(3, n)).apply();
+    }
+
     // ---- 今日新学词号 ----
 
     /** 今天新学过的词号（指定词书）。清单自带日期，跨天作废。 */
@@ -220,11 +240,13 @@ final class WordDayStats {
             int nd = p.getInt(K_NEW_DAY, 0);
             int rd = p.getInt(K_REVIEW_DONE_DAY, 0);
             int rtd = p.getInt(K_REVIEW_TOTAL_DAY, 0);
-            if (nd != day && rd != day && rtd != day) return t;
+            int rnd = p.getInt("word_round_day", 0);
+            if (nd != day && rd != day && rtd != day && rnd != day) return t;
             t.put("day", day);
             t.put("new", nd == day ? p.getInt(K_NEW_CNT, 0) : 0);
             t.put("review", rd == day ? p.getInt(K_REVIEW_DONE_CNT, 0) : 0);
             t.put("reviewTotal", rtd == day ? p.getInt(K_REVIEW_TOTAL, 0) : 0);
+            t.put("rounds", rnd == day ? p.getInt("word_round_cnt", 0) : 0);
             JSONObject newIds = new JSONObject();
             JSONObject miss = new JSONObject();
             for (Map.Entry<String, ?> en : p.getAll().entrySet()) {
@@ -283,6 +305,7 @@ final class WordDayStats {
             out.put("new", Math.max(Math.max(a.optInt("new", 0), b.optInt("new", 0)), unionNew));
             out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
             out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
+            out.put("rounds", Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0)));
             out.put("newIds", newIds);
             out.put("miss", unionMap(aMiss, bMiss));
             out.put("fv", FV);
@@ -349,7 +372,9 @@ final class WordDayStats {
                     .putInt(K_REVIEW_DONE_DAY, day)
                     .putInt(K_REVIEW_DONE_CNT, t.optInt("review", 0))
                     .putInt(K_REVIEW_TOTAL_DAY, day)
-                    .putInt(K_REVIEW_TOTAL, t.optInt("reviewTotal", 0));
+                    .putInt(K_REVIEW_TOTAL, t.optInt("reviewTotal", 0))
+                    .putInt("word_round_day", day)
+                    .putInt("word_round_cnt", Math.min(3, t.optInt("rounds", 0)));
             JSONObject newIds = (fv >= FV) ? t.optJSONObject("newIds") : null;
             if (newIds != null) {
                 Iterator<?> it = newIds.keys();
