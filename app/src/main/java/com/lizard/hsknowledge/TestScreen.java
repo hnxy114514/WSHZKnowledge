@@ -255,6 +255,9 @@ final class TestScreen {
     /** 返回 null 才算通过；失败/跳过都要写明原因。 */
     private String runCheck(String code) {
         try {
+            // 只读检查不应假设用户先打开过背单词页：先确保词书/索引/进度已加载
+            if (a.wordBooks.isEmpty()) a.loadWordBooks();
+            if (a.curBook != null && (a.wProg == null || a.wWords.isEmpty())) a.ensureWordIndex();
             if ("E001".equals(code)) {
                 String[] list = a.getAssets().list("data");
                 int ok = 0, total = 0;
