@@ -9237,116 +9237,50 @@ public class MainActivity extends Activity {
     /** @param hl 当前是否处在 **重点标亮** 内；公式不会自动继承颜色 span，需显式传递。 */
     private SpannableStringBuilder applyMarkup(String src, boolean hl) {
         SpannableStringBuilder ssb = new SpannableStringBuilder();
-        String txt = latexToText(mdFold(src));
-        int i = 0, n = txt.length();
-        while (i < n) {
-            char c = txt.charAt(i);
-            if (c == '\uE000' || c == '\uE003') {
-                int[] b = findBlock(txt, i + 1);
-                if (b[1] > i) {
-                    String block = txt.substring(i, b[1] + 1);
-                    Inl root = Inl.group(parseInl(block));
-                    int st = ssb.length();
-                    ssb.append('\u00A0');
-                    ssb.setSpan(new InlineSpan(root, 0, hl, humanizeRaw(block)), st, ssb.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = b[1] + 1;
-                    continue;
-                }
-                i++;
-                continue;
-            }
-            if (c == '\uE005') {
-                int e = txt.indexOf('\uE006', i + 1);
-                if (e > i) {
-                    String block = txt.substring(i, e + 1);
-                    Inl root = Inl.group(parseInl(block));
-                    int st = ssb.length();
-                    ssb.append('\u00A0');
-                    ssb.setSpan(new InlineSpan(root, 0, hl, humanizeRaw(block)), st, ssb.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = e + 1;
-                    continue;
-                }
-                i++;
-                continue;
-            }
-            if (c == '\uE009') {                     // Markdown 行内代码
-                int e = txt.indexOf('\uE00A', i + 1);
-                if (e > i) {
-                    String code = txt.substring(i + 1, e);
-                    int st = ssb.length();
-                    ssb.append(code);
-                    ssb.setSpan(new TypefaceSpan("monospace"), st, ssb.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    ssb.setSpan(new ForegroundColorSpan(C_HI), st, ssb.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = e + 1;
-                    continue;
-                }
-                i++;
-                continue;
-            }
-            if ((c == '^' || c == '_') && i + 1 < n) {
-                boolean sup = (c == '^');
-                int j = i + 1;
-                String inner;
-                int next;
-                if (txt.charAt(j) == '{') {
-                    int depth = 0, e = j;
-                    StringBuilder sb = new StringBuilder();
-                    while (e < n) {
-                        char cc = txt.charAt(e);
-                        if (cc == '{') { depth++; if (depth > 1) sb.append(cc); }
-                        else if (cc == '}') {
-                            depth--;
-                            if (depth == 0) { e++; break; }
-                            sb.append(cc);
-                        } else sb.append(cc);
-                        e++;
-                    }
-                    inner = sb.toString();
-                    next = e;
-                } else {
-                    char nx = txt.charAt(j);
-                    boolean mark = Character.isLetterOrDigit(nx)
-                            || nx == '+' || nx == '-' || nx == '−' || nx == '°' || nx == '′';
-                    if (!mark) { ssb.append(c); i++; continue; }
-                    inner = String.valueOf(nx);
-                    next = j + 1;
-                }
-                int start = ssb.length();
-                boolean hasBlock = inner.indexOf(MK_F_BEG) >= 0 || inner.indexOf(MK_R_BEG) >= 0;
-                if (hasBlock) {
-                    Inl root = Inl.group(parseInl(inner));
-                    ssb.append('\u00A0');
-                    ssb.setSpan(new InlineSpan(root, sup ? 1 : 2, hl), start, ssb.length(),
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    i = next;
-                    continue;
-                }
-                ssb.append(inner);
-                if (sup) ssb.setSpan(new SuperscriptSpan(), start, ssb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                else ssb.setSpan(new SubscriptSpan(), start, ssb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                ssb.setSpan(new RelativeSizeSpan(0.64f), start, ssb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                i = next;
-            } else if (c == '*' && i + 1 < n && txt.charAt(i + 1) == '*') {
-                int end = txt.indexOf("**", i + 2);
-                if (end < 0) { ssb.append(c); i++; continue; }
-                String inner = txt.substring(i + 2, end);
-                // 递归处理重点内容内的分式、根式与上下标，再整体加粗 + 高亮色
-                SpannableStringBuilder innerSb = applyMarkup(inner, true);
-                int start = ssb.length();
-                ssb.append(innerSb);
-                ssb.setSpan(new StyleSpan(Typeface.BOLD), start, ssb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                ssb.setSpan(new ForegroundColorSpan(C_HI), start, ssb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                i = end + 2;
+        renderToks(ssb, EquationParser.parse(latexToText(mdFold(src))), hl);
+        return ssb;
+    }
+
+    /** 把 EquationParser 的 token 转成 Span；块内容仍交给 parseInl 画分数/根号。 */
+    private void renderToks(SpannableStringBuilder ssb, java.util.List<EquationParser.Tok> toks,
+                            boolean hl) {
+        for (EquationParser.Tok t : toks) {
+            if (t.kind == EquationParser.TEXT) {
+                ssb.append(t.text);
+            } else if (t.kind == EquationParser.CODE) {
+                int st = ssb.length();
+                ssb.append(t.text);
+                ssb.setSpan(new TypefaceSpan("monospace"), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ssb.setSpan(new ForegroundColorSpan(C_HI), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (t.kind == EquationParser.BOLD) {
+                int st = ssb.length();
+                renderToks(ssb, t.inner, true);
+                ssb.setSpan(new StyleSpan(Typeface.BOLD), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ssb.setSpan(new ForegroundColorSpan(C_HI), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (t.kind == EquationParser.BLOCK) {
+                Inl root = Inl.group(parseInl(t.text));
+                int st = ssb.length();
+                ssb.append('\u00A0');
+                ssb.setSpan(new InlineSpan(root, t.script, hl), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                ssb.append(c);
-                i++;
+                int st = ssb.length();
+                ssb.append(t.text);
+                if (t.kind == EquationParser.SUP) {
+                    ssb.setSpan(new SuperscriptSpan(), st, ssb.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    ssb.setSpan(new SubscriptSpan(), st, ssb.length(),
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                ssb.setSpan(new RelativeSizeSpan(0.64f), st, ssb.length(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        return ssb;
     }
 
     // ================= 设置页（分类） =================

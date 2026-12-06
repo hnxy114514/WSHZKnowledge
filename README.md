@@ -100,7 +100,8 @@ WSHZKnowledge/
 │   │   │   ├── SyncPolicy.java          同步清单的纯构造（49 行）
 │   │   │   ├── DictFiles.java           词书路径与 .prog 读写（37 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
-│   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
+│   │   │   ├── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
+│   │   │   └── EquationParser.java      行内公式/上下标的纯解析（171 行）
 │   │   ├── assets/
 │   │   │   ├── data/                    九科知识库 JSON（构建时自动生成，勿手改）
 │   │   │   ├── kb_cache.bin             九科知识库的预编译缓存（gen_cache.py 生成，启动优先读它）

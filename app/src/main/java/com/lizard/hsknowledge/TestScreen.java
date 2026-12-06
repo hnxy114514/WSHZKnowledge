@@ -18,7 +18,7 @@ import org.json.JSONObject;
  * 检查组（只读）：E001 学科数据 / E002 背单词主页 / E003 错词本 / E004 设置 /
  * E005 搜索 / E006 云同步 / E007 学习页 / E008 今日统计 / E009 词书进度 /
  * E010 词书文件 / E012 版本比较 / E013 今日队列 / E014 学习节奏 /
- * E015 更新选版 / E016 科目按钮 / E017 每日一句 / E018 缓存。
+ * E015 更新选版 / E016 科目按钮 / E017 每日一句 / E018 缓存 / E019 行内公式。
  *
  * 流程组（手动，只打勾）：E101 背单词 / E102 查词搜索 / E103 收藏+同步。
  *
@@ -88,6 +88,7 @@ final class TestScreen {
         checks.add(new Check("E016", "科目按钮"));
         checks.add(new Check("E017", "每日一句"));
         checks.add(new Check("E018", "缓存"));
+        checks.add(new Check("E019", "行内公式"));
 
         flows.add(new Flow("E101", "背单词",
                 "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。",
@@ -473,6 +474,17 @@ final class TestScreen {
                 is.close();
                 if (n <= 0) return "跳过：没有缓存文件";
                 return "通过：" + n + " 字节";
+            } else if ("E019".equals(code)) {
+                List<EquationParser.Tok> t = EquationParser.parse("x^2");
+                if (t.size() != 2 || t.get(1).kind != EquationParser.SUP) return "失败：上标 x^2 解析错";
+                t = EquationParser.parse("H_2O");
+                if (t.size() != 3 || t.get(1).kind != EquationParser.SUB) return "失败：下标 H_2O 解析错";
+                t = EquationParser.parse("**重点**");
+                if (t.size() != 1 || t.get(0).kind != EquationParser.BOLD) return "失败：重点解析错";
+                String blk = "" + EquationParser.F_BEG + "a" + EquationParser.F_MID + "b" + EquationParser.F_END;
+                t = EquationParser.parse(blk);
+                if (t.size() != 1 || t.get(0).kind != EquationParser.BLOCK) return "失败：分式块解析错";
+                return "通过：公式解析 4 项规则正确";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();
