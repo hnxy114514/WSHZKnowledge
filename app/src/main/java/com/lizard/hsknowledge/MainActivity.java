@@ -1340,7 +1340,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private Node parseNode(JSONObject no, Node parent, Subject s) {
+    static Node parseNode(JSONObject no, Node parent, Subject s, Map<String, Node> nodeById) {
         Node n = new Node();
         n.id = no.optString("id", "");
         n.name = no.optString("name", "");
@@ -1349,7 +1349,7 @@ public class MainActivity extends Activity {
         JSONArray kids = no.optJSONArray("children");
         if (kids != null) {
             for (int i = 0; i < kids.length(); i++) {
-                n.children.add(parseNode(kids.optJSONObject(i), n, s));
+                n.children.add(parseNode(kids.optJSONObject(i), n, s, nodeById));
             }
         } else {
             n.body = no.optString("body", "");
@@ -1402,7 +1402,7 @@ public class MainActivity extends Activity {
     /** 全量解析：把整科文件读成 JSONObject 再递归建 Node。
      *  v3.12.8 试过改成 JsonReader 流式读，实测在这台手表上反而更慢（2830ms vs 2608ms），
      *  已回退。要再提速请走「二进制缓存」那条路，别重复试流式。 */
-    private Subject parseSubject(JSONObject so) throws Exception {
+    static Subject parseSubject(JSONObject so, Map<String, Node> nodeById) throws Exception {
         Subject s = new Subject();
         s.key = so.optString("s", "");
         s.name = so.optString("name", s.key);
@@ -1411,7 +1411,7 @@ public class MainActivity extends Activity {
         JSONArray ns = so.optJSONArray("nodes");
         if (ns != null) {
             for (int j = 0; j < ns.length(); j++) {
-                s.roots.add(parseNode(ns.getJSONObject(j), null, s));
+                s.roots.add(parseNode(ns.getJSONObject(j), null, s, nodeById));
             }
         }
         return s;
@@ -1472,7 +1472,7 @@ public class MainActivity extends Activity {
                     if (so == null) continue;
                     so.put("s", key);
                     so.put("name", name);
-                    Subject s = parseSubject(so);
+                    Subject s = parseSubject(so, nodeById);
                     if (s.roots.isEmpty()) continue;
                     subjects.add(s);
                     subjectMap.put(s.key, s);
@@ -1501,32 +1501,13 @@ public class MainActivity extends Activity {
     /** 扫描 files/custom/ 下的自定义科目（阶段 5 预埋）。
      *  内置科目优先：同 key 的自定义文件被忽略；自定义文件不写进 kb_cache，每次启动重扫。 */
     private void loadCustomSubjects() {
-        File dir = new File(getFilesDir(), "custom");
-        if (!dir.isDirectory()) return;
-        File[] fs = dir.listFiles();
-        if (fs == null) return;
-        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
-            public int compare(File x, File y) { return x.getName().compareTo(y.getName()); }
-        });
-        for (File f : fs) {
-            String fn = f.getName();
-            if (!fn.endsWith(".json") || "order.json".equals(fn)) continue;
-            try {
-                String txt = readFileQuiet(f);
-                if (txt == null || txt.length() == 0) continue;
-                JSONObject root = new JSONObject(txt);
-                JSONObject so = root.optJSONObject("subject");
-                if (so == null) continue;
-                String key = so.optString("s", fn.substring(0, fn.length() - 5));
-                if (key.length() == 0 || subjectMap.containsKey(key)) continue;   // 内置优先
-                so.put("s", key);
-                if (so.optString("name", "").length() == 0) so.put("name", key);
-                so.put("name", "自定义·" + so.optString("name"));
-                Subject s = parseSubject(so);
-                if (s.roots.isEmpty()) continue;
-                subjects.add(s);
-                subjectMap.put(s.key, s);
-            } catch (Exception ignored) { }
+        java.util.List<Subject> customs = CustomSubjects.load(new File(getFilesDir(), "custom"),
+                subjectMap.keySet(), nodeById);
+        for (Subject s : customs) {
+            if (s.key.length() == 0 || subjectMap.containsKey(s.key)) continue;
+            s.name = "自定义·" + s.name;
+            subjects.add(s);
+            subjectMap.put(s.key, s);
         }
     }
 

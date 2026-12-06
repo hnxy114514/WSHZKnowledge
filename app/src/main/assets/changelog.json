@@ -2,6 +2,13 @@
  "version": 1,
  "log": [
   {
+   "v": "4.3.4pre20",
+   "d": "12-06",
+   "items": [
+    "阶段 5 收尾：抽 CustomSubjects（自定义科目扫描/解析）与 ContentValidator（导入格式校验，可单测）；页面拆类与 wProg 迁移评估后不做"
+   ]
+  },
+  {
    "v": "4.3.4pre19",
    "d": "12-06",
    "items": [
