@@ -344,8 +344,7 @@ final class WordSettingsScreen {
                         }
                         if (n < 1 || n > 200) { a.toast("请填 1～200 之间"); return; }
                         a.wordDailyNew = n;
-                        a.prefs.edit().putInt("word_daily_new", n)
-                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
+                        Rhythm.set(a, a.wordDailyNew, a.wordDailyReview);
                         render();
                     }
                 });
@@ -366,8 +365,7 @@ final class WordSettingsScreen {
                         }
                         if (n < 0 || n > 300) { a.toast("请填 0～300 之间"); return; }
                         a.wordDailyReview = n;
-                        a.prefs.edit().putInt("word_daily_review", n)
-                                .putLong("word_rhythm_at", System.currentTimeMillis()).apply();
+                        Rhythm.set(a, a.wordDailyNew, a.wordDailyReview);
                         render();
                     }
                 });

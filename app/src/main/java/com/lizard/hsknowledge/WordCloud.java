@@ -72,7 +72,7 @@ final class WordCloud {
     private static boolean lastTodayChanged;
 
     /** 最近一次同步是否改动了学习节奏（每天新词/复习上限），UI 线程用它重绘设置页。 */
-    private static boolean lastRhythmChanged;
+    private static boolean lastPulledToday;
 
     private WordCloud() { }
 
@@ -158,7 +158,6 @@ final class WordCloud {
         lastPulled = null;
         lastPulledBooks = 0;
         lastTodayChanged = false;
-        lastRhythmChanged = false;
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
@@ -173,7 +172,7 @@ final class WordCloud {
         JSONObject remote = (mcode[0] == 200) ? safeObj(mbody) : new JSONObject();
 
         // 学习节奏（每天新词/复习上限）无条件跟着云端走：只改设置、没拉词书时也要同步。
-        applyRhythm(c, remote);
+         Rhythm.applyRemote(c, remote);
 
         // 先处理「清空背诵记录」：一台设备清过，另一台必须跟着清；
         // 本地清了但云端还没清，也在这里把云端清掉——否则下次同步又被云端拉回来。
@@ -369,29 +368,7 @@ final class WordCloud {
 
     /** 本次同步有没有改到学习节奏（每天新词/复习上限）；取走即清零。 */
     static boolean takeRhythmChanged() {
-        boolean v = lastRhythmChanged;
-        lastRhythmChanged = false;
-        return v;
-    }
-
-    /** 把云端清单里的学习节奏应用到本地；和本地不同就记一笔，让 UI 重绘。
-     *  本地有比云端更新的设置修改时间（word_rhythm_at）时，先不拿云端的旧值覆盖，
-     *  等推送把本地的新设置传上去，否则「刚改完设置、同步一下又变回去」。 */
-    private static void applyRhythm(Context c, JSONObject remote) {
-        SharedPreferences pr = prefs(c);
-        long remoteAt = remote.optLong("rhythmAt", 0);
-        long localAt = pr.getLong("word_rhythm_at", 0);
-        if (remoteAt < localAt) return;
-        int dn = remote.optInt("dailyNew", 0);
-        if (dn > 0 && dn != pr.getInt("word_daily_new", 10)) {
-            pr.edit().putInt("word_daily_new", dn).apply();
-            lastRhythmChanged = true;
-        }
-        int dr = remote.optInt("dailyReview", 0);
-        if (dr > 0 && dr != pr.getInt("word_daily_review", 50)) {
-            pr.edit().putInt("word_daily_review", dr).apply();
-            lastRhythmChanged = true;
-        }
+        return Rhythm.takeChanged();
     }
 
     /** 把「今日」对象规范化成字符串，用来判断合并前后有没有真的变化。 */
@@ -584,9 +561,9 @@ final class WordCloud {
             o.put("learned", learned);
             o.put("ci", ci);
             // 学习节奏：每天新词数、每天复习上限（带修改时间，旧设置不覆盖新设置）
-            o.put("dailyNew", prefs(c).getInt("word_daily_new", 10));
-            o.put("dailyReview", prefs(c).getInt("word_daily_review", 50));
-            o.put("rhythmAt", prefs(c).getLong("word_rhythm_at", 0));
+            o.put("dailyNew", Rhythm.dailyNew(c));
+            o.put("dailyReview", Rhythm.dailyReview(c));
+            o.put("rhythmAt", prefs(c).getLong(Rhythm.K_AT, 0));
             // 清空背诵记录的时间戳：另一台设备凭它把本地也清掉，避免又拉回旧进度
             JSONObject cleared = localCleared(c);
             if (cleared.length() > 0) o.put("clearedAt", cleared);

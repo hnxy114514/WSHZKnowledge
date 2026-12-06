@@ -1775,14 +1775,8 @@ public class MainActivity extends Activity {
         String staticTag = "";
         try { staticTag = fetchStaticTag(); } catch (Exception ignored) { }
 
-        // 测试通道下 beta.json 是唯一权威，version.json 只作 API 全挂时的兜底，不参与比大小：
-        // 否则同主版本的正式版（如 4.3.3）会按「正式版 > 测试版」盖掉 4.3.3pre3，误推正式版。
-        String best = apiTag;
-        if (best.length() == 0) {
-            best = staticTag;
-        } else if (!betaChannel && staticTag.length() > 0 && Semver.compare(staticTag, best) > 0) {
-            best = staticTag;
-        }
+        // 测试通道下 beta.json 是唯一权威，version.json 只作兜底（规则见 UpdatePolicy）。
+        String best = UpdatePolicy.chooseTag(betaChannel, apiTag, staticTag);
         if (best == null || best.length() == 0) throw new Exception("无法获取版本号");
 
         r.tag = best;
@@ -11894,8 +11888,8 @@ public class MainActivity extends Activity {
         String cur = prefs.getString("word_book", "");
         curBook = null;
         for (WordBook b : wordBooks) if (b.id.equals(cur)) curBook = b;
-        wordDailyNew = prefs.getInt("word_daily_new", 10);
-        wordDailyReview = prefs.getInt("word_daily_review", 50);
+        wordDailyNew = Rhythm.dailyNew(this);
+        wordDailyReview = Rhythm.dailyReview(this);
         // 测试期预置过复习词：任何版本启动都把假进度清掉（遍历所有已下载词书，不只当前那本），
         // 并把清理清单写进云端，另一台设备（手机）下次同步读到后也会清，避免脏数据来回弹。
         cleanupSeededWords();

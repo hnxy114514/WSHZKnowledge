@@ -115,8 +115,8 @@ final class WordSyncController {
                     public void run() {
                         a.reloadCurBookProgress();
                         if (pulled != null) applySession(pulled);
-                        a.wordDailyNew = a.prefs.getInt("word_daily_new", 10);
-                        a.wordDailyReview = a.prefs.getInt("word_daily_review", 50);
+                        a.wordDailyNew = Rhythm.dailyNew(a);
+                        a.wordDailyReview = Rhythm.dailyReview(a);
                         a.toast("已同步云端的进度");
                         if (a.screen == MainActivity.S_WORD_HOME) a.renderWordHome();
                         else if (a.screen == MainActivity.S_WORD_VOCAB) a.renderWordVocab();
@@ -158,8 +158,8 @@ final class WordSyncController {
                         if (!a.alive()) return;
                         a.reloadCurBookProgress();
                         if (atScreen != MainActivity.S_WORD_STUDY && pulled != null) applySession(pulled);
-                        a.wordDailyNew = a.prefs.getInt("word_daily_new", 10);
-                        a.wordDailyReview = a.prefs.getInt("word_daily_review", 50);
+                        a.wordDailyNew = Rhythm.dailyNew(a);
+                        a.wordDailyReview = Rhythm.dailyReview(a);
                         if (a.screen == MainActivity.S_WORD_HOME) a.renderWordHome();
                         else if (a.screen == MainActivity.S_WORD_SYNC) a.renderWordSync();
                         else if (a.screen == MainActivity.S_WORD_VOCAB) a.renderWordVocab();

@@ -153,8 +153,8 @@ final class WordSyncScreen {
                         } else if (pulled != null || pulledBooks > 0 || pulledToday || pulledRhythm) {
                             a.reloadCurBookProgress();
                             if (pulled != null) a.applySession(pulled);
-                            a.wordDailyNew = a.prefs.getInt("word_daily_new", 10);
-                            a.wordDailyReview = a.prefs.getInt("word_daily_review", 50);
+                            a.wordDailyNew = Rhythm.dailyNew(a);
+                            a.wordDailyReview = Rhythm.dailyReview(a);
                             if (!silent) a.toast(pulled != null || pulledBooks > 0
                                     ? "已从云端拉取，点「开始背单词」接着背"
                                     : "已同步云端的今日记录");

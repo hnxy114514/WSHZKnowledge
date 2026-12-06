@@ -27,6 +27,7 @@
 > 复核时间：2026-12-05（v4.2.11：背单词「清空背诵记录」现在会同步到云端——每本书记一个清除时间戳，谁清得晚按谁清，清完不会再被云端旧进度盖回来；今日数据变化时主页自动重绘；同步逻辑重整）
 > 复核时间：2026-12-05（v4.2.10：背单词今日数据（新词/复习/记住了/今天没记住的词）也云同步；主页今日行改成「新词 10/20 · 复习 10/20」+「记住 15/20（今天新学的）」）
 > 复核时间：2026-12-04（v4.2.9：背单词统计新增「记住了」——新词首见就点「认识」且没点过模糊/不认识算记住，之后复习点错移出）
+> 复核时间：2026-12-06（v4.3.4pre6：阶段三——更新选版语义化 Semver / 今日队列 ReviewQueue / 学习节奏 Rhythm / 更新选版 UpdatePolicy 拆成纯逻辑模块并配桌面单测；MainActivity.java 15103 行）
 > 复核时间：2026-12-05（v4.2.13：同步合并统一走 mergeBook，所有分支先拉云端逐词合并再回写；
 > known 一边未学取 OR；会话 ts / 切书复位；MainActivity.java 18537 行，知识库数据未变）
 > 复核时间：2026-12-05（v4.3.0：正式版；今日统计/会话收口到 WordDayStats / WordSession，
@@ -61,24 +62,27 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15090 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15103 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
 │   │   │   ├── ApkUpdater.java          APK 下载：直连 + 镜像，进度/取消（135 行）
-│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（959 行）
+│   │   │   ├── WordCloud.java           背单词云同步：坚果云 WebDAV（936 行）
 │   │   │   ├── Semver.java              版本号解析与比较（纯 Java，桌面可单测）
+│   │   │   ├── ReviewQueue.java         今日队列：到期/新词/上限/排序（纯 Java，桌面可单测）
+│   │   │   ├── Rhythm.java              学习节奏：每天新词/复习上限 + 云端同步字段
+│   │   │   ├── UpdatePolicy.java        更新选版：正式/测试通道取哪个 tag（纯 Java）
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
 │   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（425 行）
 │   │   │   ├── WordSession.java         背单词会话判定：进行中/过期/模式（34 行）
 │   │   │   ├── WordVocabScreen.java     背单词错词本页：今天只读段 + 反复忘段（166 行）
 │   │   │   ├── WordSyncController.java  自动同步/自动推送/会话 JSON（216 行）
-│   │   │   ├── WordSettingsScreen.java  背单词设置页：节奏/发音/词书管理（610 行）
+│   │   │   ├── WordSettingsScreen.java  背单词设置页：节奏/发音/词书管理（609 行）
 │   │   │   ├── WordSyncScreen.java      背单词云同步页：账号绑定/手动+自动同步（321 行）
 │   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
-│   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（711 行）
+│   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（685 行）
 │   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
-│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（164 行）
+│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（196 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -666,12 +670,13 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端 **一个 Activity、多个 Java 文件**（v4.3.3 起背单词各页拆成独立文件）：
-`MainActivity.java`（15119 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
+`MainActivity.java`（15103 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
 `WordProgress.java`（背单词 .prog 进度格式的读写与统计：每词 8 字节，改格式只改这一处）、
 `WordDayStats.java`（背单词今日统计）、`WordSession.java`（会话判定）、
+`Semver.java` / `ReviewQueue.java` / `Rhythm.java` / `UpdatePolicy.java`（纯逻辑，桌面可单测）、
 `Http.java` / `DailySentence.java` / `DictDownloader.java` / `ApkUpdater.java`（网络与下载）、
 `WordVocabScreen.java` / `WordSyncController.java` / `WordSettingsScreen.java` / `WordSyncScreen.java` /
 `WordHomeScreen.java` / `WordStudyScreen.java` / `WordSearchScreen.java`（背单词各页与同步）、
