@@ -7624,8 +7624,18 @@ public class MainActivity extends Activity {
         return curNode.children;
     }
 
+    /** 数据声明的特殊按钮（action）：daily = 每日一句；未知动作返回 false 按普通节点处理。 */
+    private boolean openAction(Node n, int back) {
+        if ("daily".equals(n.action)) {
+            openDaily(n, back);
+            return true;
+        }
+        return false;
+    }
+
     /** 打开一个节点：有下级就压栈列下级，是叶子就直接看正文。层数由数据决定。 */
     private void openNode(final Node n) {
+        if (n.action != null && n.action.length() > 0 && openAction(n, S_NODE)) return;
         if (n.daily != null && n.daily.length() > 0) { openDaily(n, S_NODE); return; }
         if (n.isLeaf()) {
             openDetail(n.name, n.body(), n.path(), S_NODE, n.img, n.extras(), n.id);
@@ -7639,6 +7649,7 @@ public class MainActivity extends Activity {
 
     /** 从搜索/收藏/历史/今日跳进某个节点：把它的祖先链补进导航栈，返回时能一路退回来。 */
     private void openNodeFrom(final Node n, int back) {
+        if (n.action != null && n.action.length() > 0 && openAction(n, back)) return;
         if (n.daily != null && n.daily.length() > 0) { openDaily(n, back); return; }
         // 无论叶子还是分组，都先把祖先链补进栈：详情页/节点页的面包屑与返回才有得退
         ArrayList<Node> chain = new ArrayList<Node>();
