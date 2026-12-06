@@ -2465,6 +2465,11 @@ public class MainActivity extends Activity {
             });
         }
         autoSyncResume();
+        if (root != null) {
+            root.postDelayed(new Runnable() {
+                public void run() { maybeWordReminder(); }
+            }, 800);
+        }
         if (aiWebView != null) {
             try { aiWebView.resumeTimers(); aiWebView.onResume(); }
             catch (Throwable ignored) { }
@@ -12515,6 +12520,19 @@ public class MainActivity extends Activity {
         int today = todayDay();
         if (last == today || last == today - 1) return prefs.getInt("word_ci_streak", 0);
         return 0;
+    }
+
+    /** 今天还没打卡背单词，进软件时提醒一次（每天最多一次，正在背单词时不打扰）。 */
+    private void maybeWordReminder() {
+        if (curBook == null) return;
+        if (screen == S_WORD_HOME || screen == S_WORD_STUDY) return;
+        if (checkinHistory().contains(String.valueOf(todayDay()))) return;
+        if (prefs.getInt("word_remind_day", 0) == todayDay()) return;
+        prefs.edit().putInt("word_remind_day", todayDay()).apply();
+        confirmAction("今天还没背单词", "要不要先去背一小组？", "去背单词", C_PRIMARY,
+                new Runnable() {
+                    public void run() { showScreen(S_WORD_HOME); }
+                });
     }
 
     /** 今天已经学了多少个新词。跨天自动归零。 */

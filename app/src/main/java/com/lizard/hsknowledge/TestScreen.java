@@ -134,7 +134,7 @@ final class TestScreen {
         hist.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { history = true; render(); }
         });
-        inner.addView(hist, a.wrap());
+        inner.addView(hist, a.wrapGap(6));
 
         java.util.List<Integer> act = activeIndexes();
         inner.addView(a.sectionHeader("本次需复测（" + act.size() + " 项）"), a.wrap());
@@ -245,13 +245,13 @@ final class TestScreen {
                 render();
             }
         });
-        box.addView(btn);
+        box.addView(btn, a.wrapGap(4));
         if (f.screen >= 0) {
             TextView go = a.wordBtn("去操作", false);
             go.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { a.showScreen(f.screen); }
             });
-            box.addView(go);
+            box.addView(go, a.wrapGap(4));
         }
         inner.addView(box, a.wrapGap(4));
     }
