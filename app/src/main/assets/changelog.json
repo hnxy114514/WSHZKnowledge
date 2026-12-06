@@ -2,6 +2,13 @@
  "version": 1,
  "log": [
   {
+   "v": "4.3.4pre13",
+   "d": "12-06",
+   "items": [
+    "科目特性真正落地：Subject 解析 features（JSON 与缓存都带），英语「背单词」入口改为按 features 显示，不再写死科目 id"
+   ]
+  },
+  {
    "v": "4.3.4pre12",
    "d": "12-06",
    "items": [

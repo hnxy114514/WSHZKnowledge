@@ -230,7 +230,12 @@ public class MainActivity extends Activity {
             return pathCache;
         }
     }
-    static class Subject { String key, name; List<Node> roots = new ArrayList<Node>(); }
+    static class Subject {
+        String key, name;
+        List<Node> roots = new ArrayList<Node>();
+        /** 科目特性（wordbook/translation/examples/daily），由数据声明，不在代码里写死科目 id。 */
+        final java.util.Set<String> features = new java.util.HashSet<String>();
+    }
 
     private final List<Subject> subjects = new ArrayList<Subject>(16);
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
@@ -1154,6 +1159,8 @@ public class MainActivity extends Activity {
                 Subject s = new Subject();
                 s.key = rStr(in);
                 s.name = rStr(in);
+                int fn = in.readInt();
+                for (int k = 0; k < fn; k++) s.features.add(rStr(in));
                 int roots = in.readInt();
                 for (int j = 0; j < roots; j++) s.roots.add(readNodeFromCache(in, null, s));
                 subjects.add(s);
@@ -1240,6 +1247,8 @@ public class MainActivity extends Activity {
             for (Subject s : subjects) {
                 wStr(out, s.key);
                 wStr(out, s.name);
+                out.writeInt(s.features.size());
+                for (String f : s.features) wStr(out, f);
                 out.writeInt(s.roots.size());
                 for (Node n : s.roots) writeNodeToCache(out, n);
             }
@@ -1397,6 +1406,8 @@ public class MainActivity extends Activity {
         Subject s = new Subject();
         s.key = so.optString("s", "");
         s.name = so.optString("name", s.key);
+        JSONArray fs = so.optJSONArray("features");
+        if (fs != null) for (int i = 0; i < fs.length(); i++) s.features.add(fs.optString(i));
         JSONArray ns = so.optJSONArray("nodes");
         if (ns != null) {
             for (int j = 0; j < ns.length(); j++) {
@@ -7720,7 +7731,7 @@ public class MainActivity extends Activity {
         nodeRefreshLocked = false;
         setPath(listTitle, currentPath());
         if (englishEntryBar != null) {
-            boolean top = navStack.isEmpty() && curSubject != null && "english".equals(curSubject.key);
+            boolean top = navStack.isEmpty() && curSubject != null && curSubject.features.contains("wordbook");
             englishEntryBar.setVisibility(top ? View.VISIBLE : View.GONE);
         }
         bindNodes();
