@@ -45,7 +45,10 @@ final class TestScreen {
 
     private static class Flow {
         final String code, name, steps;
-        Flow(String code, String name, String steps) { this.code = code; this.name = name; this.steps = steps; }
+        final int screen;       // 跳转屏幕，-1 = 无入口
+        Flow(String code, String name, String steps, int screen) {
+            this.code = code; this.name = name; this.steps = steps; this.screen = screen;
+        }
     }
 
     TestScreen(MainActivity a) { this.a = a; }
@@ -83,11 +86,14 @@ final class TestScreen {
         checks.add(new Check("E018", "缓存"));
 
         flows.add(new Flow("E101", "背单词",
-                "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。"));
+                "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。",
+                MainActivity.S_WORD_HOME));
         flows.add(new Flow("E102", "查词搜索",
-                "搜索页输入 apple → 结果可点 → 详情能打开。"));
+                "搜索页输入 apple → 结果可点 → 详情能打开。",
+                MainActivity.S_WORD_SEARCH));
         flows.add(new Flow("E103", "收藏+同步",
-                "收藏一个节点 → 再取消 → 云同步页点一次同步（无报错）。"));
+                "收藏一个节点 → 再取消 → 云同步页点一次同步（无报错）。",
+                MainActivity.S_WORD_SYNC));
     }
 
     void render() {
@@ -171,6 +177,13 @@ final class TestScreen {
             }
         });
         box.addView(btn);
+        if (f.screen >= 0) {
+            TextView go = a.wordBtn("去操作", false);
+            go.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { a.showScreen(f.screen); }
+            });
+            box.addView(go);
+        }
         inner.addView(box, a.wrapGap(4));
     }
 
@@ -259,6 +272,7 @@ final class TestScreen {
                 if (ok < total) return "失败：只有 " + ok + "/" + total + " 个科目有节点";
                 return "通过：" + ok + " 个科目";
             } else if ("E002".equals(code)) {
+                if (a.wordBooks.isEmpty()) a.loadWordBooks();   // 首次进快速测试时可能还没加载
                 if (a.wordBooks.isEmpty()) return "失败：词书列表为空";
                 if (a.curBook == null) return "失败：还没选词书";
                 return "通过：" + a.curBook.name + "（" + a.curBook.words + " 词）";
