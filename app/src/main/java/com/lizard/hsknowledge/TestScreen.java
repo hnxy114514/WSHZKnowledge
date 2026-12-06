@@ -9,6 +9,9 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /**
  * 测试版专用的「快速测试」页（S_TEST）。
  *
@@ -77,6 +80,8 @@ final class TestScreen {
         items.add(new Item("E021", "今日队列", -1));
         items.add(new Item("E022", "学习节奏", -1));
         items.add(new Item("E023", "更新选版", -1));
+        items.add(new Item("E030", "科目按钮", -1));
+        items.add(new Item("E031", "每日一句入口", -1));
     }
 
     void render() {
@@ -112,7 +117,8 @@ final class TestScreen {
 
         inner.addView(a.grayTip("错误代码：E001 学科主页 / E002 背单词主页 / E003 错词本 / E004 设置 / "
                 + "E005 搜索 / E006 云同步 / E007 学习页 / E010 今日统计 / E011 进度 / E012 词书文件 / E013 云配置 / "
-                + "E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版"), a.wrap());
+                + "E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版 / "
+                + "E030 科目按钮 / E031 每日一句入口"), a.wrap());
         a.padInner(inner);
     }
 
@@ -175,6 +181,16 @@ final class TestScreen {
         return null;
     }
 
+    private JSONObject readAssetJson(String path) throws Exception {
+        java.io.InputStream is = a.getAssets().open(path);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+        is.close();
+        return new JSONObject(bos.toString("UTF-8"));
+    }
+
     private String runData(String code) {
         try {
             if ("E010".equals(code)) {
@@ -227,6 +243,30 @@ final class TestScreen {
                 if (!"v4.3.4".equals(UpdatePolicy.chooseTag(false, "v4.3.3", "v4.3.4")))
                     return "失败：正式通道应取新版";
                 return "通过：更新选版正确";
+            } else if ("E030".equals(code)) {
+                JSONObject en = readAssetJson("data/english.json");
+                JSONObject subj = en.optJSONObject("subject");
+                JSONArray feats = subj == null ? null : subj.optJSONArray("features");
+                boolean ok = false;
+                if (feats != null) {
+                    for (int i = 0; i < feats.length(); i++) {
+                        if ("wordbook".equals(feats.optString(i))) ok = true;
+                    }
+                }
+                if (!ok) return "失败：english.json 没声明 wordbook 按钮";
+                return "通过：英语按钮已声明";
+            } else if ("E031".equals(code)) {
+                JSONObject d = readAssetJson("data/daily.json");
+                JSONArray arr = d.optJSONArray("entries");
+                if (arr == null || arr.length() == 0) return "失败：daily.json 没有入口";
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject e = arr.optJSONObject(i);
+                    if (e == null || e.optString("name").length() == 0
+                            || e.optString("daily").length() == 0) {
+                        return "失败：第 " + (i + 1) + " 条入口字段不全";
+                    }
+                }
+                return "通过：每日一句入口 " + arr.length() + " 条";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName();

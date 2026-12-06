@@ -7613,9 +7613,57 @@ public class MainActivity extends Activity {
     }
 
     // ================= 导航（数据驱动，层级深度不限） =================
+    private java.util.Map<String, java.util.List<Node>> dailyBySubj;
+
     /** 当前列表页该显示哪些节点：没进任何分组就是科目顶层，否则是当前分组的 children。 */
     private List<Node> currentNodes() {
-        return (curNode == null) ? curSubject.roots : curNode.children;
+        if (curNode == null && curSubject != null) {
+            List<Node> roots = curSubject.roots;
+            List<Node> daily = dailyEntriesFor(curSubject.key);
+            if (daily.isEmpty()) return roots;
+            List<Node> out = new ArrayList<Node>(roots);
+            out.addAll(daily);
+            return out;
+        }
+        return curNode.children;
+    }
+
+    /** 每日一句的入口按钮：数据在 assets/data/daily.json，按科目 s 分组，不参与编号/搜索/收藏。 */
+    private List<Node> dailyEntriesFor(String subj) {
+        if (dailyBySubj == null) {
+            dailyBySubj = new java.util.HashMap<String, java.util.List<Node>>();
+            try {
+                java.io.InputStream is = getAssets().open("data/daily.json");
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                is.close();
+                JSONObject o = new JSONObject(bos.toString("UTF-8"));
+                JSONArray arr = o.optJSONArray("entries");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject e = arr.optJSONObject(i);
+                        if (e == null) continue;
+                        Node nd = new Node();
+                        nd.id = e.optString("id", "daily-" + i);
+                        nd.name = e.optString("name", "每日一句");
+                        nd.daily = e.optString("daily", "phil");
+                        String s = e.optString("s", "");
+                        List<Node> list = dailyBySubj.get(s);
+                        if (list == null) {
+                            list = new ArrayList<Node>();
+                            dailyBySubj.put(s, list);
+                        }
+                        list.add(nd);
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 数据缺失就不显示入口，不影响知识点
+            }
+        }
+        List<Node> list = dailyBySubj.get(subj);
+        return list == null ? java.util.Collections.<Node>emptyList() : list;
     }
 
     /** 打开一个节点：有下级就压栈列下级，是叶子就直接看正文。层数由数据决定。 */

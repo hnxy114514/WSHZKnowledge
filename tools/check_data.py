@@ -248,7 +248,7 @@ def walk(nodes, subj, path):
 
 for fn in files:
     subj = fn[:-5]
-    if subj == 'order':
+    if subj in ('order', 'daily'):
         continue
     d = json.load(open(os.path.join(DATA, fn), encoding='utf-8'))
     d = d.get('subject') or d
