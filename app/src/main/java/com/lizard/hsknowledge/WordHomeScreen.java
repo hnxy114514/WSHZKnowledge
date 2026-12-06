@@ -159,6 +159,14 @@ final class WordHomeScreen {
         }
         a.wordHomeInner.addView(ciCard, a.wrapGap(8));
 
+        // 按当前学习节奏估算还要几天背完（回头改节奏时弹窗里也有实时提示）
+        if (ready && st[2] > 0) {
+            int days = Eta.daysLeft(st[2], a.wordDailyNew);
+            if (days > 0) {
+                a.wordHomeInner.addView(a.grayTip("按每天 " + a.wordDailyNew + " 个新词，预计还要 " + days + " 天背完"), a.wrap());
+            }
+        }
+
         // 开始背单词（没选词书时禁用态）
         // 一轮背完按钮转灰：长按开下一轮（每天最多 3 轮，含默认第一轮；只复习/错词本不算轮）
         final int rounds = WordDayStats.rounds(a);

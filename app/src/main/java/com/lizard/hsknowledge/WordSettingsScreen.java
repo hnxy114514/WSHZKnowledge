@@ -329,9 +329,24 @@ final class WordSettingsScreen {
         a.padInner(a.wordSettingInner);
     }
 
-    /** 改每天新词数。复用 apiInputDialog：它已经处理了残影（窗口透明 + 滚动重绘）和数字键盘。 */
+    /** 改每天新词数。复用 apiInputDialog：它已经处理了残影（窗口透明 + 滚动重绘）和数字键盘。
+     *  输入框下面实时提示「按这个速度还要几天背完」。 */
     private void askDailyNew() {
         a.apiInputDialog("每天背多少新词", "1～200", String.valueOf(a.wordDailyNew), false, true, false,
+                new MainActivity.InputTip() {
+                    public String tip(String text) {
+                        int n;
+                        try {
+                            n = Integer.parseInt((text == null ? "" : text.trim()));
+                        } catch (Exception e) {
+                            return "输入 1～200 之间的数字";
+                        }
+                        if (n < 1 || n > 200) return "输入 1～200 之间的数字";
+                        int left = a.wordStats()[2];
+                        if (left <= 0) return "这本书已经背完了";
+                        return "还有 " + left + " 个没背，按每天 " + n + " 个算，预计 " + Eta.daysLeft(left, n) + " 天背完";
+                    }
+                },
                 new MainActivity.ApiTextSink() {
                     public void onText(String v) {
                         String t = (v == null ? "" : v.trim());

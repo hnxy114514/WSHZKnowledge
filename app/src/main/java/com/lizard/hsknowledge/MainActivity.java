@@ -4366,6 +4366,11 @@ public class MainActivity extends Activity {
         void onText(String text);
     }
 
+    /** 输入框下方的实时提示：返回 null 时隐藏（例如输入不是数字）。 */
+    interface InputTip {
+        String tip(String text);
+    }
+
     /** 上下文轮数 / 最大回复长度：自己填数字，不再是点一下换个档位。
      *  越界直接给提示并拒绝保存，不默默改值（免得用户以为填成功了）。 */
     private void editApiInt(String title, final int min, final int max, int cur,
@@ -4407,6 +4412,13 @@ public class MainActivity extends Activity {
     /** showPaste=false 时不给「粘贴」——纯数字项粘进来也没用，多一个按钮反倒碍事。 */
     void apiInputDialog(String title, String hint, String initial, boolean secret,
                                 boolean digitsOnly, boolean showPaste, final ApiTextSink sink) {
+        apiInputDialog(title, hint, initial, secret, digitsOnly, showPaste, null, sink);
+    }
+
+    /** tip 非空时，输入框下面多一行小字，随输入实时更新；返回 null 就隐藏。 */
+    void apiInputDialog(String title, String hint, String initial, boolean secret,
+                                boolean digitsOnly, boolean showPaste, final InputTip tip,
+                                final ApiTextSink sink) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(13), dp(12), dp(13), dp(8));
@@ -4459,6 +4471,26 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         elp.topMargin = dp(6);
         box.addView(ed, elp);
+        if (tip != null) {
+            final TextView tipView = new TextView(this);
+            tipView.setTextSize(m.subtitleSize - 2.5f);
+            tipView.setTextColor(0xFF6A6A6A);
+            tipView.setGravity(Gravity.CENTER);
+            tipView.setPadding(0, dp(4), 0, 0);
+            String t0 = tip.tip(initial == null ? "" : initial);
+            tipView.setText(t0 == null ? "" : t0);
+            tipView.setVisibility(t0 == null ? View.GONE : View.VISIBLE);
+            box.addView(tipView, wrap());
+            ed.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+                public void onTextChanged(CharSequence s, int st, int b, int c) { }
+                public void afterTextChanged(Editable s) {
+                    String t = tip.tip(s.toString());
+                    tipView.setText(t == null ? "" : t);
+                    tipView.setVisibility(t == null ? View.GONE : View.VISIBLE);
+                }
+            });
+        }
 
         LinearLayout util = new LinearLayout(this);
         util.setOrientation(LinearLayout.HORIZONTAL);
