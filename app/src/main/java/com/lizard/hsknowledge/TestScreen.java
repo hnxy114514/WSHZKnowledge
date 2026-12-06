@@ -165,8 +165,10 @@ final class TestScreen {
         scope = new java.util.LinkedHashSet<String>();
         for (int i = 0; i < arr.length(); i++) scope.add(arr.optString(i));
         scopeSince = o.optString("since", "");
-        if (!scopeSince.equals(a.appVersion())) {
-            closed.clear();      // 换了一个预览版：旧的「已验证」作废，重新出现
+        String closedSince = a.prefs.getString("test_closed_since", "");
+        if (!scopeSince.equals(closedSince)) {
+            closed.clear();      // 换了预览版或范围变了：旧的「已验证」作废，重新出现
+            persistClosed();     // 同时把版本号写回，避免下次又读到旧集合
         } else {
             String raw = a.prefs.getString("test_closed", "");
             for (String s : raw.split(",")) if (s.trim().length() > 0) closed.add(s.trim());
@@ -176,7 +178,8 @@ final class TestScreen {
     private void persistClosed() {
         StringBuilder sb = new StringBuilder();
         for (String c : closed) { if (sb.length() > 0) sb.append(','); sb.append(c); }
-        a.prefs.edit().putString("test_closed", sb.toString()).apply();
+        a.prefs.edit().putString("test_closed", sb.toString())
+                .putString("test_closed_since", scopeSince == null ? "" : scopeSince).apply();
     }
 
     private java.util.List<Integer> activeIndexes() {
