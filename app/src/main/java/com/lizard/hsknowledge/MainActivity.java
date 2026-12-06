@@ -471,7 +471,7 @@ public class MainActivity extends Activity {
     // ---------- UI ----------
     private FrameLayout root;
     private LinearLayout subjectScreen, nodeScreen, detailScreen, settingsScreen, searchScreen, extraScreen;
-    private SvList subjectList, nodeList, searchList;
+    SvList subjectList, nodeList, searchList;
     private TextView listTitle, detailTitle, detailPath, searchTitle, extraTitle, extraPath, extraKind;
     private TextView detailBackBtn, settingsBackBtn, extraBackBtn, orderBackBtn;
     private EditText itemSearchBox, gSearchBox;
@@ -6383,7 +6383,7 @@ public class MainActivity extends Activity {
      *  · 回弹走系统 overScrollBy / springBack，手感与设置页、详情页一致；
      *  · 圆屏首尾各加一段透明占位，首尾内容能滑到屏幕中间；
      *  · 大列表分页：首屏 30 行，滚到还剩约一屏时续载下一批 40 行，每帧只追加 15 行，滑动不顿。 */
-    private class SvList {
+    class SvList {
         // 首屏 12 行（手表一屏约五六行，够铺两屏）、每次续载 24 行、每帧最多插 6 行。
         // 行是复杂 View（多 span + 卡片），一帧塞太多会掉帧；6 行基本在 16ms 内。
         private final int first = 12, page = 24, chunk = 6;

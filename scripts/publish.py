@@ -22,6 +22,7 @@
 """
 import base64
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -393,7 +394,11 @@ def main():
                             % (REPO, rid, tag)], timeout=300)
     if code2 != 0 or not out:
         raise Fail("上传失败: " + (err or out)[:400])
-    print("  资产:", tag, " [%.1fs]" % (time.time() - t0))
+    try:
+        asset = json.loads(out)
+    except Exception:
+        asset = {}
+    print("  资产:", tag, "id=%s  [%.1fs]" % (asset.get("id"), time.time() - t0))
 
     print("== 更新版本清单 ==")
     put_content(token, "cloud/beta.json", {"version": new_ver, "tag": tag})
@@ -431,10 +436,26 @@ def main():
             if r.get("prerelease"):
                 fails.append("还有预发布没删: " + r.get("tag_name", ""))
 
-    tmp = os.path.join(tempfile.gettempdir(), "hz_check_%s.apk" % new_ver)
-    if FAST:
+    # 远端包核对：优先用上传接口返回的 size + sha256 digest，不下载 4MB（省 30 秒左右）。
+    # 只有旧版 API 没给 digest 时才回退下载核对。
+    local_size = os.path.getsize(APK)
+    digest = (asset or {}).get("digest", "") or ""
+    size = (asset or {}).get("size")
+    if size != local_size:
+        fails.append("远端资产大小 %s 与本地 %d 不一致" % (size, local_size))
+    if digest:
+        h = hashlib.sha256()
+        with open(APK, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        if digest != "sha256:" + h.hexdigest():
+            fails.append("远端资产 digest 与本地包不一致: " + digest)
+        else:
+            print("  远端资产核对通过: size=%s, digest=sha256 一致（未下载包）" % size)
+    elif FAST:
         print("  --fast：跳过远端包下载核对（latest/beta 已核对）")
     else:
+        tmp = os.path.join(tempfile.gettempdir(), "hz_check_%s.apk" % new_ver)
         code3, out, err = curl(["-L", "-o", tmp,
                                 "https://github.com/%s/releases/download/%s/HZKnowledge-%s.apk"
                                 % (REPO, tag, tag)], timeout=300)
