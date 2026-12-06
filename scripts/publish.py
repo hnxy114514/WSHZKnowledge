@@ -163,6 +163,32 @@ def base_of(ver):
     return re.sub(r"pre\d+$", "", ver).rstrip("-")
 
 
+def bump_patch(ver):
+    """4.3.3 → 4.3.4（测试版必须从比已发正式版更高的补丁版本开始）。"""
+    parts = ver.split(".")
+    if len(parts) != 3:
+        raise Fail("版本号格式不对: " + ver)
+    try:
+        p = int(parts[2])
+    except ValueError:
+        raise Fail("版本号格式不对: " + ver)
+    return "%s.%s.%d" % (parts[0], parts[1], p + 1)
+
+
+def released_at_least(token, base):
+    """base 这个正式版是否已经发布（远端 latest 的正式版号 >= base）。"""
+    try:
+        rel = api("GET", "/repos/%s/releases/latest" % REPO, token=token)
+        t = (rel.get("tag_name") or "").lstrip("v")
+        if not t or looks_pre(t):
+            return False
+        a = [int(x) for x in t.split(".")[:3]]
+        b = [int(x) for x in base.split(".")[:3]]
+        return a >= b
+    except Fail:
+        return False
+
+
 def git_changed_files():
     _, out = git("status", "--porcelain", "-uall")
     files = []
@@ -292,8 +318,14 @@ def main():
     text, ver, code = read_manifest()
 
     if is_pre:
-        base = base_of(ver)
-        local_n = pre_num(ver) if looks_pre(ver) else 0
+        base = base_of(ver) if looks_pre(ver) else bump_patch(ver)
+        # 同号正式版一旦发布，同号 pre 就永远比它旧（compareSemver 正式版 > pre），
+        # 更新检查收不到。所以 base 的正式版已经发布时，测试版再升一个补丁版本。
+        if released_at_least(token, base):
+            base = bump_patch(base)
+        local_n = 0
+        if looks_pre(ver) and ver.startswith(base + "pre"):
+            local_n = pre_num(ver)
         remote_ns = remote_pre_list(token, base)
         mx = max(remote_ns) if remote_ns else 0
         if local_n > 0 and local_n > mx:
