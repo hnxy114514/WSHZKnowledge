@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
         String marksCache;                      // 列表行标记，构建时算好，免得为了一个「例」触发解析
         int star; String img, d;
         String daily;                          // 非空 = 每日一句入口（phil/poem），句子走接口
+        String action;                         // 特殊按钮声明：daily / wordbook …；留在原层级原位，不占编号
         Node parent; Subject subj;
         int savedY = -1;                        // 离开时记下列表位置，返回时恢复
         boolean isLeaf() { return children.isEmpty(); }
@@ -1344,6 +1345,7 @@ public class MainActivity extends Activity {
         } else {
             n.body = no.optString("body", "");
             n.daily = no.optString("daily", "");
+            n.action = no.optString("action", "");
             n.star = no.optInt("star", 2);
             n.img = no.optString("img", "");
             n.d = no.optString("d", "");
@@ -7613,57 +7615,13 @@ public class MainActivity extends Activity {
     }
 
     // ================= 导航（数据驱动，层级深度不限） =================
-    private java.util.Map<String, java.util.List<Node>> dailyBySubj;
 
     /** 当前列表页该显示哪些节点：没进任何分组就是科目顶层，否则是当前分组的 children。 */
     private List<Node> currentNodes() {
         if (curNode == null && curSubject != null) {
-            List<Node> roots = curSubject.roots;
-            List<Node> daily = dailyEntriesFor(curSubject.key);
-            if (daily.isEmpty()) return roots;
-            List<Node> out = new ArrayList<Node>(roots);
-            out.addAll(daily);
-            return out;
+            return curSubject.roots;
         }
         return curNode.children;
-    }
-
-    /** 每日一句的入口按钮：数据在 assets/data/daily.json，按科目 s 分组，不参与编号/搜索/收藏。 */
-    private List<Node> dailyEntriesFor(String subj) {
-        if (dailyBySubj == null) {
-            dailyBySubj = new java.util.HashMap<String, java.util.List<Node>>();
-            try {
-                java.io.InputStream is = getAssets().open("data/daily.json");
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-                is.close();
-                JSONObject o = new JSONObject(bos.toString("UTF-8"));
-                JSONArray arr = o.optJSONArray("entries");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject e = arr.optJSONObject(i);
-                        if (e == null) continue;
-                        Node nd = new Node();
-                        nd.id = e.optString("id", "daily-" + i);
-                        nd.name = e.optString("name", "每日一句");
-                        nd.daily = e.optString("daily", "phil");
-                        String s = e.optString("s", "");
-                        List<Node> list = dailyBySubj.get(s);
-                        if (list == null) {
-                            list = new ArrayList<Node>();
-                            dailyBySubj.put(s, list);
-                        }
-                        list.add(nd);
-                    }
-                }
-            } catch (Throwable ignored) {
-                // 数据缺失就不显示入口，不影响知识点
-            }
-        }
-        List<Node> list = dailyBySubj.get(subj);
-        return list == null ? java.util.Collections.<Node>emptyList() : list;
     }
 
     /** 打开一个节点：有下级就压栈列下级，是叶子就直接看正文。层数由数据决定。 */

@@ -256,21 +256,38 @@ final class TestScreen {
                 if (!ok) return "失败：english.json 没声明 wordbook 按钮";
                 return "通过：英语按钮已声明";
             } else if ("E031".equals(code)) {
-                JSONObject d = readAssetJson("data/daily.json");
-                JSONArray arr = d.optJSONArray("entries");
-                if (arr == null || arr.length() == 0) return "失败：daily.json 没有入口";
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject e = arr.optJSONObject(i);
+                JSONObject d = readAssetJson("data/chinese.json");
+                JSONObject subj = d.optJSONObject("subject");
+                JSONArray roots = subj == null ? null : subj.optJSONArray("nodes");
+                JSONObject found = findNode(roots, "CH-04-03-03");
+                if (found == null) return "失败：语文树里没有每日一句节点";
+                JSONArray kids = found.optJSONArray("children");
+                if (kids == null || kids.length() == 0) return "失败：每日一句节点没有入口";
+                for (int i = 0; i < kids.length(); i++) {
+                    JSONObject e = kids.optJSONObject(i);
                     if (e == null || e.optString("name").length() == 0
-                            || e.optString("daily").length() == 0) {
-                        return "失败：第 " + (i + 1) + " 条入口字段不全";
+                            || e.optString("daily").length() == 0
+                            || e.optString("action").length() == 0) {
+                        return "失败：第 " + (i + 1) + " 个入口字段不全";
                     }
                 }
-                return "通过：每日一句入口 " + arr.length() + " 条";
+                return "通过：每日一句入口 " + kids.length() + " 个（原位）";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName();
         }
         return "通过";
+    }
+
+    private static JSONObject findNode(JSONArray nodes, String id) {
+        if (nodes == null) return null;
+        for (int i = 0; i < nodes.length(); i++) {
+            JSONObject n = nodes.optJSONObject(i);
+            if (n == null) continue;
+            if (id.equals(n.optString("id"))) return n;
+            JSONObject hit = findNode(n.optJSONArray("children"), id);
+            if (hit != null) return hit;
+        }
+        return null;
     }
 }
