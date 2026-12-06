@@ -82,7 +82,7 @@ WSHZKnowledge/
 │   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
 │   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（685 行）
 │   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
-│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（196 行）
+│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（236 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/

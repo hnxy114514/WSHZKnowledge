@@ -19,6 +19,9 @@ import java.util.List;
  *   E001 学科主页 / E002 背单词主页 / E003 错词本 / E004 背单词设置 /
  *   E005 单词搜索 / E006 云端同步页 / E007 学习页
  *   E010 今日统计 / E011 词书进度 / E012 词书文件 / E013 坚果云配置
+ *   E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版
+ *
+ * 约定：以后新加的「纯逻辑」都要进这里（E02x 起编号），让用户点一次就能测到，不用装两遍。
  */
 final class TestScreen {
     private final MainActivity a;
@@ -70,6 +73,10 @@ final class TestScreen {
         items.add(new Item("E011", "词书进度", -1));
         items.add(new Item("E012", "词书文件", -1));
         items.add(new Item("E013", "坚果云配置", -1));
+        items.add(new Item("E020", "版本比较", -1));
+        items.add(new Item("E021", "今日队列", -1));
+        items.add(new Item("E022", "学习节奏", -1));
+        items.add(new Item("E023", "更新选版", -1));
     }
 
     void render() {
@@ -104,7 +111,8 @@ final class TestScreen {
         inner.addView(run, a.wrapGap(6));
 
         inner.addView(a.grayTip("错误代码：E001 学科主页 / E002 背单词主页 / E003 错词本 / E004 设置 / "
-                + "E005 搜索 / E006 云同步 / E007 学习页 / E010 今日统计 / E011 进度 / E012 词书文件 / E013 云配置"), a.wrap());
+                + "E005 搜索 / E006 云同步 / E007 学习页 / E010 今日统计 / E011 进度 / E012 词书文件 / E013 云配置 / "
+                + "E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版"), a.wrap());
         a.padInner(inner);
     }
 
@@ -187,6 +195,38 @@ final class TestScreen {
             } else if ("E013".equals(code)) {
                 if (!WordCloud.bound(a)) return "失败：没绑定坚果云";
                 return "通过：" + WordCloud.accountLabel(a);
+            } else if ("E020".equals(code)) {
+                if (Semver.compare("4.3.4pre6", "4.3.4") >= 0) return "失败：测试版应小于同号正式版";
+                if (Semver.compare("4.3.4", "4.3.4pre6") <= 0) return "失败：正式版应大于同号测试版";
+                if (Semver.compare("4.3.4pre5", "4.3.4pre6") >= 0) return "失败：pre5 应小于 pre6";
+                if (Semver.compare("4.3.4", "4.3.4") != 0) return "失败：同版本应相等";
+                return "通过：版本比较 4 条规则正确";
+            } else if ("E021".equals(code)) {
+                byte[] p = WordProgress.alloc(12);
+                for (int i = 0; i < 12; i++) {
+                    WordProgress.setInterval(p, i, 3);
+                    WordProgress.setDue(p, i, 101);
+                    WordProgress.setReps(p, i, 2);
+                    WordProgress.setLapse(p, i, 1);
+                }
+                ReviewQueue.Plan plan = ReviewQueue.build(p, 12, 110, 0, 5, 10, 3, 0);
+                if (plan.due.length != 2) return "失败：复习剩余额度应为 2，实际 " + plan.due.length;
+                if (plan.reviewTotal != 5) return "失败：复习计划应为 5，实际 " + plan.reviewTotal;
+                ReviewQueue.Plan q = ReviewQueue.build(WordProgress.alloc(12), 12, 110, 0, 50, 10, 0, 0);
+                if (q.fresh.length != 10) return "失败：新词应取 10，实际 " + q.fresh.length;
+                return "通过：复习剩余 2、计划 5、新词 10";
+            } else if ("E022".equals(code)) {
+                int[] x = Rhythm.accept(2000, 1000, 20, 60);
+                if (x[0] != 20 || x[1] != 60) return "失败：云端更新时应应用";
+                int[] y = Rhythm.accept(1000, 2000, 20, 60);
+                if (y[0] != -1 || y[1] != -1) return "失败：云端旧时不应覆盖";
+                return "通过：节奏校验正确";
+            } else if ("E023".equals(code)) {
+                if (!"v4.3.4pre6".equals(UpdatePolicy.chooseTag(true, "v4.3.4pre6", "v4.3.4")))
+                    return "失败：测试通道应优先 beta";
+                if (!"v4.3.4".equals(UpdatePolicy.chooseTag(false, "v4.3.3", "v4.3.4")))
+                    return "失败：正式通道应取新版";
+                return "通过：更新选版正确";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName();
