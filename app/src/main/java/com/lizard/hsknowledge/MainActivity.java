@@ -1823,9 +1823,9 @@ public class MainActivity extends Activity {
             throw (last == null) ? new Exception("无法连接更新服务器") : last;
         }
 
-        // 测试通道：候选有三个，取版本号最高的那个
-        // ① 正式版 latest（最稳，且带更新说明）；② Release 列表第一条（实时，可能含预发布）；
-        // ③ beta.json（几十字节、raw 镜像，但有几分钟 CDN 缓存，只在前两个都拿不到时才靠它）。
+        // 测试通道：候选有三个（latest / Release 列表 / beta.json）
+        // 规则：测试通道优先 pre；两个都是 pre 时取更新的；beta.json 有 CDN 缓存，
+        // 不能让它用旧值盖掉列表里更新的预发布，否则刚发 pre 会「收不到」。
         JSONObject best = normal;
         String bestTag = (normal == null) ? "" : normal.optString("tag_name", "");
         JSONObject listTop = null;
@@ -1851,12 +1851,20 @@ public class MainActivity extends Activity {
         }
         String btag = fetchBetaTag();
         if (btag.length() > 0) {
-            // 测试通道以 beta.json 为准：4.3.2 正式版比 4.3.2pre3「大」，但测试频道要推的是 pre3。
-            // 能对上列表里同一个 Release 就用它（带更新说明和下载地址），对不上就只要 tag。
+            boolean btagPre = btag.indexOf("pre") >= 0;
+            boolean bestPre = bestTag.indexOf("pre") >= 0;
+            boolean useBeta = false;
             if (listTop != null && btag.equals(listTop.optString("tag_name", ""))) {
-                best = listTop;
+                best = listTop;                     // 能对上就用带说明/地址的 Release 对象
                 bestTag = btag;
-            } else {
+            } else if (btagPre && !bestPre) {
+                useBeta = true;                     // 测试通道优先 pre：同号正式版不压 pre
+            } else if (btagPre && bestPre) {
+                useBeta = Semver.compare(btag, bestTag) > 0;   // 两个 pre 取新的，防旧缓存
+            } else if (!btagPre && !bestPre) {
+                useBeta = Semver.compare(btag, bestTag) > 0;
+            }
+            if (useBeta) {
                 try {
                     JSONObject o = new JSONObject();
                     o.put("tag_name", btag);
