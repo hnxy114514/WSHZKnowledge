@@ -1452,6 +1452,7 @@ public class MainActivity extends Activity {
             long tStart = System.currentTimeMillis();
             // 先试二进制缓存：命中就不用碰 JSON（换版本后自动失效）
             if (loadFromCache()) {
+                loadCustomSubjects();   // 缓存只有内置科目，自定义每次扫描目录
                 buildHits();
                 log("BOOT", "走缓存 " + (System.currentTimeMillis() - tStart) + "ms · 科目 " + subjects.size()
                         + " · 分组 " + allGroups.size() + " · 叶子 " + allHits.size());
@@ -1479,20 +1480,53 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             }
             long tHits = System.currentTimeMillis();
-            buildHits();
-            log("BOOT", "各科解析 " + cost + "| buildHits " + (System.currentTimeMillis() - tHits) + "ms");
-            // 流式解析的自检：这三个数必须和构建日志的「科目 9 / 分组 342 / 叶子 1572」一致
-            log("BOOT", "解析统计：科目 " + subjects.size() + " · 分组 " + allGroups.size()
-                    + " · 叶子 " + allHits.size());
+            log("BOOT", "各科解析 " + cost);
             // 万一解析逻辑出问题，宁可明确报错也不让用户对着空白主页发愣
-            if (subjects.isEmpty() || allHits.isEmpty()) {
+            if (subjects.isEmpty()) {
                 loadError = "知识库没读出来（科目 " + subjects.size() + "，条目 " + allHits.size() + "）";
             } else {
-                writeKbCache();          // 解析成功就落缓存，下次启动直接读
+                writeKbCache();          // 缓存只写内置科目；自定义每次扫描，避免导入后读到旧缓存
             }
+            loadCustomSubjects();
+            buildHits();
+            log("BOOT", "buildHits " + (System.currentTimeMillis() - tHits) + "ms");
+            log("BOOT", "解析统计：科目 " + subjects.size() + " · 分组 " + allGroups.size()
+                    + " · 叶子 " + allHits.size());
         } catch (Exception ex) {
             // 现在是在子线程读数据，不能直接弹 Toast（无 Looper），记下来回主线程再提示
             loadError = String.valueOf(ex.getMessage());
+        }
+    }
+
+    /** 扫描 files/custom/ 下的自定义科目（阶段 5 预埋）。
+     *  内置科目优先：同 key 的自定义文件被忽略；自定义文件不写进 kb_cache，每次启动重扫。 */
+    private void loadCustomSubjects() {
+        File dir = new File(getFilesDir(), "custom");
+        if (!dir.isDirectory()) return;
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+            public int compare(File x, File y) { return x.getName().compareTo(y.getName()); }
+        });
+        for (File f : fs) {
+            String fn = f.getName();
+            if (!fn.endsWith(".json") || "order.json".equals(fn)) continue;
+            try {
+                String txt = readFileQuiet(f);
+                if (txt == null || txt.length() == 0) continue;
+                JSONObject root = new JSONObject(txt);
+                JSONObject so = root.optJSONObject("subject");
+                if (so == null) continue;
+                String key = so.optString("s", fn.substring(0, fn.length() - 5));
+                if (key.length() == 0 || subjectMap.containsKey(key)) continue;   // 内置优先
+                so.put("s", key);
+                if (so.optString("name", "").length() == 0) so.put("name", key);
+                so.put("name", "自定义·" + so.optString("name"));
+                Subject s = parseSubject(so);
+                if (s.roots.isEmpty()) continue;
+                subjects.add(s);
+                subjectMap.put(s.key, s);
+            } catch (Exception ignored) { }
         }
     }
 
