@@ -9489,7 +9489,6 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         public void onClick(View v) {
                             vibrate();
-                            testScreenObj().render();
                             showScreen(S_TEST);
                         }
                     }), topGap(8));

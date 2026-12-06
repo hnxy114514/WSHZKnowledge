@@ -35,6 +35,7 @@ final class TestScreen {
     TestScreen(MainActivity a) { this.a = a; }
 
     void build() {
+        if (inner != null) return;      // 幂等：showScreen 的懒建和入口的 render 不能建两次
         OverScrollScrollView sc = new OverScrollScrollView(a);
         sc.setVerticalScrollBarEnabled(false);
         a.roundPadScroll(sc);
@@ -42,6 +43,7 @@ final class TestScreen {
         inner.setOrientation(LinearLayout.VERTICAL);
         sc.addView(inner);
         a.testScreen.addView(sc, a.lw());
+        render();
     }
 
     void render() {
