@@ -11605,9 +11605,14 @@ public class MainActivity extends Activity {
         if (!d.exists()) d.mkdirs();
         return d;
     }
-    File bookJson(String id) { return new File(dictDir(), id + ".json"); }
-    File bookIdx(String id) { return new File(dictDir(), id + ".idx"); }
-    File bookProg(String id) { return new File(dictDir(), id + ".prog"); }
+    private DictFiles dictFiles;
+    DictFiles dictFiles() {
+        if (dictFiles == null) dictFiles = new DictFiles(dictDir());
+        return dictFiles;
+    }
+    File bookJson(String id) { return dictFiles().json(id); }
+    File bookIdx(String id) { return dictFiles().idx(id); }
+    File bookProg(String id) { return dictFiles().prog(id); }
 
     // ================= 单词：发音与助记图 =================
 

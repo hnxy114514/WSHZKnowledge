@@ -540,35 +540,11 @@ final class WordCloud {
     private static int pushManifest(Context c, File dictDir, String e, String p,
                                     Map<String, Integer> learnedMap, JSONArray cleanup) {
         try {
-            JSONObject o = new JSONObject();
-            JSONObject learned = new JSONObject();
-            JSONArray books = new JSONArray();
-
-            for (Map.Entry<String, Integer> en : learnedMap.entrySet()) {
-                books.put(en.getKey());
-                learned.put(en.getKey(), en.getValue());
-            }
-            JSONObject ci = new JSONObject();
-            ci.put("last", prefs(c).getInt("word_ci_last", 0));
-            ci.put("streak", prefs(c).getInt("word_ci_streak", 0));
-            ci.put("hist", prefs(c).getString("word_ci_hist", ""));
-
-            o.put("v", 3);
-            // 今日统计：新词/复习数、今日新学词号、今日没记住清单（跨设备合并用）
-            JSONObject today = readToday(c);
-            if (today.length() > 0) o.put("today", today);
-            o.put("books", books);
-            o.put("learned", learned);
-            o.put("ci", ci);
-            // 学习节奏：每天新词数、每天复习上限（带修改时间，旧设置不覆盖新设置）
-            o.put("dailyNew", Rhythm.dailyNew(c));
-            o.put("dailyReview", Rhythm.dailyReview(c));
-            o.put("rhythmAt", prefs(c).getLong(Rhythm.K_AT, 0));
-            // 清空背诵记录的时间戳：另一台设备凭它把本地也清掉，避免又拉回旧进度
-            JSONObject cleared = localCleared(c);
-            if (cleared.length() > 0) o.put("clearedAt", cleared);
-            if (cleanup != null && cleanup.length() > 0) o.put("cleanup", cleanup);
-
+            JSONObject o = SyncPolicy.buildManifest(learnedMap, cleanup, readToday(c),
+                    prefs(c).getInt("word_ci_last", 0), prefs(c).getInt("word_ci_streak", 0),
+                    prefs(c).getString("word_ci_hist", ""),
+                    Rhythm.dailyNew(c), Rhythm.dailyReview(c),
+                    prefs(c).getLong(Rhythm.K_AT, 0), localCleared(c));
             return req("PUT", dirUrl(c) + MANIFEST, e, p, utf8(o.toString()), null);
         } catch (Throwable t) {
             return -1;

@@ -2,6 +2,13 @@
  "version": 1,
  "log": [
   {
+   "v": "4.3.4pre16",
+   "d": "12-06",
+   "items": [
+    "阶段 3 数据层第一刀：抽 SyncPolicy（清单纯构造）与 DictFiles（词书路径/.prog 读写），WordCloud/MainActivity 委托；新增 SyncPolicyTest/DictFilesTest（109 项全过）"
+   ]
+  },
+  {
    "v": "4.3.4pre15",
    "d": "12-06",
    "items": [
