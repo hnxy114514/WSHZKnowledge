@@ -27,6 +27,7 @@
 > 复核时间：2026-12-05（v4.2.11：背单词「清空背诵记录」现在会同步到云端——每本书记一个清除时间戳，谁清得晚按谁清，清完不会再被云端旧进度盖回来；今日数据变化时主页自动重绘；同步逻辑重整）
 > 复核时间：2026-12-05（v4.2.10：背单词今日数据（新词/复习/记住了/今天没记住的词）也云同步；主页今日行改成「新词 10/20 · 复习 10/20」+「记住 15/20（今天新学的）」）
 > 复核时间：2026-12-04（v4.2.9：背单词统计新增「记住了」——新词首见就点「认识」且没点过模糊/不认识算记住，之后复习点错移出）
+> 复核时间：2026-12-06（v4.3.4pre14：测试页重做——自动检查 17 项分组 + 结果历史（最近 10 次，单独页查看）+ 手动流程 3 项；科目 features 真正生效（Subject 解析 features、英语入口按 features 显示）；MainActivity.java 15131 行）
 > 复核时间：2026-12-06（v4.3.4pre8：科目按钮数据驱动——英语「背单词」由科目文件 features 声明，不再写死；语文「每日一句」入口独立到 assets/data/daily.json，不再塞在知识点树里；MainActivity.java 15151 行）
 > 复核时间：2026-12-06（v4.3.4pre6：阶段三——更新选版语义化 Semver / 今日队列 ReviewQueue / 学习节奏 Rhythm / 更新选版 UpdatePolicy 拆成纯逻辑模块并配桌面单测；MainActivity.java 15103 行）
 > 复核时间：2026-12-05（v4.2.13：同步合并统一走 mergeBook，所有分支先拉云端逐词合并再回写；
@@ -71,7 +72,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15151 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15131 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -91,7 +92,8 @@ WSHZKnowledge/
 │   │   │   ├── WordHomeScreen.java      背单词主页：今日任务/打卡/入口（366 行）
 │   │   │   ├── WordStudyScreen.java     背单词学习页：卡片/四选一/评分（685 行）
 │   │   │   ├── WordSearchScreen.java    搜单词页：离线多书 + 在线有道（951 行）
-│   │   │   ├── TestScreen.java          测试版快速测试页：自动冒烟 + 错误代码（236 行）
+│   │   │   ├── TestScreen.java          测试版快速测试页：分组检查 + 历史 + 手动流程（402 行）
+│   │   │   ├── TestHistory.java         测试结果历史（内存，最近 10 次，41 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   └── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   ├── assets/
@@ -685,7 +687,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端 **一个 Activity、多个 Java 文件**（v4.3.3 起背单词各页拆成独立文件）：
-`MainActivity.java`（15103 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
+`MainActivity.java`（15131 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、

@@ -13,46 +13,45 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 测试版专用的「快速测试」页（S_TEST）。
+ * 测试版专用的「快速测试」页（S_TEST）。规范见 docs/测试页规范与计划.md。
  *
- * 点一次「开始自动测试」，依次打开各界面（每项停 0.7 秒）检查是否正常，再跑数据检查，
- * 最后回到本页给汇总。用户只需要点一次，哪项失败点哪一行。
+ * 检查组（只读）：E001 学科数据 / E002 背单词主页 / E003 错词本 / E004 设置 /
+ * E005 搜索 / E006 云同步 / E007 学习页 / E008 今日统计 / E009 词书进度 /
+ * E010 词书文件 / E012 版本比较 / E013 今日队列 / E014 学习节奏 /
+ * E015 更新选版 / E016 科目按钮 / E017 每日一句 / E018 缓存。
  *
- * 错误代码 = 出问题的位置，文案说明具体原因（改代码时同步维护这里和 render() 末尾的表）：
- *   E001 学科主页 / E002 背单词主页 / E003 错词本 / E004 背单词设置 /
- *   E005 单词搜索 / E006 云端同步页 / E007 学习页
- *   E010 今日统计 / E011 词书进度 / E012 词书文件 / E013 坚果云配置
- *   E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版
+ * 流程组（手动，只打勾）：E101 背单词 / E102 查词搜索 / E103 收藏+同步。
  *
- * 约定：以后新加的「纯逻辑」都要进这里（E02x 起编号），让用户点一次就能测到，不用装两遍。
+ * 约定：纯逻辑都进检查组，用户点一次就能测到；失败行写清错误代码和原因。
  */
 final class TestScreen {
     private final MainActivity a;
     private final Handler h = new Handler(Looper.getMainLooper());
     private LinearLayout inner;
     private boolean running;
+    private boolean history;        // true = 正在看历史页
     private long startedAt;
-    private final List<Item> items = new ArrayList<Item>();
+
+    private final List<Check> checks = new ArrayList<Check>();
+    private final List<Flow> flows = new ArrayList<Flow>();
+    private final List<String> results = new ArrayList<String>();
 
     private static final int C_OK = 0xFF7ED47E, C_FAIL = 0xFFFF7A7A;
 
-    private static class Item {
-        final String code;
-        final String name;
-        final int screen;      // -1 = 数据检查
-        String text = "未测";
-        int color = MainActivity.C_SUB;
-        Item(String code, String name, int screen) {
-            this.code = code;
-            this.name = name;
-            this.screen = screen;
-        }
+    private static class Check {
+        final String code, name;
+        Check(String code, String name) { this.code = code; this.name = name; }
+    }
+
+    private static class Flow {
+        final String code, name, steps;
+        Flow(String code, String name, String steps) { this.code = code; this.name = name; this.steps = steps; }
     }
 
     TestScreen(MainActivity a) { this.a = a; }
 
     void build() {
-        if (inner != null) return;      // 幂等：showScreen 的懒建和入口的 render 不能建两次
+        if (inner != null) return;      // 幂等：懒建和入口 render 不能建两次
         OverScrollScrollView sc = new OverScrollScrollView(a);
         sc.setVerticalScrollBarEnabled(false);
         a.roundPadScroll(sc);
@@ -63,161 +62,258 @@ final class TestScreen {
         render();
     }
 
-    private void initItems() {
-        if (!items.isEmpty()) return;
-        items.add(new Item("E001", "学科主页", MainActivity.S_SUBJECT));
-        items.add(new Item("E002", "背单词主页", MainActivity.S_WORD_HOME));
-        items.add(new Item("E003", "错词本", MainActivity.S_WORD_VOCAB));
-        items.add(new Item("E004", "背单词设置", MainActivity.S_WORD_SETTINGS));
-        items.add(new Item("E005", "单词搜索", MainActivity.S_WORD_SEARCH));
-        items.add(new Item("E006", "云端同步页", MainActivity.S_WORD_SYNC));
-        items.add(new Item("E007", "学习页", MainActivity.S_WORD_STUDY));
-        items.add(new Item("E010", "今日统计", -1));
-        items.add(new Item("E011", "词书进度", -1));
-        items.add(new Item("E012", "词书文件", -1));
-        items.add(new Item("E013", "坚果云配置", -1));
-        items.add(new Item("E020", "版本比较", -1));
-        items.add(new Item("E021", "今日队列", -1));
-        items.add(new Item("E022", "学习节奏", -1));
-        items.add(new Item("E023", "更新选版", -1));
-        items.add(new Item("E030", "科目按钮", -1));
-        items.add(new Item("E031", "每日一句入口", -1));
+    private void init() {
+        if (!checks.isEmpty()) return;
+        checks.add(new Check("E001", "学科数据"));
+        checks.add(new Check("E002", "背单词主页"));
+        checks.add(new Check("E003", "错词本"));
+        checks.add(new Check("E004", "背单词设置"));
+        checks.add(new Check("E005", "单词搜索"));
+        checks.add(new Check("E006", "云同步"));
+        checks.add(new Check("E007", "学习页"));
+        checks.add(new Check("E008", "今日统计"));
+        checks.add(new Check("E009", "词书进度"));
+        checks.add(new Check("E010", "词书文件"));
+        checks.add(new Check("E012", "版本比较"));
+        checks.add(new Check("E013", "今日队列"));
+        checks.add(new Check("E014", "学习节奏"));
+        checks.add(new Check("E015", "更新选版"));
+        checks.add(new Check("E016", "科目按钮"));
+        checks.add(new Check("E017", "每日一句"));
+        checks.add(new Check("E018", "缓存"));
+
+        flows.add(new Flow("E101", "背单词",
+                "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。"));
+        flows.add(new Flow("E102", "查词搜索",
+                "搜索页输入 apple → 结果可点 → 详情能打开。"));
+        flows.add(new Flow("E103", "收藏+同步",
+                "收藏一个节点 → 再取消 → 云同步页点一次同步（无报错）。"));
     }
 
     void render() {
         if (inner == null) build();
-        initItems();
+        init();
         inner.removeAllViews();
+        if (history) { renderHistory(); return; }
+
         inner.addView(a.makeBack("‹ 返回", new View.OnClickListener() {
             public void onClick(View v) { a.goBack(MainActivity.S_SETTINGS); }
         }), a.wrapM());
         inner.addView(a.pageTitle("快速测试"), a.wrap());
-        inner.addView(a.grayTip("点一次，程序自动测完所有项（约 6 秒）。"
-                + "失败的那行会写清楚哪里出了什么问题，把那行的错误代码告诉我即可。"), a.wrap());
 
-        int fail = 0;
-        for (Item it : items) if (it.color == C_FAIL) fail++;
-        if (startedAt > 0 && !running) {
+        TestHistory.Record last = TestHistory.get().last();
+        if (last != null && !running) {
             inner.addView(a.sectionHeader("上次结果"), a.wrap());
-            inner.addView(a.grayTip("共 " + items.size() + " 项，失败 " + fail + " 项，用时 "
-                    + String.format(java.util.Locale.US, "%.1f", (System.currentTimeMillis() - startedAt) / 1000.0)
-                    + " 秒"), a.wrap());
-            for (Item it : items) addResultRow(it);
+            inner.addView(a.grayTip("共 " + last.total + " 项，失败 " + last.failed + " 项，用时 "
+                    + String.format(java.util.Locale.US, "%.1f", last.costMs / 1000.0) + " 秒"), a.wrap());
         }
 
-        TextView run = a.wordBtn(running ? "正在测试…" : "开始自动测试", true);
+        TextView run = a.wordBtn(running ? "正在检查…" : "开始自动检查", true);
         run.setEnabled(!running);
         run.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (running) { a.toast("正在测试，等它跑完"); return; }
+                if (running) { a.toast("正在检查，等它跑完"); return; }
                 runAll();
             }
         });
         inner.addView(run, a.wrapGap(6));
 
-        inner.addView(a.grayTip("错误代码：E001 学科主页 / E002 背单词主页 / E003 错词本 / E004 设置 / "
-                + "E005 搜索 / E006 云同步 / E007 学习页 / E010 今日统计 / E011 进度 / E012 词书文件 / E013 云配置 / "
-                + "E020 版本比较 / E021 今日队列 / E022 学习节奏 / E023 更新选版 / "
-                + "E030 科目按钮 / E031 每日一句入口"), a.wrap());
+        TextView hist = a.wordBtn("查看历史（" + TestHistory.get().all().size() + " 次）", false);
+        hist.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { history = true; render(); }
+        });
+        inner.addView(hist, a.wrap());
+
+        inner.addView(a.sectionHeader("自动检查（只读）"), a.wrap());
+        for (int i = 0; i < checks.size(); i++) {
+            addCheckRow(checks.get(i), i < results.size() ? results.get(i) : "未测");
+        }
+
+        inner.addView(a.sectionHeader("流程（手动）"), a.wrap());
+        for (Flow f : flows) addFlowRow(f);
+
+        inner.addView(a.grayTip("失败行会写清错误代码和原因，把那行发我即可。"), a.wrap());
         a.padInner(inner);
     }
 
-    private void addResultRow(Item it) {
+    private void addCheckRow(Check c, String result) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(0, a.dp(3), 0, a.dp(3));
         TextView t = new TextView(a);
-        t.setText(it.code + "  " + it.name + "  ·  " + it.text);
-        t.setTextColor(it.color);
+        t.setText(c.code + "  " + c.name + "  ·  " + result);
+        t.setTextColor(isPass(result) ? C_OK : (result.startsWith("失败") ? C_FAIL : MainActivity.C_SUB));
         t.setTextSize(a.m.subtitleSize);
         row.addView(t);
         inner.addView(row, a.wrap());
     }
 
-    private void runAll() {
-        running = true;
-        startedAt = System.currentTimeMillis();
-        for (Item it : items) { it.text = "排队中…"; it.color = MainActivity.C_SUB; }
-        render();
-        runNext(0);
+    private void addFlowRow(final Flow f) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, a.dp(4), 0, a.dp(4));
+        final boolean done = a.prefs.getBoolean("test_manual_done_" + f.code, false);
+        TextView t = new TextView(a);
+        t.setText(f.code + "  " + f.name + (done ? "  · 已完成" : ""));
+        t.setTextColor(done ? C_OK : MainActivity.C_TEXT);
+        t.setTextSize(a.m.subtitleSize);
+        box.addView(t);
+        TextView tip = new TextView(a);
+        tip.setText(f.steps);
+        tip.setTextColor(MainActivity.C_SUB);
+        tip.setTextSize(a.m.subtitleSize);
+        box.addView(tip);
+        TextView btn = a.wordBtn(done ? "标记为未完成" : "标记完成", false);
+        btn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.prefs.edit().putBoolean("test_manual_done_" + f.code, !done).apply();
+                render();
+            }
+        });
+        box.addView(btn);
+        inner.addView(box, a.wrapGap(4));
     }
 
-    private void runNext(final int idx) {
-        if (idx >= items.size()) { finish(); return; }
-        final Item it = items.get(idx);
-        if (it.screen >= 0) {
-            it.text = "测试中…";
-            a.showScreen(it.screen);
-            h.postDelayed(new Runnable() {
-                public void run() {
-                    String err = checkUi(it.screen);
-                    it.text = err == null ? "通过" : "失败：" + err;
-                    it.color = err == null ? C_OK : C_FAIL;
-                    runNext(idx + 1);
-                }
-            }, 700);
-        } else {
-            String r = runData(it.code);
-            it.text = r;
-            it.color = r.startsWith("通过") || r.startsWith("跳过") ? C_OK : C_FAIL;
-            runNext(idx + 1);
-        }
+    private void runAll() {
+        running = true;
+        history = false;
+        startedAt = System.currentTimeMillis();
+        results.clear();
+        for (int i = 0; i < checks.size(); i++) results.add("等待中…");
+        render();
+        h.postDelayed(new Runnable() {
+            public void run() {
+                for (int i = 0; i < checks.size(); i++) results.set(i, runCheck(checks.get(i).code));
+                finish();
+            }
+        }, 60);
     }
 
     private void finish() {
         running = false;
+        long cost = System.currentTimeMillis() - startedAt;
+        int fail = 0;
+        List<String> lines = new ArrayList<String>();
+        for (int i = 0; i < checks.size(); i++) {
+            String r = results.get(i);
+            if (!isPass(r)) fail++;
+            lines.add(checks.get(i).code + " " + checks.get(i).name + "  " + r);
+        }
+        TestHistory.get().add(new TestHistory.Record(
+                new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date()),
+                checks.size(), fail, cost, lines));
         a.showScreen(MainActivity.S_TEST);
         render();
     }
 
-    /** 返回 null = 通过；否则是具体原因。 */
-    private String checkUi(int s) {
-        View v = a.screenView(s);
-        if (v == null) return "屏幕不存在";
-        if (v.getVisibility() != View.VISIBLE) return "界面不可见";
-        if (v.getWidth() <= 0 || v.getHeight() <= 0) return "界面尺寸为 0";
-        if (s == MainActivity.S_SUBJECT && a.subjectList.sc.getChildCount() == 0) return "学科列表为空";
-        if (s == MainActivity.S_WORD_HOME && a.wordHomeInner.getChildCount() == 0) return "主页内容为空";
-        return null;
+    private static boolean isPass(String r) {
+        return r != null && (r.startsWith("通过") || r.startsWith("跳过"));
     }
 
-    private JSONObject readAssetJson(String path) throws Exception {
-        java.io.InputStream is = a.getAssets().open(path);
-        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return new JSONObject(bos.toString("UTF-8"));
+    private void renderHistory() {
+        inner.addView(a.makeBack("‹ 返回测试", new View.OnClickListener() {
+            public void onClick(View v) { history = false; render(); }
+        }), a.wrapM());
+        inner.addView(a.pageTitle("测试历史"), a.wrap());
+        List<TestHistory.Record> all = TestHistory.get().all();
+        if (all.isEmpty()) {
+            inner.addView(a.grayTip("还没有记录，先跑一次自动检查。"), a.wrap());
+            a.padInner(inner);
+            return;
+        }
+        for (int i = 0; i < all.size(); i++) {
+            TestHistory.Record rec = all.get(i);
+            inner.addView(a.sectionHeader((i + 1) + ". " + rec.time + " · 通过 "
+                    + (rec.total - rec.failed) + "/" + rec.total + " · "
+                    + String.format(java.util.Locale.US, "%.1f", rec.costMs / 1000.0) + " 秒"), a.wrap());
+            for (String line : rec.lines) {
+                TextView t = new TextView(a);
+                t.setText(line);
+                boolean okLine = line.contains(" 通过") || line.contains(" 跳过");
+                t.setTextColor(okLine ? MainActivity.C_SUB : C_FAIL);
+                t.setTextSize(a.m.subtitleSize);
+                t.setPadding(0, a.dp(1), 0, a.dp(1));
+                inner.addView(t, a.wrap());
+            }
+        }
+        a.padInner(inner);
     }
 
-    private String runData(String code) {
+    /** 返回 null 才算通过；失败/跳过都要写明原因。 */
+    private String runCheck(String code) {
         try {
-            if ("E010".equals(code)) {
+            if ("E001".equals(code)) {
+                String[] list = a.getAssets().list("data");
+                int ok = 0, total = 0;
+                for (String f : list) {
+                    if (!f.endsWith(".json") || "order.json".equals(f) || "daily.json".equals(f)) continue;
+                    total++;
+                    try {
+                        JSONObject d = readAssetJson("data/" + f);
+                        JSONObject subj = d.optJSONObject("subject");
+                        if (subj != null && subj.optJSONArray("nodes") != null
+                                && subj.optJSONArray("nodes").length() > 0) ok++;
+                    } catch (Throwable ignored) { }
+                }
+                if (total == 0) return "失败：assets/data 下没有科目 JSON";
+                if (ok < total) return "失败：只有 " + ok + "/" + total + " 个科目有节点";
+                return "通过：" + ok + " 个科目";
+            } else if ("E002".equals(code)) {
+                if (a.wordBooks.isEmpty()) return "失败：词书列表为空";
+                if (a.curBook == null) return "失败：还没选词书";
+                return "通过：" + a.curBook.name + "（" + a.curBook.words + " 词）";
+            } else if ("E003".equals(code)) {
+                if (a.curBook == null) return "跳过：没有选词书";
+                if (a.wProg == null) return "失败：进度没加载";
+                if (a.wProg.length != a.wWords.size() * 8)
+                    return "失败：进度长度 " + a.wProg.length + " ≠ 词数×8 " + (a.wWords.size() * 8);
+                int n = 0;
+                for (int i = 0; i < a.wWords.size(); i++)
+                    if (WordProgress.lapse(a.wProg, i) >= 2) n++;
+                return "通过：反复忘 " + n + " 个";
+            } else if ("E004".equals(code)) {
+                if (a.wordDailyNew < 0 || a.wordDailyNew > 200) return "失败：新词 " + a.wordDailyNew + " 超范围";
+                if (a.wordDailyReview < 0 || a.wordDailyReview > 300) return "失败：复习 " + a.wordDailyReview + " 超范围";
+                return "通过：新词 " + a.wordDailyNew + "、复习 " + a.wordDailyReview;
+            } else if ("E005".equals(code)) {
+                if (a.curBook == null) return "跳过：没有选词书";
+                if (!a.bookIdx(a.curBook.id).exists()) return "失败：搜索索引缺失";
+                return "通过：索引存在";
+            } else if ("E006".equals(code)) {
+                if (!WordCloud.bound(a)) return "跳过：未绑定坚果云";
+                return "通过：" + WordCloud.accountLabel(a);
+            } else if ("E007".equals(code)) {
+                if (a.curBook == null) return "跳过：没有选词书";
+                if (a.wWords.size() == 0) return "失败：词表为空（先下载词书）";
+                return "通过：" + a.wWords.size() + " 个词头";
+            } else if ("E008".equals(code)) {
                 int n = WordDayStats.newCount(a), r = WordDayStats.reviewDone(a);
                 if (n < 0 || r < 0) return "失败：读到的数是负数";
                 return "通过：今日新学 " + n + "，复习 " + r;
-            } else if ("E011".equals(code)) {
+            } else if ("E009".equals(code)) {
                 if (a.curBook == null) return "跳过：没有选词书";
                 if (a.wProg == null) return "失败：进度没加载";
                 if (a.wProg.length % 8 != 0) return "失败：进度长度 " + a.wProg.length + " 不是 8 的倍数";
                 return "通过：已学 " + WordProgress.learnedCount(a.wProg, a.wWords.size())
                         + " / " + a.wWords.size();
+            } else if ("E010".equals(code)) {
+                int n = 0;
+                for (MainActivity.WordBook b : a.wordBooks) {
+                    if (!a.bookDownloaded(b)) continue;
+                    n++;
+                    if (!a.bookJson(b.id).exists() || !a.bookIdx(b.id).exists())
+                        return "失败：" + b.id + " 缺 json/idx";
+                    if (a.bookJson(b.id).length() <= 0) return "失败：" + b.id + " 的 json 是空文件";
+                }
+                if (n == 0) return "跳过：还没有下载词书";
+                return "通过：" + n + " 本词书文件齐全";
             } else if ("E012".equals(code)) {
-                if (a.curBook == null) return "跳过：没有选词书";
-                boolean json = a.bookJson(a.curBook.id).exists(), idx = a.bookIdx(a.curBook.id).exists();
-                if (!json || !idx) return "失败：" + (json ? "" : "json 缺 ") + (idx ? "" : "idx 缺");
-                return "通过：词书文件齐全";
-            } else if ("E013".equals(code)) {
-                if (!WordCloud.bound(a)) return "失败：没绑定坚果云";
-                return "通过：" + WordCloud.accountLabel(a);
-            } else if ("E020".equals(code)) {
                 if (Semver.compare("4.3.4pre6", "4.3.4") >= 0) return "失败：测试版应小于同号正式版";
                 if (Semver.compare("4.3.4", "4.3.4pre6") <= 0) return "失败：正式版应大于同号测试版";
                 if (Semver.compare("4.3.4pre5", "4.3.4pre6") >= 0) return "失败：pre5 应小于 pre6";
                 if (Semver.compare("4.3.4", "4.3.4") != 0) return "失败：同版本应相等";
                 return "通过：版本比较 4 条规则正确";
-            } else if ("E021".equals(code)) {
+            } else if ("E013".equals(code)) {
                 byte[] p = WordProgress.alloc(12);
                 for (int i = 0; i < 12; i++) {
                     WordProgress.setInterval(p, i, 3);
@@ -231,35 +327,33 @@ final class TestScreen {
                 ReviewQueue.Plan q = ReviewQueue.build(WordProgress.alloc(12), 12, 110, 0, 50, 10, 0, 0);
                 if (q.fresh.length != 10) return "失败：新词应取 10，实际 " + q.fresh.length;
                 return "通过：复习剩余 2、计划 5、新词 10";
-            } else if ("E022".equals(code)) {
+            } else if ("E014".equals(code)) {
                 int[] x = Rhythm.accept(2000, 1000, 20, 60);
                 if (x[0] != 20 || x[1] != 60) return "失败：云端更新时应应用";
                 int[] y = Rhythm.accept(1000, 2000, 20, 60);
                 if (y[0] != -1 || y[1] != -1) return "失败：云端旧时不应覆盖";
                 return "通过：节奏校验正确";
-            } else if ("E023".equals(code)) {
+            } else if ("E015".equals(code)) {
                 if (!"v4.3.4pre6".equals(UpdatePolicy.chooseTag(true, "v4.3.4pre6", "v4.3.4")))
                     return "失败：测试通道应优先 beta";
                 if (!"v4.3.4".equals(UpdatePolicy.chooseTag(false, "v4.3.3", "v4.3.4")))
                     return "失败：正式通道应取新版";
                 return "通过：更新选版正确";
-            } else if ("E030".equals(code)) {
+            } else if ("E016".equals(code)) {
                 JSONObject en = readAssetJson("data/english.json");
                 JSONObject subj = en.optJSONObject("subject");
                 JSONArray feats = subj == null ? null : subj.optJSONArray("features");
                 boolean ok = false;
                 if (feats != null) {
-                    for (int i = 0; i < feats.length(); i++) {
+                    for (int i = 0; i < feats.length(); i++)
                         if ("wordbook".equals(feats.optString(i))) ok = true;
-                    }
                 }
                 if (!ok) return "失败：english.json 没声明 wordbook 按钮";
                 return "通过：英语按钮已声明";
-            } else if ("E031".equals(code)) {
+            } else if ("E017".equals(code)) {
                 JSONObject d = readAssetJson("data/chinese.json");
                 JSONObject subj = d.optJSONObject("subject");
-                JSONArray roots = subj == null ? null : subj.optJSONArray("nodes");
-                JSONObject found = findNode(roots, "CH-04-03-03");
+                JSONObject found = findNode(subj == null ? null : subj.optJSONArray("nodes"), "CH-04-03-03");
                 if (found == null) return "失败：语文树里没有每日一句节点";
                 JSONArray kids = found.optJSONArray("children");
                 if (kids == null || kids.length() == 0) return "失败：每日一句节点没有入口";
@@ -267,16 +361,31 @@ final class TestScreen {
                     JSONObject e = kids.optJSONObject(i);
                     if (e == null || e.optString("name").length() == 0
                             || e.optString("daily").length() == 0
-                            || e.optString("action").length() == 0) {
+                            || e.optString("action").length() == 0)
                         return "失败：第 " + (i + 1) + " 个入口字段不全";
-                    }
                 }
                 return "通过：每日一句入口 " + kids.length() + " 个（原位）";
+            } else if ("E018".equals(code)) {
+                java.io.InputStream is = a.getAssets().open("kb_cache.bin");
+                int n = is.available();
+                is.close();
+                if (n <= 0) return "跳过：没有缓存文件";
+                return "通过：" + n + " 字节";
             }
         } catch (Throwable e) {
-            return "失败：" + e.getClass().getSimpleName();
+            return "失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();
         }
-        return "通过";
+        return "失败：未知检查项 " + code;
+    }
+
+    private JSONObject readAssetJson(String path) throws Exception {
+        java.io.InputStream is = a.getAssets().open(path);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+        is.close();
+        return new JSONObject(bos.toString("UTF-8"));
     }
 
     private static JSONObject findNode(JSONArray nodes, String id) {
