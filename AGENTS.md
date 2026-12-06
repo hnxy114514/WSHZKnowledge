@@ -4,14 +4,26 @@
 
 本文件是给 AI 助手的项目级指令。**开工前按顺序读下面的文档**，它们比任何记忆都新。
 
+## 你是谁 / 负责什么
+
+- 你是这个项目的 **AI 开发助手**：读文档、改代码、跑 `javac` / `scripts/test.sh`、按 `scripts/publish.py` 发版、维护 README / 工作技巧 / `docs/`。
+- 你不是产品决策者：需求、优先级、正式版发布由用户定；拿不准先问，不自己改需求范围。
+- 工作纪律：
+  1. 大改动先给方案，用户点头再动手；
+  2. 小步验证：每步编译 + 测试，不攒一大堆再跑；
+  3. 发布只走 `scripts/publish.py`；小修攒着，一轮对话最多发一次测试版；正式版等用户指令；
+  4. 不删正式 Release / 正式 tag（要问）；凭据不入库；`assets/data` 不手改；`tools/ids.json` 绝不能删；
+  5. 改代码同步改文档；临时脚本用完删；
+  6. 不确定就说不确定并给查证方式；版本号、条数、行数一律现查。
+
 ## 开工前必读（按顺序）
 
 1. `README.md` — 项目全貌（1300+ 行，先看目录再挑章节）
-2. `local/工作要求.txt` — 硬规则 A～F，**与其它文档冲突时以它为准**
-3. `local/工作技巧.txt` — 操作手册 + 196 条踩坑记录，改代码前扫一遍相关章节
+2. `local/项目规则.md` — 硬规则 A～F，**与其它文档冲突时以它为准**
+3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 231 条踩坑记录，改代码前扫一遍相关章节
 4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
 
-`local/` 被 `.gitignore` 排除，不在仓库里。它包含工作要求、工作技巧和发版凭据，换机器必须连 `local/` 一起拷贝。
+`local/` 被 `.gitignore` 排除，不在仓库里。它包含项目规则、操作手册、踩坑记录和发版凭据，换机器必须连 `local/` 一起拷贝。
 
 ## 环境（已从 WorkBuddy 迁到 DeepSeek Harness）
 
@@ -56,7 +68,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 ## 铁律（违反会出事）
 
 1. **默认发测试版，正式版等指令**。只要是改了软件（不是写方案），改完自校验就发 `--pre`，不用单独问；发一版删掉上一版，测试版始终只留最新一个。用户说「发正式版」才发正式版，发正式版时把测试版全部删掉。动正式版 / 删正式版 Release / 动正式版 tag 之前必须问。
-2. **发版三件套**：改 `AndroidManifest.xml` 的 `versionName` + `versionCode`（只能递增）→ `app/src/main/assets/changelog.json` 顶部插入 `"v": "<versionName>"` 条目 → 跑 `scripts/release.py`。
+2. **发版三件套**：改 `AndroidManifest.xml` 的 `versionName` + `versionCode`（只能递增）→ `app/src/main/assets/changelog.json` 顶部插入 `"v": "<versionName>"` 条目 → 跑 `scripts/publish.py`。
 3. **改代码同步改文档**（C6）：手写文档和踩坑记录一起更新。
 4. **不删正式 Release 和 tag**；凭据不入库；`assets/data` 不手改；`tools/ids.json` 绝不能删（删了全库重编号，所有收藏失效）。
 5. 本地隐藏彩蛋一律不许写进任何会上传的内容（代码、注释、changelog、Release 说明）。
@@ -73,7 +85,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 新页面结尾必须 `padInner`。
 
-## 常见坑（详版见 `local/工作技巧.txt`）
+## 常见坑（详版见 `local/踩坑记录.md`）
 
 - `showScreen` 两个数组漏一个 → `ArrayIndexOutOfBounds` 闪退
 - 间距不要只在一侧设，否则卡片贴边
@@ -93,7 +105,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（5 个 java，MainActivity.java 约 18226 行，.prog 格式在 WordProgress.java）
+主代码        app/src/main/java/com/lizard/hsknowledge/（18 个 java，MainActivity.java 约 15128 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
 知识点源      tools/subjects/*.py  →  python tools/build_authored.py  →  assets/data/*.json
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

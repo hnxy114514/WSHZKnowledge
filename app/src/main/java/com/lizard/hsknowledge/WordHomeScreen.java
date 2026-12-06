@@ -200,6 +200,13 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+        // 第一轮背完后才出现的小字：长按能再来一轮（放按钮下面，不塞进按钮里）
+        if (allDone) {
+            String tip = noMore
+                    ? "今天 3 轮背完了 · 明天再来"
+                    : "长按「开始背单词」可再来一轮（今天已 " + rounds + "/3 轮）";
+            a.wordHomeInner.addView(a.grayTip(tip), a.wrap());
+        }
 
         // 只复习：独立入口，只做到期的词，不掺新词；最多做到「每天复习」上限
         final int dueNow = ready ? a.countDue() : 0;
