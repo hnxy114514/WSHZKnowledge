@@ -6893,7 +6893,7 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.END);
         TextView b = new TextView(this);
         b.setText("问 AI");
-        b.setTextSize(m.subtitleSize - 1f);
+        b.setTextSize(Math.max(8f * uiScale, m.subtitleSize - 1f));
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(0xFFFFFFFF);
         b.setBackgroundDrawable(pill(0xFF2B7FB8));
@@ -6905,7 +6905,9 @@ public class MainActivity extends Activity {
                 openAiRef(fScene, fLabel, provider.get(), subjectTpl);
             }
         });
-        LinearLayout.LayoutParams lp = wrap();
+        // 宽度包住文字，不能给 MATCH_PARENT（wrap() 是整行宽，会把按钮拉满）
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(6);
         row.addView(b, lp);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
