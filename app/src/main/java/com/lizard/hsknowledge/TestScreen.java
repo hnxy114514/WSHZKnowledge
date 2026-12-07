@@ -93,6 +93,7 @@ final class TestScreen {
         checks.add(new Check("E020", "AI 请求体"));
         checks.add(new Check("E021", "AI 关键词"));
         checks.add(new Check("E022", "AI 聊天页"));
+        checks.add(new Check("E023", "问 AI 场景"));
 
         flows.add(new Flow("E101", "背单词",
                 "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。",
@@ -512,6 +513,17 @@ final class TestScreen {
                         || !AiClient.parseSseLine("data: [DONE]").done) return "失败：SSE 解析不对";
                 if (!"auth".equals(AiClient.classifyHttp(401))) return "失败：错误分类不对";
                 return "通过：聊天页/SSE/错误分类正确";
+            } else if ("E023".equals(code)) {
+                String[] scenes = {AiScene.KNOWLEDGE, AiScene.TRANSLATION, AiScene.EXAMPLE, AiScene.WORD, AiScene.SENTENCE};
+                int ok = 0;
+                for (String s : scenes) if (AiScene.defaultTemplate(s).length() > 0) ok++;
+                if (ok != scenes.length) return "失败：场景模板不全（" + ok + "/" + scenes.length + "）";
+                java.util.Map<String, String> v = AiScene.vars(AiScene.KNOWLEDGE, "1.3 等比数列", "数学", "数列", "正文",
+                        null, null, null, null, null, null, null, null);
+                String ref = AiScene.render(AiScene.defaultTemplate(AiScene.KNOWLEDGE), v);
+                if (!ref.contains("1.3 等比数列") || !ref.contains("正文")) return "失败：引用没有展开";
+                if (a.curSubject == null) return "失败：当前科目为空";
+                return "通过：" + ok + " 个场景模板可用，引用展开正常";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();

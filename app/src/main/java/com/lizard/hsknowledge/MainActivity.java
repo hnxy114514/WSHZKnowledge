@@ -235,6 +235,8 @@ public class MainActivity extends Activity {
         List<Node> roots = new ArrayList<Node>();
         /** 科目特性（wordbook/translation/examples/daily），由数据声明，不在代码里写死科目 id。 */
         final java.util.Set<String> features = new java.util.HashSet<String>();
+        /** 科目 AI 模板（可选）：覆盖场景默认模板，只做补充，不修改系统规则。 */
+        String aiTemplate;
     }
 
     final List<Subject> subjects = new ArrayList<Subject>(16);
@@ -1096,6 +1098,7 @@ public class MainActivity extends Activity {
                 s.name = rStr(in);
                 int fn = in.readInt();
                 for (int k = 0; k < fn; k++) s.features.add(rStr(in));
+                s.aiTemplate = rStr(in);
                 int roots = in.readInt();
                 for (int j = 0; j < roots; j++) s.roots.add(readNodeFromCache(in, null, s));
                 subjects.add(s);
@@ -1184,6 +1187,7 @@ public class MainActivity extends Activity {
                 wStr(out, s.name);
                 out.writeInt(s.features.size());
                 for (String f : s.features) wStr(out, f);
+                wStr(out, s.aiTemplate == null ? "" : s.aiTemplate);
                 out.writeInt(s.roots.size());
                 for (Node n : s.roots) writeNodeToCache(out, n);
             }
@@ -1343,6 +1347,7 @@ public class MainActivity extends Activity {
         s.name = so.optString("name", s.key);
         JSONArray fs = so.optJSONArray("features");
         if (fs != null) for (int i = 0; i < fs.length(); i++) s.features.add(fs.optString(i));
+        s.aiTemplate = so.optString("aiTemplate", "");
         JSONArray ns = so.optJSONArray("nodes");
         if (ns != null) {
             for (int j = 0; j < ns.length(); j++) {
@@ -2763,6 +2768,16 @@ public class MainActivity extends Activity {
         dailyOrigin.setGravity(Gravity.CENTER);
         dailyOrigin.setPadding(0, dp(9), 0, 0);
         dailyCardBox.addView(dailyOrigin, wrap());
+        addAiRow(dailyCardBox, AiScene.SENTENCE, "每日一句", new AiVars() {
+            public java.util.Map<String, String> get() {
+                String cur = currentDailyText();
+                String sentence = cur;
+                int cut = cur.indexOf('\n');
+                if (cut >= 0) sentence = cur.substring(0, cut);
+                return AiScene.vars(AiScene.SENTENCE, null, null, null, null, null, null, null, null,
+                        null, null, null, sentence);
+            }
+        }, curSubject == null ? null : curSubject.aiTemplate);
         dailyList.addHead(dailyCardBox);
         dailyCardBox.setVisibility(View.GONE);
 
@@ -6862,6 +6877,65 @@ public class MainActivity extends Activity {
         openDetailCards(title, cards, path, back, img, extras, id);
     }
 
+    /** 「问 AI」的待发上下文：点正文卡按钮时记为引用，进聊天页，用户输入问题后才发送。 */
+    JSONObject aiPendingContext;
+
+    /** 动态取变量的场景（每日一句这类内容会变的页面用）。 */
+    interface AiVars { java.util.Map<String, String> get(); }
+
+    /** 在卡片底部加一行「问 AI」（靠右，蓝色胶囊，形制同译文/例题按钮）。 */
+    void addAiRow(LinearLayout card, String scene, String label, AiVars provider, final String subjectTpl) {
+        final String fScene = scene, fLabel = label;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END);
+        TextView b = new TextView(this);
+        b.setText("问 AI");
+        b.setTextSize(m.subtitleSize);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(0xFFFFFFFF);
+        b.setBackgroundDrawable(pill(0xFF2B7FB8));
+        b.setPadding(dp(8), dp(4), dp(8), dp(4));
+        b.setGravity(Gravity.CENTER);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                openAiRef(fScene, fLabel, provider.get(), subjectTpl);
+            }
+        });
+        LinearLayout.LayoutParams lp = wrap();
+        lp.topMargin = dp(6);
+        row.addView(b, lp);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(8);
+        card.addView(row, rlp);
+    }
+
+    void addAiRow(LinearLayout card, String scene, String label,
+                  final java.util.Map<String, String> vars, String subjectTpl) {
+        addAiRow(card, scene, label, new AiVars() {
+            public java.util.Map<String, String> get() { return vars; }
+        }, subjectTpl);
+    }
+
+    /** 记下引用上下文并进聊天页；用户输入问题后才发送。 */
+    void openAiRef(String scene, String label, java.util.Map<String, String> vars, String subjectTpl) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("scene", scene);
+            o.put("label", label == null ? "" : label);
+            JSONObject v = new JSONObject();
+            if (vars != null) {
+                for (java.util.Map.Entry<String, String> e : vars.entrySet()) v.put(e.getKey(), e.getValue());
+            }
+            o.put("vars", v);
+            o.put("template", AiScene.template(scene, subjectTpl));
+            aiPendingContext = o;
+        } catch (Throwable ignored) { }
+        showScreen(S_AI_CHAT);
+    }
+
     /** 详情页主体：反馈详情这类要用多张带标签的卡片，所以卡片由调用方给定。 */
     private void openDetailCards(String title, List<Card> cards, String path, int back, String img,
                                  List<ExtraBlock> extras, String id) {
@@ -6920,7 +6994,10 @@ public class MainActivity extends Activity {
             empty.setGravity(Gravity.CENTER);
             detailInner.addView(empty, wrap());
         } else {
-            for (Card s : cards) {
+            StringBuilder allBody = new StringBuilder();
+            for (int ci = 0; ci < cards.size(); ci++) {
+                Card s = cards.get(ci);
+                allBody.append(s.body == null ? "" : s.body).append('\n');
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(dp(11), dp(9), dp(11), dp(9));
@@ -6953,6 +7030,14 @@ public class MainActivity extends Activity {
                 body.setTextColor(C_TEXT);
                 body.setLineSpacing(dp(3), 1.25f);
                 card.addView(body, wrap());
+
+                if (ci == cards.size() - 1) {
+                    java.util.Map<String, String> vars = AiScene.vars(AiScene.KNOWLEDGE,
+                            title, curSubject == null ? "" : curSubject.name, lastPath,
+                            allBody.toString(), null, null, null, null, null, null, null, null);
+                    addAiRow(card, AiScene.KNOWLEDGE, title, vars,
+                            curSubject == null ? null : curSubject.aiTemplate);
+                }
 
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -7048,6 +7133,22 @@ public class MainActivity extends Activity {
                 card.addView(body, wrap());
                 first = false;
             }
+
+            String scene = (b.name != null && b.name.indexOf("译") >= 0) ? AiScene.TRANSLATION : AiScene.EXAMPLE;
+            StringBuilder sb = new StringBuilder();
+            String src = "", dst = "", q = "", aa = "";
+            for (ExtraLine ln : it.lines) {
+                if (ln.tag != null && ln.tag.indexOf("原") >= 0) src = ln.text;
+                if (ln.tag != null && ln.tag.indexOf("译") >= 0) dst = ln.text;
+                if (ln.tag != null && ln.tag.indexOf("题干") >= 0) q = ln.text;
+                if (ln.tag != null && ln.tag.indexOf("解析") >= 0) aa = ln.text;
+                sb.append(ln.text).append('\n');
+            }
+            java.util.Map<String, String> vars = AiScene.vars(scene, title,
+                    curSubject == null ? "" : curSubject.name, title, sb.toString(), src, dst, q, aa,
+                    null, null, null, null);
+            addAiRow(card, scene, title + " · " + b.name, vars,
+                    curSubject == null ? null : curSubject.aiTemplate);
 
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -11586,6 +11687,39 @@ public class MainActivity extends Activity {
                 try { d.dismiss(); } catch (Throwable ignored) { }
             }
         });
+
+        // 「问 AI」：引用单词 + 释义，关掉弹窗进聊天页
+        TextView ai = new TextView(this);
+        ai.setText("问 AI");
+        ai.setTextSize(m.subtitleSize);
+        ai.setTypeface(Typeface.DEFAULT_BOLD);
+        ai.setTextColor(0xFFFFFFFF);
+        ai.setBackgroundDrawable(pill(0xFF2B7FB8));
+        ai.setPadding(dp(8), dp(4), dp(8), dp(4));
+        ai.setGravity(Gravity.CENTER);
+        ai.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                try { d.dismiss(); } catch (Throwable ignored) { }
+                StringBuilder mean = new StringBuilder();
+                if (lines != null) {
+                    for (String line : lines) {
+                        if (line != null && line.length() > 0) mean.append(line).append('\n');
+                    }
+                }
+                java.util.Map<String, String> vars = AiScene.vars(AiScene.WORD, head, "", "",
+                        null, null, null, null, null, head, mean.toString(), "", null);
+                openAiRef(AiScene.WORD, head, vars, null);
+            }
+        });
+        LinearLayout aiRow = new LinearLayout(this);
+        aiRow.setOrientation(LinearLayout.HORIZONTAL);
+        aiRow.setGravity(Gravity.END);
+        aiRow.addView(ai, wrap());
+        LinearLayout.LayoutParams airp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        airp.topMargin = dp(6);
+        outer.addView(aiRow, airp);
 
         tuneDialogWindow(d);   // 必须 show() 之前
         d.show();

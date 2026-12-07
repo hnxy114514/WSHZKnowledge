@@ -311,6 +311,34 @@ final class AiChatScreen {
         }, 260);
     }
 
+    /** 引用条：进聊天页时显示「来自《X》」，发一条消息后消失。 */
+    private View chatRefBar() {
+        LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(a);
+        String label = a.aiPendingContext == null ? "" : a.aiPendingContext.optString("label", "");
+        t.setText("来自《" + label + "》");
+        t.setTextSize(a.chatTinySize());
+        t.setTextColor(a.C_SUB);
+        t.setPadding(a.dp(4), 0, a.dp(4), 0);
+        bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView x = new TextView(a);
+        x.setText("×");
+        x.setTextSize(a.chatBarSize());
+        x.setTextColor(a.C_SUB);
+        x.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
+        x.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.aiPendingContext = null;
+                renderAiChat();
+            }
+        });
+        bar.addView(x, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return bar;
+    }
+
     /** 重画整页：消息不多，整页重建比局部更新更不容易出错。 */
     void renderAiChat() {
         if (aiChatInner == null) return;
@@ -324,6 +352,7 @@ final class AiChatScreen {
         chatRelatedBoxes.clear();
         aiChatInner.removeAllViews();
         aiChatInner.addView(chatTopBar(), a.wrapM());
+        if (a.aiPendingContext != null) aiChatInner.addView(chatRefBar(), a.wrap());
         if (aiChatModelBtn != null) {
             aiChatModelBtn.setText(a.aiApiModel.length() == 0 ? "未选模型" : a.aiApiModel);
         }
@@ -841,8 +870,26 @@ final class AiChatScreen {
             a.toast(a.aiApiMissing());
             return;
         }
+        String content = q;
+        if (a.aiPendingContext != null) {
+            try {
+                String tpl = a.aiPendingContext.optString("template", "");
+                JSONObject vj = a.aiPendingContext.optJSONObject("vars");
+                java.util.Map<String, String> vars = new java.util.HashMap<String, String>();
+                if (vj != null) {
+                    java.util.Iterator<String> it = vj.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        vars.put(k, vj.optString(k, ""));
+                    }
+                }
+                String ref = AiScene.render(tpl, vars);
+                if (ref.length() > 0) content = ref + "\n\n用户的问题：" + q;
+            } catch (Throwable ignored) { }
+            a.aiPendingContext = null;
+        }
         ChatMsg u = new ChatMsg("user");
-        u.content = q;
+        u.content = content;
         chatMsgs.add(u);
         ChatMsg a = new ChatMsg("assistant");
         a.streaming = true;
