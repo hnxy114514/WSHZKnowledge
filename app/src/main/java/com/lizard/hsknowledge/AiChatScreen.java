@@ -1423,53 +1423,105 @@ final class AiChatScreen {
         }).start();
     }
 
-    /** 对话历史：主对话 + 最近 20 条引用对话。 */
+    /** 对话历史：主对话 + 最近 20 条引用对话。深色列表弹窗，样式与「选模型」一致。 */
     private void chatShowHistory() {
         final JSONArray refs = loadRefSessions();
-        String[] items = new String[refs.length() + 1];
-        items[0] = "问 AI 主对话";
-        for (int i = 0; i < refs.length(); i++) {
-            JSONObject o = refs.optJSONObject(i);
-            items[i + 1] = "引用《" + (o == null ? "" : o.optString("label", "")) + "》 · "
-                    + (o == null ? "" : o.optString("time", ""));
-        }
-        if (items.length == 1) {
-            a.toast("还没有引用对话");
-            return;
-        }
-        new android.app.AlertDialog.Builder(a)
-                .setTitle("对话历史")
-                .setItems(items, new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        if (which == 0) {
-                            chatMsgs.clear();
-                            chatRefLabel = "";
-                            loadChatHistory();
-                        } else {
-                            JSONObject o = refs.optJSONObject(which - 1);
-                            if (o == null) return;
-                            chatMsgs.clear();
-                            chatRefLabel = o.optString("label", "");
-                            JSONArray mj = o.optJSONArray("msgs");
-                            if (mj != null) for (int i = 0; i < mj.length(); i++) {
-                                JSONObject mo = mj.optJSONObject(i);
-                                if (mo == null) continue;
-                                ChatMsg m = new ChatMsg(mo.optString("r", "user"));
-                                m.content = mo.optString("c", "");
-                                m.reasoning = mo.optString("t", "");
-                                m.folded = mo.optBoolean("f", false);
-                                m.truncated = mo.optBoolean("x", false);
-                                if (mo.has("e")) m.err = mo.optString("e", null);
-                                m.refLabel = mo.optString("rl", "");
-                                m.apiText = mo.optString("ap", "");
-                                chatMsgs.add(m);
-                            }
+        if (refs.length() == 0) a.toast("还没有引用对话");
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(8));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFF151515);
+        bg.setCornerRadius(a.dp(16));
+        box.setBackgroundDrawable(bg);
+
+        final android.app.AlertDialog[] dh = new android.app.AlertDialog[1];
+
+        TextView t = new TextView(a);
+        t.setText("对话历史");
+        t.setTextSize(a.m.subtitleSize);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(0xFFFFFFFF);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t, a.wrap());
+
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i <= refs.length(); i++) {
+            final boolean main = i == 0;
+            final JSONObject o = main ? null : refs.optJSONObject(i - 1);
+            final String wantLabel = main ? "" : (o == null ? "" : o.optString("label", ""));
+            String label = main ? "问 AI 主对话"
+                    : "引用《" + wantLabel + "》 · " + (o == null ? "" : o.optString("time", ""));
+            boolean cur = main ? chatRefLabel.isEmpty() : wantLabel.equals(chatRefLabel);
+            TextView b = new TextView(a);
+            b.setText(label);
+            b.setTextSize(a.m.subtitleSize - 1f);
+            b.setTypeface(cur ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            b.setTextColor(cur ? a.C_PRIMARY : a.C_TEXT);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            b.setPadding(a.dp(8), a.dp(9), a.dp(8), a.dp(9));
+            b.setBackgroundDrawable(a.pill(a.C_PILL));
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    a.vibrate();
+                    if (dh[0] != null) { try { dh[0].dismiss(); } catch (Throwable ignored) { } }
+                    chatMsgs.clear();
+                    if (main) {
+                        chatRefLabel = "";
+                        loadChatHistory();
+                    } else if (o != null) {
+                        chatRefLabel = wantLabel;
+                        JSONArray mj = o.optJSONArray("msgs");
+                        if (mj != null) for (int k = 0; k < mj.length(); k++) {
+                            JSONObject mo = mj.optJSONObject(k);
+                            if (mo == null) continue;
+                            ChatMsg m = new ChatMsg(mo.optString("r", "user"));
+                            m.content = mo.optString("c", "");
+                            m.reasoning = mo.optString("t", "");
+                            m.folded = mo.optBoolean("f", false);
+                            m.truncated = mo.optBoolean("x", false);
+                            if (mo.has("e")) m.err = mo.optString("e", null);
+                            m.refLabel = mo.optString("rl", "");
+                            m.apiText = mo.optString("ap", "");
+                            chatMsgs.add(m);
                         }
-                        renderAiChat();
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                    renderAiChat();
+                }
+            });
+            LinearLayout.LayoutParams lp = a.wrap();
+            lp.bottomMargin = a.dp(4);
+            list.addView(b, lp);
+        }
+        box.addView(list, a.wrap());
+
+        TextView no = new TextView(a);
+        no.setText("取消");
+        no.setTextSize(a.m.subtitleSize - 1f);
+        no.setGravity(Gravity.CENTER);
+        no.setTextColor(a.C_SUB);
+        no.setPadding(a.dp(8), a.dp(9), a.dp(8), a.dp(4));
+        no.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                if (dh[0] != null) { try { dh[0].dismiss(); } catch (Throwable ignored) { } }
+            }
+        });
+        box.addView(no, a.wrap());
+
+        ScrollView sc = new ScrollView(a);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(box, a.wrap());
+        a.tuneDialogScroll(sc, box);
+
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(a).setView(sc).create();
+        dh[0] = d;
+        a.tuneDialogWindow(d);   // 必须在 show() 之前：show 后窗口已按不透明格式建好，滚动会留影
+        d.show();
+        a.sizeDialog(d, 0.9f);
     }
 
 }
