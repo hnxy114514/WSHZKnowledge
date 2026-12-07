@@ -120,6 +120,11 @@ final class AiChatScreen {
         // 底部：输入 + 停止（停止只在回复中出现）。它是居中的一条，不会碰到圆弧
         buildChatInputBar();
 
+        // 没有引用上下文、但上一段是引用会话：从主入口进来，先回到主对话（引用会话已另存，可在「历史」找回）
+        if (a.aiPendingContext == null && chatRefLabel.length() > 0) {
+            chatRefLabel = "";
+            chatMsgs.clear();
+        }
         loadChatHistory();   // 上次的对话（进程被杀后回来的情况）在这一步恢复
         renderAiChat();
     }
@@ -347,14 +352,15 @@ final class AiChatScreen {
         t.setPadding(a.dp(2), 0, a.dp(4), 0);
         bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView x = new TextView(a);
-        x.setText("取消引用");
+        x.setText("退出");
         x.setTextSize(a.chatTinySize());
         x.setTextColor(a.C_SUB);
         x.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(2));
         x.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                a.vibrate();
                 a.aiPendingContext = null;
-                renderAiChat();
+                a.goBack(a.aiChatBack);   // 取消引用 = 不问了，直接退回来源页
             }
         });
         bar.addView(x, new LinearLayout.LayoutParams(
