@@ -140,6 +140,13 @@ final class AiChatScreen {
         }), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        // 其余按钮放进水平滚动列表：窄屏/圆屏也能左右滑，不会被挤掉
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView model = new TextView(a);
         aiChatModelBtn = model;
         aiChatModelBtn.setTextSize(a.chatBarSize());
@@ -155,11 +162,11 @@ final class AiChatScreen {
                 pickChatModel();
             }
         });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        mlp.leftMargin = a.dp(4);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mlp.leftMargin = a.dp(6);
         mlp.rightMargin = a.dp(4);
-        top.addView(aiChatModelBtn, mlp);
+        row.addView(aiChatModelBtn, mlp);
 
         // 「思考」显示开关：只控显示，不影响发给接口的思考强度
         TextView think = new TextView(a);
@@ -189,7 +196,7 @@ final class AiChatScreen {
                 a.toast(chatShowThink ? "显示思考过程" : "已隐藏思考过程");
             }
         });
-        top.addView(think, new LinearLayout.LayoutParams(
+        row.addView(think, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView hist = new TextView(a);
@@ -205,7 +212,7 @@ final class AiChatScreen {
                 chatShowHistory();
             }
         });
-        top.addView(hist, new LinearLayout.LayoutParams(
+        row.addView(hist, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView clear = new TextView(a);
@@ -228,8 +235,14 @@ final class AiChatScreen {
                         });
             }
         });
-        top.addView(clear, new LinearLayout.LayoutParams(
+        row.addView(clear, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        hs.addView(row);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hlp.leftMargin = a.dp(4);
+        top.addView(hs, hlp);
         return top;
     }
 

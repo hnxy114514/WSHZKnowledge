@@ -6885,17 +6885,19 @@ public class MainActivity extends Activity {
 
     /** 在卡片底部加一行「问 AI」（靠右，蓝色胶囊，形制同译文/例题按钮）。 */
     void addAiRow(LinearLayout card, String scene, String label, AiVars provider, final String subjectTpl) {
+        // 网页版模式没法实现引用问 AI，不显示这个按钮
+        if (!"api".equals(aiMode) || !aiApiReady()) return;
         final String fScene = scene, fLabel = label;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.END);
         TextView b = new TextView(this);
         b.setText("问 AI");
-        b.setTextSize(m.subtitleSize);
+        b.setTextSize(m.subtitleSize - 1f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(0xFFFFFFFF);
         b.setBackgroundDrawable(pill(0xFF2B7FB8));
-        b.setPadding(dp(5), dp(2), dp(5), dp(2));
+        b.setPadding(dp(4), dp(1), dp(4), dp(1));
         b.setGravity(Gravity.CENTER);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -6933,6 +6935,7 @@ public class MainActivity extends Activity {
             o.put("template", AiScene.template(scene, subjectTpl));
             aiPendingContext = o;
         } catch (Throwable ignored) { }
+        aiChatBack = screen;   // 退出问 AI 回到点按钮的那一屏
         showScreen(S_AI_CHAT);
         // 每个引用开一个新会话：先保存上一段，再把对话清空、记下引用标签
         aiChatScreenObj().beginRefSession(label == null ? "" : label);
