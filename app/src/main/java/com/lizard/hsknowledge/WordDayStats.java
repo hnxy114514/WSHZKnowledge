@@ -301,8 +301,11 @@ final class WordDayStats {
             JSONObject bMiss = b.optInt("fv", 0) >= FV ? b.optJSONObject("miss") : null;
             JSONObject newIds = unionMap(aIds, bIds);
             int unionNew = countIds(newIds);
-            // 两台设备同一天各背一半时，单取 max 会少算；用并集词数兜底
-            out.put("new", Math.max(Math.max(a.optInt("new", 0), b.optInt("new", 0)), unionNew));
+            // 清单是事实来源：清空某本书时云端旧计数还在，取 max 会把已清空的词算回来
+            int newCnt = (aIds == null && bIds == null)
+                    ? Math.max(a.optInt("new", 0), b.optInt("new", 0))
+                    : unionNew;
+            out.put("new", newCnt);
             out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
             out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
             out.put("rounds", Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0)));

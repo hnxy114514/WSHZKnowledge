@@ -37,9 +37,20 @@ public final class WordDayStatsTest {
             JSONObject y = today(100, 5, 0, 200L);
             y.put("newIds", ids(new JSONArray("[2,3]")));
             JSONObject mm = WordDayStats.mergeToday(x, y);
-            T.eq(mm.optInt("new", 0), 5, "same day new = max");
+            T.eq(mm.optInt("new", 0), 3, "same day new = union when lists exist");
             JSONArray merged = mm.optJSONObject("newIds").optJSONArray("b1");
             T.eq(merged.length(), 3, "newIds union size");
+
+            // 清空一本书：云端旧计数还在（new=5），但清单里那本书已删——按清单重算，不虚高
+            JSONObject z = today(100, 5, 0, 200L);
+            JSONObject zIds = new JSONObject();
+            zIds.put("b2", new JSONArray("[3]"));
+            z.put("newIds", zIds);
+            T.eq(WordDayStats.mergeToday(x, z).optInt("new", 0), 3, "cleared book not counted back");
+
+            // 两侧都无清单：退回取 max
+            T.eq(WordDayStats.mergeToday(today(100, 2, 0, 1L), today(100, 3, 0, 2L)).optInt("new", 0),
+                    3, "no lists -> max");
 
             // 旧协议（fv=0）清单不并，计数仍取 max
             JSONObject old = new JSONObject();
