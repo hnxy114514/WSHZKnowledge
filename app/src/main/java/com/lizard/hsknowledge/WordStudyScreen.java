@@ -82,6 +82,9 @@ final class WordStudyScreen {
             o.put("statNewDone", a.wStatNewDone);
             o.put("statReviewDone", a.wStatReviewDone);
             o.put("statHard", a.wStatHard);
+            // 已评词/忘记词必须整份存：只按队列位置推会丢之前轮次的词，重来词会被当成新词（重复计数、变四选一）
+            o.put("counted", RoundState.toArray(a.wCounted));
+            o.put("missed", RoundState.toArray(a.wMissed));
             a.prefs.edit().putString("word_round_state", o.toString()).apply();
         } catch (Throwable ignored) { }
     }
@@ -110,9 +113,13 @@ final class WordStudyScreen {
             a.wStatReviewDone = o.optInt("statReviewDone", 0);
             a.wStatHard = o.optInt("statHard", 0);
             a.wMode = o.optInt("mode", 0);
-            a.wCounted.clear();
-            a.wMissed.clear();
-            for (int k = 0; k < pos && k < queue.length; k++) a.wCounted.add(queue[k]);
+            RoundState.toSet(o.optJSONArray("counted"), a.wCounted);
+            RoundState.toSet(o.optJSONArray("missed"), a.wMissed);
+            if (o.optJSONArray("counted") == null) {
+                // 旧版本存的状态没有 counted：退回按位置推断，至少当前队列评过的词不算新词
+                a.wCounted.clear();
+                for (int k = 0; k < pos && k < queue.length; k++) a.wCounted.add(queue[k]);
+            }
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -332,9 +339,9 @@ final class WordStudyScreen {
         TextView prog = new TextView(a);
         String prefix;
         if (a.wStage == 0) {
-            prefix = (a.wRound > 1) ? ("复习 第 " + a.wRound + " 轮 · ") : "复习 ";
+            prefix = (a.wRound > 1) ? ("复习 · 第 " + a.wRound + " 遍 · ") : "复习 ";
         } else {
-            prefix = "第 " + a.wRound + " 轮 · ";
+            prefix = "第 " + a.wRound + " 遍 · ";
         }
         prog.setText(prefix + (a.wQueuePos + 1) + " / " + total);
         prog.setTextSize(a.m.subtitleSize - 1f);

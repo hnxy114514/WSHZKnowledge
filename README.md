@@ -950,6 +950,10 @@ Node {
 每天最多 3 轮（含默认第一轮）；只复习 / 错词本不算轮。中途退出再进接着这一轮背剩下的（`word_round_state`，
 `WordStudyScreen.saveLocalRound/restoreLocalRound`），不会重新抽词；轮次存 `word_round_cnt`，参与今日块同步（取大）。
 
+**背完预计（v4.4.3 起）**：主页打卡格子下方显示「按每天 X 个新词，预计还要 Y 天背完」
+（`Eta.daysLeft(未学数, wordDailyNew)` 向上取整）；改「每天背多少新词」的弹窗里，输入框下方实时重算
+（`apiInputDialog` 的 `InputTip` 回调）。
+
 **同步与今日数据（v4.2.10–v4.2.13）**：`manifest.json` 除 `learned` 外还有 `today`（每本当天新学/复习/未记住 + 日期）、
 `rhythm`（每日新背/复习上限 + 时间戳）、`clearedAt`（清空记录时间戳）、`cleanup`（预置词清理清单）；
 「今天没记住」按书存 `word_review_<bookId>`，日期键 `word_review_day_<bookId>`（v4.2.13 起按书分开，旧全局键只读兼容）；
