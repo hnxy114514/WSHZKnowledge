@@ -11683,11 +11683,6 @@ public class MainActivity extends Activity {
         close.setTextColor(C_PRIMARY);
         close.setPadding(dp(14), dp(9), dp(14), dp(9));
         close.setBackgroundDrawable(pill(C_PILL));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.gravity = Gravity.CENTER_HORIZONTAL;
-        clp.topMargin = dp(10);
-        outer.addView(close, clp);
 
         // 整个弹窗包进滚动容器：内容全显示，超屏就上下滑
         ScrollView sc = new ScrollView(this);
@@ -11703,15 +11698,15 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 「问 AI」：引用单词 + 释义，关掉弹窗进聊天页
+        // 「问 AI」：与「关闭」同款胶囊并排，不占整行；点击先关弹窗再进聊天页
         TextView ai = new TextView(this);
         ai.setText("问 AI");
-        ai.setTextSize(m.subtitleSize);
+        ai.setTextSize(m.subtitleSize - 1f);
         ai.setTypeface(Typeface.DEFAULT_BOLD);
-        ai.setTextColor(0xFFFFFFFF);
-        ai.setBackgroundDrawable(pill(0xFF2B7FB8));
-        ai.setPadding(dp(8), dp(4), dp(8), dp(4));
         ai.setGravity(Gravity.CENTER);
+        ai.setTextColor(0xFFFFFFFF);
+        ai.setPadding(dp(14), dp(9), dp(14), dp(9));
+        ai.setBackgroundDrawable(pill(0xFF2B7FB8));
         ai.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 vibrate();
@@ -11727,14 +11722,19 @@ public class MainActivity extends Activity {
                 openAiRef(AiScene.WORD, head, vars, null);
             }
         });
-        LinearLayout aiRow = new LinearLayout(this);
-        aiRow.setOrientation(LinearLayout.HORIZONTAL);
-        aiRow.setGravity(Gravity.END);
-        aiRow.addView(ai, wrap());
-        LinearLayout.LayoutParams airp = new LinearLayout.LayoutParams(
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp2.rightMargin = dp(8);
+        btnRow.addView(close, clp2);
+        btnRow.addView(ai, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        airp.topMargin = dp(6);
-        outer.addView(aiRow, airp);
+        brp.topMargin = dp(10);
+        outer.addView(btnRow, brp);
 
         tuneDialogWindow(d);   // 必须 show() 之前
         d.show();
