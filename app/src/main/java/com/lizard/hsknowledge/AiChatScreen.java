@@ -54,6 +54,8 @@ final class AiChatScreen {
     /** 当前会话的引用标签（空 = 「问 AI」主对话）。 */
     String chatRefLabel = "";
     volatile boolean chatBusy = false, chatStopFlag = false;
+    /** 当前引用会话的上下文（场景/模板/变量）：发送后 aiPendingContext 会清空，这里保留，历史恢复时要用。 */
+    private JSONObject refCtx;
     volatile HttpURLConnection chatConn = null;
     long chatUiAt = 0L;
     TextView chatStreamTv = null, chatStreamReasonTv = null, chatThinkingTv = null;
@@ -123,6 +125,7 @@ final class AiChatScreen {
         // 没有引用上下文、但上一段是引用会话：从主入口进来，先回到主对话（引用会话已另存，可在「历史」找回）
         if (a.aiPendingContext == null && chatRefLabel.length() > 0) {
             chatRefLabel = "";
+            refCtx = null;
             chatMsgs.clear();
         }
         loadChatHistory();   // 上次的对话（进程被杀后回来的情况）在这一步恢复
@@ -358,7 +361,9 @@ final class AiChatScreen {
         bar.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6));
         TextView t = new TextView(a);
         String label = a.aiPendingContext == null ? "" : a.aiPendingContext.optString("label", "");
-        t.setText("已引用《" + label + "》，输入问题即可");
+        t.setText(label.length() > 0
+                ? "已引用《" + label + "》，输入问题即可"
+                : "已引用当前内容，输入问题即可");
         t.setTextSize(a.chatTinySize());
         t.setTextColor(a.C_PRIMARY);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1349,6 +1354,7 @@ final class AiChatScreen {
     void beginRefSession(String label) {
         saveCurrentChat();
         chatMsgs.clear();
+        refCtx = a.aiPendingContext;   // 保留引用上下文，历史恢复/继续提问要用
         chatRefLabel = label == null ? "" : label;
         chatScrollTopOnRender = true;
         renderAiChat();
@@ -1400,6 +1406,7 @@ final class AiChatScreen {
             }
             JSONObject cur = new JSONObject();
             cur.put("label", label);
+            if (refCtx != null) cur.put("ctx", refCtx);
             cur.put("time", new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
                     .format(new java.util.Date()));
             cur.put("msgs", mj);
@@ -1471,9 +1478,13 @@ final class AiChatScreen {
                     chatMsgs.clear();
                     if (main) {
                         chatRefLabel = "";
+                        refCtx = null;
+                        a.aiPendingContext = null;
                         loadChatHistory();
                     } else if (o != null) {
                         chatRefLabel = wantLabel;
+                        refCtx = o.optJSONObject("ctx");
+                        a.aiPendingContext = refCtx;
                         JSONArray mj = o.optJSONArray("msgs");
                         if (mj != null) for (int k = 0; k < mj.length(); k++) {
                             JSONObject mo = mj.optJSONObject(k);

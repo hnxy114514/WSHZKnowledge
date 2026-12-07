@@ -20,6 +20,13 @@ public final class AiSceneTest {
         T.eq(1501, AiScene.shorten(big.toString(), 1500).length(), "截断追加省略号");
         T.eq("abc", AiScene.shorten("abc", 1500), "短文本不截断");
         T.eq("", AiScene.render(null, v), "null 安全");
+        Map<String, String> inj = new java.util.HashMap<String, String>();
+        inj.put("a", "{b}");
+        inj.put("b", "X");
+        T.eq("{b}", AiScene.render("{a}", inj), "变量值里的 {b} 不会被二次替换");
+        Map<String, String> esc = new java.util.HashMap<String, String>();
+        esc.put("a", "$1\\x");
+        T.eq("$1\\x", AiScene.render("{a}", esc), "变量值含 $ 和反斜杠安全");
         System.exit(T.done("AiScene"));
     }
 }

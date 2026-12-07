@@ -61,16 +61,24 @@ public final class AiScene {
         if (v != null && v.length() > 0) m.put(k, v);
     }
 
-    /** 模板变量替换（字面替换，未知变量保留原样）+ 引用内容截断。 */
+    /** 模板变量替换（单遍替换：变量值里的 {xxx} 不会被二次替换；未知变量保留原样）+ 引用内容截断。 */
     public static String render(String template, Map<String, String> vars) {
         if (template == null || template.length() == 0) return "";
-        String out = template;
-        if (vars != null) {
-            for (Map.Entry<String, String> e : vars.entrySet()) {
-                out = out.replace("{" + e.getKey() + "}", shorten(e.getValue(), BODY_LIMIT));
+        if (vars == null || vars.isEmpty()) return template;
+        java.util.regex.Matcher mt = java.util.regex.Pattern
+                .compile("\\{([A-Za-z0-9_]+)\\}").matcher(template);
+        StringBuffer sb = new StringBuffer();
+        while (mt.find()) {
+            String k = mt.group(1);
+            String v = vars.get(k);
+            if (v == null) {
+                mt.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(mt.group(0)));
+            } else {
+                mt.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(shorten(v, BODY_LIMIT)));
             }
         }
-        return out;
+        mt.appendTail(sb);
+        return sb.toString();
     }
 
     public static String shorten(String s, int max) {
