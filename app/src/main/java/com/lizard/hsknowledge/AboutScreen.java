@@ -62,6 +62,26 @@ final class AboutScreen {
         A.aboutInner.addView(A.aboutInfo, ilp);
         A.refreshAboutInfo();
 
+        // 更新日志
+        TextView logEntry = new TextView(A);
+        logEntry.setText("更新日志");
+        logEntry.setTextSize(A.m.backSize);
+        logEntry.setTextColor(MainActivity.C_PRIMARY);
+        logEntry.setGravity(Gravity.CENTER);
+        logEntry.setPadding(A.dp(10), A.dp(10), A.dp(10), A.dp(10));
+        logEntry.setBackground(A.clickBg(MainActivity.C_PILL));
+        A.applyIcon(logEntry, "ic_history", MainActivity.C_PRIMARY, 15);
+        logEntry.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                A.vibrate();
+                A.changelogBack = MainActivity.S_ABOUT;
+                A.showScreen(MainActivity.S_CHANGELOG);
+            }
+        });
+        LinearLayout.LayoutParams llp = A.wrap();
+        llp.topMargin = A.dp(6);
+        A.aboutInner.addView(logEntry, llp);
+
         // 作者卡
         A.aboutInner.addView(section("作者"), A.wrap());
         LinearLayout author = card();
@@ -175,25 +195,6 @@ final class AboutScreen {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         A.aboutInner.addView(legal, margin(A.dp(6)));
 
-        // 更新日志
-        TextView logEntry = new TextView(A);
-        logEntry.setText("更新日志");
-        logEntry.setTextSize(A.m.backSize);
-        logEntry.setTextColor(MainActivity.C_PRIMARY);
-        logEntry.setGravity(Gravity.CENTER);
-        logEntry.setPadding(A.dp(10), A.dp(10), A.dp(10), A.dp(10));
-        logEntry.setBackground(A.clickBg(MainActivity.C_PILL));
-        A.applyIcon(logEntry, "ic_history", MainActivity.C_PRIMARY, 15);
-        logEntry.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                A.vibrate();
-                A.changelogBack = MainActivity.S_ABOUT;
-                A.showScreen(MainActivity.S_CHANGELOG);
-            }
-        });
-        LinearLayout.LayoutParams llp = A.wrap();
-        llp.topMargin = A.dp(6);
-        A.aboutInner.addView(logEntry, llp);
 
         // 感谢名单（容器 + 旧逻辑 loadThanks 回填）
         A.aboutInner.addView(section("感谢名单"), A.wrap());
@@ -264,7 +265,7 @@ final class AboutScreen {
             is.close();
             if (bm == null) return;
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setImageBitmap(bm);
+            iv.setImageBitmap(round(bm, a.dp(52)));
             iv.setVisibility(View.VISIBLE);
             letter.setVisibility(View.GONE);
         } catch (Exception ignored) {
@@ -374,7 +375,7 @@ final class AboutScreen {
         tv.setText(s);
         tv.setTextSize(a.m.subtitleSize - 1f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setTextColor(color == MainActivity.C_PILL ? MainActivity.C_TEXT : 0xFF0B1A14);
+        tv.setTextColor(color == MainActivity.C_PILL ? MainActivity.C_TEXT : 0xFFFFFFFF);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
         tv.setBackgroundDrawable(a.pill(color));
