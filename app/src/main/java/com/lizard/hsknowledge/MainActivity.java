@@ -2944,6 +2944,7 @@ public class MainActivity extends Activity {
         detailTitle.setMaxLines(3);
 
         detailScroll = new OverScrollScrollView(this);
+        detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setFillViewport(true);
         roundPadScroll(detailScroll);
         detailInner = new LinearLayout(this);
@@ -2982,6 +2983,7 @@ public class MainActivity extends Activity {
         extraKind.setPadding(0, 0, 0, dp(8));
 
         extraScroll = new OverScrollScrollView(this);
+        extraScroll.setVerticalScrollBarEnabled(false);
         extraScroll.setFillViewport(true);
         roundPadScroll(extraScroll);
         extraInner = new LinearLayout(this);
@@ -5546,12 +5548,9 @@ public class MainActivity extends Activity {
     // ================= 每日一句（联网取句 + 本地文本收藏） =================
     /** 清除全部浏览记录：知识点历史与每日一句历史一起清，句子文本没被收藏的也一并删掉。 */
     private void confirmClearHist() {
-        new AlertDialog.Builder(this)
-                .setTitle("清除浏览记录")
-                .setMessage("会清空「最近浏览」里的全部记录（含每日一句）。收藏不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("清除", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
+        confirmAction("清除浏览记录", "会清空「最近浏览」里的全部记录（含每日一句）。收藏不受影响。",
+                "清除", C_HI, new Runnable() {
+                    public void run() {
                         histIds.clear();
                         saveHist();
                         loadDailyStore();
@@ -5562,8 +5561,7 @@ public class MainActivity extends Activity {
                         toast("已清除浏览记录");
                         renderHist();
                     }
-                })
-                .show();
+                });
     }
 
 
