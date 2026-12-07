@@ -369,13 +369,15 @@ final class WordStudyScreen {
         return WordProgress.started(a.wProg, idx);
     }
 
-    /** 取第一条中文释义，形如「n. 通道；进入」。 */
+    /** 取一条中文释义，形如「n. 通道；进入」。随机起点：一个词多个词性时不再总显示第一条。 */
     private String firstMeaning(JSONObject cc) {
         if (cc == null) return "";
         JSONArray tr = cc.optJSONArray("trans");
-        if (tr == null) return "";
-        for (int i = 0; i < tr.length(); i++) {
-            JSONObject t = tr.optJSONObject(i);
+        if (tr == null || tr.length() == 0) return "";
+        int n = tr.length();
+        int start = (int) (Math.random() * n);
+        for (int k = 0; k < n; k++) {
+            JSONObject t = tr.optJSONObject((start + k) % n);
             if (t == null) continue;
             String cn = t.optString("tranCn", "").trim();
             if (cn.length() == 0) continue;
