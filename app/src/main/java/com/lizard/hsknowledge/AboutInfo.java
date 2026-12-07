@@ -33,7 +33,7 @@ public final class AboutInfo {
     public static List<String[]> links() {
         List<String[]> out = new ArrayList<String[]>();
         out.add(new String[]{"GitHub", REPO_URL});
-        out.add(new String[]{"邮箱", "mailto:" + EMAIL});
+        out.add(new String[]{"邮箱", EMAIL});
         out.add(new String[]{"意见反馈", REPO_URL + "/issues"});
         return out;
     }

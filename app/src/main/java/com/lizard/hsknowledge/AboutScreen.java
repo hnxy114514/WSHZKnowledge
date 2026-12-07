@@ -274,10 +274,11 @@ final class AboutScreen {
     }
 
     private static Bitmap round(Bitmap src, int size) {
+        Bitmap scaled = Bitmap.createScaledBitmap(src, size, size, true);
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        p.setShader(new BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
         c.drawCircle(size / 2f, size / 2f, size / 2f, p);
         return out;
     }
@@ -333,6 +334,9 @@ final class AboutScreen {
 
     private void openLink(String url) {
         try {
+            if (!url.contains("://") && !url.startsWith("mailto:")) {
+                url = "mailto:" + url;
+            }
             a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
             a.toast("打不开链接：" + url);
