@@ -16,6 +16,9 @@ import java.util.ArrayList;
 /** 背单词 · 学习页（组队列 / 出卡 / 评分 / 完成）。持有 MainActivity，走 a.* 访问宿主。 */
 final class WordStudyScreen {
     final MainActivity a;
+    /** 四选一：每个单词上次给的词性下标，避免连着两次都是同一条释义。 */
+    private final java.util.HashMap<Integer, Integer> lastMeaning =
+            new java.util.HashMap<Integer, Integer>();
 
     WordStudyScreen(MainActivity a) {
         this.a = a;
@@ -387,6 +390,28 @@ final class WordStudyScreen {
         return "";
     }
 
+    /** 四选一的正确释义：多词性随机，但同一个词避免连续两次给同一条。 */
+    private String meaningFor(int idx, JSONObject cc) {
+        if (cc == null) return "";
+        JSONArray tr = cc.optJSONArray("trans");
+        if (tr == null || tr.length() == 0) return "";
+        int n = tr.length();
+        int start = (int) (Math.random() * n);
+        Integer last = lastMeaning.get(idx);
+        if (last != null && n > 1 && start == last.intValue()) start = (start + 1) % n;
+        for (int k = 0; k < n; k++) {
+            int i = (start + k) % n;
+            JSONObject t = tr.optJSONObject(i);
+            if (t == null) continue;
+            String cn = t.optString("tranCn", "").trim();
+            if (cn.length() == 0) continue;
+            String pos = t.optString("pos", "").trim();
+            lastMeaning.put(idx, i);
+            return (pos.length() > 0 ? pos + " " : "") + cn;
+        }
+        return "";
+    }
+
     /** 第 i 个词的第一条释义。 */
     private String meaningAt(int i) {
         JSONObject o = a.readWordLine(i);
@@ -425,7 +450,7 @@ final class WordStudyScreen {
         String head = (w == null) ? "" : w.optString("wordHead", "");
         a.wCurHead = head;
 
-        final String right = firstMeaning(cc);
+        final String right = meaningFor(a.wCurIdx, cc);
         ArrayList<String> wrongs = (right.length() == 0)
                 ? new ArrayList<String>() : randomMeanings(a.wCurIdx, right, 3);
         if (right.length() == 0 || wrongs.isEmpty()) {
@@ -742,8 +767,21 @@ final class WordStudyScreen {
             if (a.wMode == 2) {
                 if (q == 5) {
                     int hit = a.progByte(i, 7) + 1;
-                    if (hit >= 2) { a.setProgByte(i, 6, 0); a.setProgByte(i, 7, 0); }
-                    else a.setProgByte(i, 7, hit);
+                    if (hit >= 2) {
+                        // 移出生词本 = 整词重置为「未学」：只清 lapse 的话，云同步合并会按
+                        // 「间隔更大」把旧数据捞回来，刷完的词又出现
+                        a.setProgByte(i, 0, 0);
+                        a.setProgByte(i, 5, 0);
+                        a.setProgByte(i, 6, 0);
+                        a.setProgByte(i, 7, 0);
+                        a.setProgShort(i, 1, 0);
+                        a.setProgShort(i, 3, 0);
+                        interval = 0;
+                        reps = 0;
+                        submitCleanup(i);
+                    } else {
+                        a.setProgByte(i, 7, hit);
+                    }
                 } else {
                     a.setProgByte(i, 7, 0);
                 }
@@ -783,5 +821,28 @@ final class WordStudyScreen {
         a.wQueuePos++;
         saveLocalRound();
         nextCard();
+    }
+
+    /** 生词本移出后，把词号写进云端清理清单：其他设备和云端下次同步会把这词归零，
+     *  不会因为「云端间隔更大」又把旧进度合并回来。失败就留在 pending，下次同步前补传。 */
+    private void submitCleanup(int idx) {
+        try {
+            if (a.curBook == null) return;
+            String key = "word_cleanup_pending";
+            JSONObject all;
+            try { all = new JSONObject(a.prefs.getString(key, "{}")); }
+            catch (Throwable t) { all = new JSONObject(); }
+            JSONArray arr = all.optJSONArray(a.curBook.id);
+            if (arr == null) { arr = new JSONArray(); all.put(a.curBook.id, arr); }
+            boolean exists = false;
+            for (int k = 0; k < arr.length(); k++) if (arr.optInt(k) == idx) { exists = true; break; }
+            if (!exists) arr.put(idx);
+            a.prefs.edit().putString(key, all.toString()).apply();
+            final JSONObject payload = all;
+            new Thread(new Runnable() {
+                public void run() { WordCloud.flushCleanup(a, a.dictDir(), payload); }
+            }).start();
+        } catch (Throwable ignored) {
+        }
     }
 }

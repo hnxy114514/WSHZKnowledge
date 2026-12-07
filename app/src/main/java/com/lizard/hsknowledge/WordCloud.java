@@ -162,6 +162,12 @@ final class WordCloud {
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
 
+        // 之前离线时移出生词本的词：先把 pending 清理清单补传云端，再读清单
+        try {
+            flushCleanup(c, dictDir, new JSONObject(prefs(c).getString("word_cleanup_pending", "{}")));
+        } catch (Throwable ignored) {
+        }
+
         // 1. 读云端清单：200 = 有；404 = 云端还没建过；其他 = 失败，先别动任何云端文件
         int[] mcode = new int[1];
         byte[] mbody = fetchBytesWithCode(base + MANIFEST, e, p, mcode);
@@ -266,6 +272,12 @@ final class WordCloud {
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
+
+        // 先把 pending 清理清单补传云端，避免读到的还是旧清单、旧数据又被合并回来
+        try {
+            flushCleanup(c, dictDir, new JSONObject(prefs(c).getString("word_cleanup_pending", "{}")));
+        } catch (Throwable ignored) {
+        }
 
         Map<String, Integer> remoteLearned = new TreeMap<String, Integer>();
         JSONObject remote = new JSONObject();
@@ -601,6 +613,28 @@ final class WordCloud {
         }
     }
 
+    /** 把 pending 里的清理清单补传云端；成功才清本地 pending（失败下次同步再试）。 */
+    static void flushCleanup(Context c, File dictDir, JSONObject pending) {
+        if (pending == null || pending.length() == 0) return;
+        try {
+            java.util.Map<String, int[]> items = new java.util.LinkedHashMap<String, int[]>();
+            java.util.Iterator<?> it = pending.keys();
+            while (it.hasNext()) {
+                String book = String.valueOf(it.next());
+                JSONArray arr = pending.optJSONArray(book);
+                if (arr == null || arr.length() == 0) continue;
+                int[] ids = new int[arr.length()];
+                for (int i = 0; i < ids.length; i++) ids[i] = arr.optInt(i);
+                items.put(book, ids);
+            }
+            if (items.isEmpty()) return;
+            if (stageCleanup(c, dictDir, items)) {
+                prefs(c).edit().remove("word_cleanup_pending").apply();
+            }
+        } catch (Throwable t) {
+        }
+    }
+
     /** sync / push 之前先执行一次清理：云端和本地对应 .prog 的种子词归零。 */
     private static void applyCleanup(String base, String e, String p, JSONObject remote,
                                      Map<String, Integer> local, File dictDir,
@@ -625,7 +659,12 @@ final class WordCloud {
             byte[] d = fetchBytesWithCode(base + PREFIX + id + ".prog", e, p, code);
             if (code[0] == 200 && d != null) {
                 boolean changed = false;
-                for (int k = 0; k < ids.length(); k++) changed |= zeroWord(d, ids.optInt(k));
+                for (int k = 0; k < ids.length(); k++) {
+                    int wi = ids.optInt(k);
+                    // 用户重新背过的词（有间隔、没再忘）不要清，否则重学进度被抹掉
+                    if (WordProgress.interval(d, wi) > 0 && WordProgress.lapse(d, wi) == 0) continue;
+                    changed |= zeroWord(d, wi);
+                }
                 if (changed) {
                     int put = req("PUT", base + PREFIX + id + ".prog", e, p, d, null);
                     if (put >= 200 && put < 300) {
@@ -639,7 +678,11 @@ final class WordCloud {
             byte[] ld = readAll(lf);
             if (ld != null) {
                 boolean changed = false;
-                for (int k = 0; k < ids.length(); k++) changed |= zeroWord(ld, ids.optInt(k));
+                for (int k = 0; k < ids.length(); k++) {
+                    int wi = ids.optInt(k);
+                    if (WordProgress.interval(ld, wi) > 0 && WordProgress.lapse(ld, wi) == 0) continue;
+                    changed |= zeroWord(ld, wi);
+                }
                 if (changed && writeAll(lf, ld)) {
                     local.put(id, WordProgress.learnedCount(ld, ld.length / WordProgress.PER));
                 }

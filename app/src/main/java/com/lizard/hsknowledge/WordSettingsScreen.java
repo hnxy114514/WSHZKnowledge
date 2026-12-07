@@ -550,12 +550,11 @@ final class WordSettingsScreen {
         box.addView(a.sheetRow("删除单词书", 0xFFFF8A80, new Runnable() {
             public void run() {
                 a.confirmAction("删除「" + b.name + "」？",
-                        "只删本机文件，重新下载即可恢复，这本的背诵记录也会一起清掉。",
+                        "只删本机文件，重新下载即可恢复；背诵记录会保留，重新下载后接着背。",
                         "删除", 0xFFFF8A80, new Runnable() {
                             public void run() {
                                 a.bookJson(b.id).delete();
                                 a.bookIdx(b.id).delete();
-                                a.bookProg(b.id).delete();
                                 if (a.curBook != null && a.curBook.id.equals(b.id)) {
                                     a.curBook = null;
                                     a.prefs.edit().remove("word_book").apply();
