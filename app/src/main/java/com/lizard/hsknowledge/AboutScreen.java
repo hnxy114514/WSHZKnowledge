@@ -106,7 +106,7 @@ final class AboutScreen {
         for (String[] lk : AboutInfo.links()) {
             final String url = lk[1];
             TextView row = new TextView(A);
-            row.setText(lk[0] + "  " + lk[1]);
+            row.setText(lk[0] + "：" + lk[1]);
             row.setTextSize(A.m.subtitleSize - 2f);
             row.setTextColor(MainActivity.C_PRIMARY);
             row.setPadding(0, A.dp(6), 0, A.dp(2));
@@ -258,41 +258,18 @@ final class AboutScreen {
     // ---------- 头像 ----------
 
     private void loadAvatar(final ImageView iv, final TextView letter) {
-        File cache = new File(a.getFilesDir(), "author_avatar.png");
-        Bitmap bm = null;
-        if (cache.exists() && cache.length() > 1000) {
-            bm = BitmapFactory.decodeFile(cache.getAbsolutePath());
-        }
-        if (bm != null) {
-            iv.setImageBitmap(round(bm, a.dp(52)));
+        try {
+            java.io.InputStream is = a.getAssets().open("avatar_author.png");
+            Bitmap bm = BitmapFactory.decodeStream(is);
+            is.close();
+            if (bm == null) return;
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImageBitmap(bm);
             iv.setVisibility(View.VISIBLE);
             letter.setVisibility(View.GONE);
-            return;
+        } catch (Exception ignored) {
+            // assets 里没有就保留「蜥」字占位
         }
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    byte[] b = a.httpGetBytesQuiet(AboutInfo.AVATAR_URL);
-                    if (b == null || b.length < 500) return;
-                    final Bitmap src = BitmapFactory.decodeByteArray(b, 0, b.length);
-                    if (src == null) return;
-                    File cache = new File(a.getFilesDir(), "author_avatar.png");
-                    try {
-                        FileOutputStream fos = new FileOutputStream(cache);
-                        src.compress(Bitmap.CompressFormat.PNG, 100, fos);
-                        fos.close();
-                    } catch (Exception ignored) { }
-                    final Bitmap r = round(src, a.dp(52));
-                    a.runOnUiThread(new Runnable() {
-                        public void run() {
-                            iv.setImageBitmap(r);
-                            iv.setVisibility(View.VISIBLE);
-                            letter.setVisibility(View.GONE);
-                        }
-                    });
-                } catch (Throwable ignored) { }
-            }
-        }).start();
     }
 
     private static Bitmap round(Bitmap src, int size) {

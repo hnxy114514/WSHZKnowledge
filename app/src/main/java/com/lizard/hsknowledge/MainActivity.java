@@ -262,8 +262,9 @@ public class MainActivity extends Activity {
             S_WORD_VOCAB = 28,   // 错词本
             S_WORD_SYNC = 29,    // 云端同步
             S_TEST = 30,         // 快速测试（仅测试版入口）
-            S_DEV_TOOLS = 31;    // 开发者工具（仅测试版入口）
-    private static final int SCREEN_COUNT = 32;
+            S_DEV_TOOLS = 31,    // 开发者工具（仅测试版入口）
+            S_LEGAL = 32;       // 用户协议与隐私政策（首次启动强制全屏页）
+    private static final int SCREEN_COUNT = 33;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -2710,6 +2711,9 @@ public class MainActivity extends Activity {
         devToolsScreen = newScreen();       // 开发者工具（仅测试版入口）
         root.addView(devToolsScreen, fp());
 
+        legalScreen = newScreen();
+        root.addView(legalScreen, fp());
+
         todayScreen = newScreen();
         root.addView(todayScreen, fp());
 
@@ -2991,6 +2995,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { goBack(S_SUBJECT); }
         });
         settingsScroll = new OverScrollScrollView(this);
+        settingsScroll.setVerticalScrollBarEnabled(false);
         settingsScroll.setFillViewport(true);
         roundPadScroll(settingsScroll);
         settingsInner = new LinearLayout(this);
@@ -5086,6 +5091,7 @@ public class MainActivity extends Activity {
             case S_AI_API_CFG: return aiApiScroll;
             case S_AI_WEB_CFG: return aiWebCfgScroll;
             case S_ABOUT: return aboutScroll;
+            case S_LEGAL: return legalScroll;
             case S_DISPLAY: return displayScroll;
             case S_CHANGELOG: return changelogScroll;
             case S_FEEDBACK: return feedbackScroll;
@@ -8618,6 +8624,7 @@ public class MainActivity extends Activity {
             case S_WORD_VOCAB: buildWordVocabScreen(); break;
             case S_TEST: testScreenObj().build(); break;
             case S_DEV_TOOLS: devToolsScreenObj().build(); break;
+            case S_LEGAL: buildLegalScreen(); break;
             default: break;
         }
     }
@@ -8636,7 +8643,7 @@ public class MainActivity extends Activity {
                     displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen};
+                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -8679,7 +8686,7 @@ public class MainActivity extends Activity {
                 displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen};
+                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
@@ -8799,6 +8806,9 @@ public class MainActivity extends Activity {
                     .format(new java.util.Date());
             // 跨天了就回到「只看今天」，不要把昨天在看的那个批次带过来
             if (todayAll.isEmpty() || !td.equals(todayBuiltFor)) buildTodayData(false);
+        } else if (s == S_LEGAL) {
+            renderLegal();
+            scrollToTop(legalScroll);
         } else if (s == S_ABOUT) {
             refreshAboutInfo();
             scrollToTop(aboutScroll);
@@ -8998,6 +9008,7 @@ public class MainActivity extends Activity {
         if (screen == S_PROFILE) return S_SETTINGS;
         if (screen == S_CHANGELOG) return changelogBack == S_CHANGELOG ? S_SETTINGS : changelogBack;
         if (screen == S_ABOUT) return S_SETTINGS;
+        if (screen == S_LEGAL) return legalAgreeMode ? -1 : S_ABOUT;
         if (screen == S_DISPLAY) return tuningFirstRun ? -1 : S_SETTINGS;
         if (screen == S_TODAY) return S_SUBJECT;
         if (screen == S_FAV) return S_SUBJECT;
@@ -9033,6 +9044,7 @@ public class MainActivity extends Activity {
             case S_PROFILE: return profileScreen;
             case S_CHANGELOG: return changelogScreen;
             case S_ABOUT: return aboutScreen;
+            case S_LEGAL: return legalScreen;
             case S_DISPLAY: return displayScreen;
             case S_TODAY: return todayScreen;
             case S_FAV: return favScreen;
@@ -9184,6 +9196,7 @@ public class MainActivity extends Activity {
             case S_PROFILE: return profileScreen;
             case S_CHANGELOG: return changelogScreen;
             case S_ABOUT: return aboutScreen;
+            case S_LEGAL: return legalScreen;
             case S_DISPLAY: return displayScreen;
             case S_TODAY: return todayScreen;
             case S_FAV: return favScreen;
@@ -9489,6 +9502,11 @@ public class MainActivity extends Activity {
 
     private AboutScreen aboutScreenObj;
 
+    // 用户协议：首次启动强制全屏页（同意/不同意），关于页入口是查看模式
+    private LinearLayout legalScreen, legalInner;
+    private ScrollView legalScroll;
+    private boolean legalAgreeMode;
+
     private AboutScreen aboutScreenObj() {
         if (aboutScreenObj == null) aboutScreenObj = new AboutScreen(this);
         return aboutScreenObj;
@@ -9497,68 +9515,61 @@ public class MainActivity extends Activity {
     // ================= 用户协议 =================
     private boolean legalGateShowing;
 
-    /** 首次启动（或协议改版后）弹同意框；不同意直接退出。 */
+    /** 首次启动（或协议改版后）进入强制全屏协议页；不同意直接退出。 */
     private void showLegalDialog() {
-        if (legalGateShowing) return;
-        legalGateShowing = true;
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("用户协议与隐私政策")
-                .setMessage("使用本软件前，请阅读并同意《用户协议》与《隐私政策》。\n\n"
-                        + "要点：\n"
-                        + "· 本软件免费，仅供个人学习；\n"
-                        + "· 词库、题库等内容的版权归原作者；\n"
-                        + "· 本机保存学习数据，不收集姓名、手机号等个人信息；\n"
-                        + "· 坚果云账号 / AI 密钥只保存在本机；\n"
-                        + "· AI 回答来自你配置的第三方服务，仅供参考；\n"
-                        + "· 未满 18 周岁请在监护人同意下使用。")
-                .setPositiveButton("同意并继续", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface di, int w) {
-                        prefs.edit().putString("legal_version", LegalGate.versionLabel())
-                                .putLong("legal_agreed_at", System.currentTimeMillis()).apply();
-                        legalGateShowing = false;
-                    }
-                })
-                .setNegativeButton("不同意", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface di, int w) {
-                        legalGateShowing = false;
-                        finish();
-                    }
-                })
-                .setCancelable(false)
-                .create();
-        d.show();
-        sizeDialog(d, 0.9f);
+        legalAgreeMode = true;
+        showScreen(S_LEGAL);
     }
 
-    /** 关于页的「用户协议 / 隐私政策」入口：part=user 或 privacy。 */
+    /** 关于页的「用户协议 / 隐私政策」入口：打开全屏协议页（查看模式）。 */
     void showLegalTextDialog(String title, String part) {
-        String all = readAssetText("legal.txt");
-        String text = all;
-        if ("user".equals(part)) {
-            int s = all.indexOf("一、用户协议");
-            int e = all.indexOf("二、隐私政策");
-            if (s >= 0 && e > s) text = all.substring(s, e);
-        } else if ("privacy".equals(part)) {
-            int s = all.indexOf("二、隐私政策");
-            int e = all.indexOf("三、第三方服务");
-            if (s >= 0) text = all.substring(s, e > s ? e : all.length());
+        legalAgreeMode = false;
+        showScreen(S_LEGAL);
+    }
+
+    // ================= 用户协议（全屏页） =================
+
+    private void buildLegalScreen() {
+        legalScroll = new OverScrollScrollView(this);
+        legalScroll.setVerticalScrollBarEnabled(false);
+        roundPadScroll(legalScroll);
+        legalInner = new LinearLayout(this);
+        legalInner.setOrientation(LinearLayout.VERTICAL);
+        legalScroll.addView(legalInner);
+        legalScreen.addView(legalScroll, lw());
+    }
+
+    private void renderLegal() {
+        legalInner.removeAllViews();
+        if (!legalAgreeMode) {
+            legalInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
+                public void onClick(View v) { goBack(S_ABOUT); }
+            }), wrapM());
         }
+        legalInner.addView(pageTitle("用户协议与隐私政策"), wrap());
+        legalInner.addView(grayTip(legalAgreeMode
+                ? "点「同意并继续」前，请先往下读完全文；不同意会退出本软件。"
+                : "全文如下。"), wrap());
         TextView tv = new TextView(this);
-        tv.setText(text);
+        tv.setText(readAssetText("legal.txt"));
         tv.setTextSize(m.subtitleSize - 1f);
         tv.setTextColor(C_TEXT);
-        tv.setLineSpacing(dp(1), 1.15f);
-        tv.setPadding(dp(10), dp(10), dp(10), dp(10));
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(tv);
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(sv)
-                .setPositiveButton("关闭", null)
-                .create();
-        d.show();
-        sizeDialog(d, 0.9f);
+        tv.setLineSpacing(dp(1), 1.2f);
+        tv.setPadding(dp(2), dp(8), dp(2), dp(8));
+        legalInner.addView(tv, wrap());
+        if (legalAgreeMode) {
+            legalInner.addView(textRow("同意并继续", C_PRIMARY, new Runnable() {
+                public void run() {
+                    prefs.edit().putString("legal_version", LegalGate.versionLabel())
+                            .putLong("legal_agreed_at", System.currentTimeMillis()).apply();
+                    showScreen(S_SUBJECT);
+                }
+            }), wrapM());
+            legalInner.addView(textRow("不同意并退出", C_SUB, new Runnable() {
+                public void run() { finish(); }
+            }), wrapM());
+        }
+        padInner(legalInner);
     }
 
     private String readAssetText(String name) {
