@@ -31,3 +31,6 @@ local/
 
 # 归档的过程文件（旧草稿 / .bak / 中间数据，仅本地留存）
 /docs/archive/
+
+# DSH 本机技能与工具（本机使用，不进仓库；publish.py 的 SKIP_PREFIX 同步跳过）
+.dsh/

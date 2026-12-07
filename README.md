@@ -53,6 +53,7 @@
 > 复核时间：2026-12-04（v4.2.6：背单词新增「今日回顾」——背完可把当天答错/模糊的词单独再过一遍，
 > 不占每日新词配额、不计打卡，主页和完成页都有入口；图片全屏的返回按钮与提示改贴顶/贴底；
 > MainActivity.java 18446 行，知识库数据未变）
+> 复核时间：2026-12-07（文档债清理：发版入口统一改为 `publish.py`；行数 / 条数 / 目录树按现查更新；未改代码）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -76,7 +77,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（15173 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（13975 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -134,9 +135,11 @@ WSHZKnowledge/
 │   ├── check_notes.py                  注释体检：「译文」块里 ①②③ 的编号体系、词条落点、先后顺序（只读）
 │   ├── bei60_more_q.py                 必背 60 篇的手录例题题库（题干 / 答案 / 出处），纯数据
 │   ├── apply_more_q.py                 把上面那份题库追加进 chinese.py 的「例题」块，答案逐空回查正文
+│   ├── sample_review.py                抽查抽样：分层抽 100 条（排除不该改写的），记录写 local/抽取记录.json、原文导到 build/_review/
 │   ├── apply_review.py                 抽查改写落盘：按「科目+标题」替换 body，并把该条编号日期改成当天
 │   ├── drop_nodes.py                   按标题删除源文件里的条目（人工判定重复后清理用）
-│   ├── gen_thanks.py                   生成感谢名单的静态备份 cloud/thanks.json（发版时自动跑）
+│   ├── migrate_ex_to_extra.py          一次性迁移：源文件旧 "ex" 写法 → 新 "extra" 块（只搬字符串，不改内容）
+│   ├── gen_thanks.py                   生成感谢名单的静态备份 cloud/thanks.json（发版后需手动跑）
 │   ├── img_map.py                      配图绑定表：科目 + 分组名关键词 + 标题关键词 → 图片文件名
 │   ├── ids.json                        节点编号台账 v3（构建时读写，必须随仓库保留）
 │   └── legacy/                         老工具归档：现在流程不跑、特殊需求才翻出来（见下方说明）
@@ -149,16 +152,21 @@ WSHZKnowledge/
 │       └── apply_trans.py              必背 60 篇译文的旧落盘脚本（写向上面那份旧稿，已封存）
 │
 ├── cloud/
+│   ├── beta.json                       测试通道的版本号（publish.py 发预发布时写入，走 raw 镜像）
 │   ├── version.json                    更新兜底用的版本号（App 拉不到 GitHub API 时读它）
 │   ├── update.json                     云端更新包（构建时生成，App 侧兜底数据）
 │   └── thanks.json                     感谢名单的静态备份（API 全不通时 App 读它）
 ├── dict/                              81 本词书 zip（`<id>.zip`，App 里按需下载）+ books.json 原始清单
 ├── docs/
+│   ├── 交接文档.md                      早期交接（历史快照，不再更新，勿当现行说明）
 │   └── word-memorize-plan.html         背单词功能方案（设计阶段文档；实现细节以代码与本文为准）
 ├── local/                             本地私密文件（凭据、keystore、备忘），已被 .gitignore 排除
 ├── scripts/build.sh                   无 Gradle 构建脚本（aapt2 + javac + d8 + apksigner）
-├── scripts/release.py                 一键发布：构建 + 创建 Release + 上传 APK + 写 cloud/version.json + 刷新 cloud/thanks.json（`--pre` 预发布 / `--promote` 转正）
+├── scripts/publish.py                 统一发布入口：算版本号 + 写 manifest/changelog + 构建 + badging 核对 + Git Data API 提交 +
+│                                      tag/Release/上传 + 写 cloud 清单 + 删旧预发布 + 远端核对
+│                                      （`--pre` 测试版 / `--stable` 正式版 / `--dry-run` 只算号）
 │                                      （curl 走 `--noproxy '*'` + `--resolve` 钉真实 IP 直连，绕过本机 hosts 劫持/坏代理）
+├── scripts/release.py                 旧发布脚本，保留作参考（发版已统一走 publish.py）
 ├── 编号规则.md                         递归节点编号规则（日期段在最前 + 日期继承流程）
 ├── .gitignore                          排除签名密钥、产物、缓存、归档
 └── README.md                           本文件
@@ -298,7 +306,7 @@ tools/subjects/*.py  →  build_authored.py 的 assign_ids()  →  tools/ids.jso
 GitHub issues（带「已修复 / 已处理」标签）
         │  App 拉取 → 按提交人聚合 → 关于页「感谢名单」
         ▲
-        └── 兜底：cloud/thanks.json（tools/gen_thanks.py 生成，release.py 每次发版刷新，
+        └── 兜底：cloud/thanks.json（tools/gen_thanks.py 生成，发版后手动跑一次，
                                      推到 main 之后 raw 才读得到，发版必须推代码）
 ```
 取数顺序见「启动时的通道探测」与「感谢名单的取数兜底」两节。
@@ -473,7 +481,7 @@ python gen_all.py                           # 需要全部重生成时跑这个
 ### 只构建
 
 ```bash
-KS_PASS=你的签名密码 ./build.sh
+KS_PASS=你的签名密码 bash scripts/build.sh
 ```
 
 产物：`汇总知识.apk`。全程约 20 秒（v3.12.5 之前是 98 秒）。
@@ -493,31 +501,39 @@ KS_PASS=你的签名密码 ./build.sh
 ### 一键发布（构建 + Release + 上传 APK）
 
 ```bash
-GITHUB_TOKEN=你的PAT KS_PASS=你的签名密码 python release.py "本次更新的说明"        # 正式版
-GITHUB_TOKEN=你的PAT KS_PASS=你的签名密码 python release.py --pre "预发布说明"     # 预发布，只给自己测
-GITHUB_TOKEN=你的PAT python release.py --promote                                 # 把当前版本的预发布转正
+set -a && . local/.publish_env && set +a
+python scripts/publish.py --pre --note "改动一" --note "改动二"   # 测试版，自动 bump 到 preN+1
+python scripts/publish.py --stable --note "改动一"                 # 正式版
+python scripts/publish.py --dry-run --pre --note "试算"            # 只算版本号，不写文件、不构建、不发布
 ```
 
-脚本会：
-1. 从 `AndroidManifest.xml` 读 `versionName`（如 `1.3.1`）；
-2. 调用 `build.sh` 重新构建；
-3. 在 GitHub 创建 `v1.3.1` 标签的 Release；
-4. 上传 APK 并打印直链。
+`publish.py` 是唯一发版入口，`release.py` 保留作参考、不再走它。测试版改完自校验就能发，
+正式版等用户指令。脚本按固定顺序做九件事：
 
-**预发布（`--pre`）**：Release 标成 `prerelease=True`，并且**不写** `cloud/version.json`、**不提交推送**。
-App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通用户永远收不到这一版；
-只有设置里把「接收测试版」打开的机器才会去查 `/releases` 列表、拿到它。
+1. 读 `AndroidManifest.xml` 算新版本号（测试版自动递增 `preN`，正式版用 manifest 的 `versionName`）；
+2. 写回 manifest，并在 `changelog.json` 顶部插入本版条目；
+3. 跑 `scripts/build.sh` 构建；
+4. `aapt2 dump badging` 核对本地包的 versionName / versionCode；
+5. 用 GitHub Git Data API 提交代码（不走 git 传输，避开代理；只提交改动过的文件，**不是** `git add -A`）；
+6. 建 tag → 建 Release → 上传 APK；
+7. 写 `cloud/beta.json`（测试版）/ 额外写 `cloud/version.json`（正式版）；
+8. 清理旧预发布：测试版删同线旧 `preN`，正式版删全部预发布（**只删 Release，tag 保留**）；
+9. 自动核对：下载远端 APK 跑 badging、查 `releases/latest`、查 `beta.json`。
 
-版本号由脚本自己推：`3.12.5` → `3.12.5pre1`，再跑一次变成 `3.12.5pre2`（`versionCode` 同样 +1），
-不用手改 manifest。这样每一轮测试包的版本号都比上一轮大，App 才会提示更新。
+任何一步失败打印 FAIL 并退出 1，不会假成功。`--fast` 跳过第 9 步的远端包下载核对，省 20~40 秒；
+`--note` 至少给一条，`--tests` 可指定本版复测项（写 `assets/test_scope.json`）。
 
-测完跑 `--promote`：把 `pre` 后缀去掉、**重新构建**并发一个正式版（线上版本号不能带 pre），
-同时把带 pre 的那条 Release 删掉；版本号不带后缀时则只改 `prerelease` 标记、不重打包。
-预发布期间源码改动尚未提交，正式发版时会一起 `git add -A` 提交并在 `main` 上推送。
+**预发布（`--pre`）**：Release 标成 `prerelease`，**不写** `cloud/version.json`
+（App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，普通用户收不到这一版）；
+但代码**会**提交推送——这点和旧 `release.py` 不同（旧脚本预发布不推代码）。
+只有设置里把「接收测试版」打开的机器才会去查 `releases` 列表 / `beta.json` 拿到它。
 
-**测试版发一版删一版**（用户 2026-12-02 定）：发新的 pre 之后顺手删掉上一版，列表里始终只有最新一个测试包；
-**发正式版时**再把剩下的测试版一并清空、正式版只留最近 20 个（用户 2026-11-26 定，清理在发版脚本第 7 步，
-失败只打印提示，不影响已发出的包）。两种清理都**只删 Release、保留 tag**，git 历史不受影响。
+版本号由脚本自己推：`5.0.1` → `5.0.1pre1` → `5.0.1pre2`（`versionCode` 同样 +1），不用手改 manifest。
+脚本还会按远端已有 tag 避开两种坑：同线 `preN` 不顺延、以及「同号正式版已发布时同号 pre 永远比它旧」。
+
+**测试版发一版删一版**（用户 2026-12-02 定）：发新 pre 时脚本自动删掉同线上一版，列表里始终只有最新一个测试包；
+**发正式版时**再把剩下的测试版一并清空。两种清理都**只删 Release、保留 tag**，git 历史不受影响。
+正式版只做新建，不删旧 Release / 旧 tag（用户定，脚本目前也确实不删正式版）。
 
 ---
 
@@ -535,15 +551,14 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 **测试版号**：正式版号后面加 `preN`，一轮一个数字——`3.12.5` → `3.12.5pre1` → `3.12.5pre2`。
 `compareSemver` 先比三段数字，三段相同再比 `pre` 序号：**同号的正式版大于任何 pre**，
 `pre1 < pre2`。不递增这个数字的话，第二轮的包装上去也收不到更新提示（三段数字一样）。
-`release.py --pre` 会自动改 manifest（pre 号 +1、`versionCode` +1），不用手写；
-`--promote` 时会把 `pre` 后缀去掉、重新构建并发正式版（用户看到的版本号不带 pre）。
+`publish.py --pre` 会自动改 manifest（pre 号 +1、`versionCode` +1），不用手写；
+`--stable` 用 manifest 当前的 `versionName` 发正式版（不能带 pre），`versionCode` +1。
 `compareSemver` 的这段逻辑别删——它是测试通道能一轮轮收到更新的唯一依据。
 
-**正式版已发后再修 bug，测试版要从「下一版」起**：`--pre` 只会把「当前版本号」加 `preN`，
-它假定当前还没发正式版。正式版 `4.1.0` 已经发出去后，再跑 `--pre` 会得到 `4.1.0pre1`，
-而 `compareSemver` 认为 `4.1.0pre1 < 4.1.0`，开着测试通道也收不到。正确做法：先手动把
-`versionName` 升到 `4.1.1`（`versionCode` +1），再 `--pre` 得到 `4.1.1pre1`。
-发错了就把那条 pre Release 删掉重来，版本号只增不减。
+**正式版已发后再修 bug**：直接 `--pre` 就行。脚本会先看该 `base` 线的正式版是否已发布，
+已发布就把补丁位 +1（如已发 `4.1.0`，再 `--pre` 得到 `4.1.1pre1`），
+避免发出一个永远收不到的 `4.1.0pre1`（`compareSemver` 认为 `pre < 正式版`）。
+版本号只增不减；发错了就删掉那条 pre Release 重来。
 
 ---
 
@@ -552,7 +567,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 - App 启动时后台静默检查，设置页「检查更新」可手动触发。
 - 取版本号（每一级都优先走启动时测出的通道，见下一节）：
   1. `api.github.com/.../releases/latest`，失败换能转发 API 的镜像；
-  2. 同时读静态文件 `cloud/version.json`（`release.py` 发版时按 `versionName` 自动写入并提交推送）；
+  2. 同时读静态文件 `cloud/version.json`（`publish.py` 发正式版时按 `versionName` 自动写入；测试版不写）；
   3. **两边交叉比对，取更新的那个**。镜像普遍缓存 API 响应，只信 API 会在刚发完版时拿回上一个版本。
      这个交叉比对只在**正式通道**生效；**测试通道**下 `version.json` 只作 API 全挂时的兜底、不参与比大小——
      否则同号的正式版（如 4.3.3）会按「正式版 > 测试版」盖掉 4.3.3pre3，误把正式版推给测试通道。
@@ -560,7 +575,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
   三者比 `versionName` 取最高的那个：
   ① `releases/latest`（正式版，最稳、带更新说明）；
   ② `releases?per_page=1`（实时，含预发布，但 20KB 且未认证每小时 60 次额度，手表上常连不上）；
-  ③ `cloud/beta.json`（发预发布时由 `release.py` 写入，几十字节、走 raw 镜像，最省流量）。
+  ③ `cloud/beta.json`（发预发布时由 `publish.py` 写入，几十字节、走 raw 镜像，最省流量）。
   **注意 ② 和 ③ 只是补充，永远不能盖掉比自己新的正式版**——早期版本把「测试通道拿到就直接用」写成了短路，
   结果正式版比缓存里的预发布新时，开了测试版的人反而收不到更新（v3.12.7 修）。
   **raw 有几分钟 CDN 缓存**：`beta.json` 刚写完读到的还是上一版，删掉文件后缓存也会继续返回旧内容，
@@ -646,7 +661,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 - **必须分页拉全**（`fetchAllClosed()`）：接口一页最多 100 条，只拉第一页的话 issue 超过 100 条就会漏人、条数也会少。`tools/gen_thanks.py` 同样是翻页取全。
 - **条数只认「已修复 / 已处理」标签**：关闭 issue 时**必须打标签**，否则那条不算采纳、本人条数会少算。
   历史上有 3 条已关闭但漏标（#33 / #43 / #44），导致有人 7 条只显示 5 条，已补标。这是数量对不上的头号原因。
-- `cloud/thanks.json` 由 `tools/gen_thanks.py` 生成，`release.py` 每次发版自动刷新；内容是最小 issues 数组（只带 `user.login` 与一条已修复标签），App 端复用同一个 `parseThanks()`，解析逻辑不分叉。
+- `cloud/thanks.json` 由 `tools/gen_thanks.py` 生成；`publish.py` 目前**不**自动刷新它，发版后要手动跑一次并提交；内容是最小 issues 数组（只带 `user.login` 与一条已修复标签），App 端复用同一个 `parseThanks()`，解析逻辑不分叉。
 - 整轮重试有 25 秒总时限；全都拿不到就用 `prefs` 里上次成功的结果（`thanks_cache`）兜底，并提示「网络不通，下面是上次加载的名单」，下次进页面会重新试。
 - 头像同样加了镜像兜底（只多试前两个，不为一张图干等）。
 
@@ -659,8 +674,8 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 - **发版纪律**：每次出包前先在 `changelog.json` 的 `log` 数组**最前面**插入本版条目（版本号与 `versionName` 一致），否则新版本在更新日志里查不到。只写用户能感知的变化，一条一句话，不写内部实现。
 - **不设条数硬上限，但要合并同类**（2026-12-03 用户定）：同一功能一轮测试里改过几次，只留最后的结果；
   「这一版专门修 XX」「暂未生效」这类过程描述删掉。写到二十几条说明在记提交日志，不是在写给用户看。
-- Release 正文**直接取** `changelog.json` 里同名版本的条目（`release.py` 的 `changelog_body()`），所以两边天然一致；
-  预发布取的是去掉 `pre` 后缀的那条——测试版的改动本来就记在下一个正式版名下，`pre` 与正式版正文逐字相同。
+- Release 正文由 `publish.py` 用同一批 `--note` 生成，与 `changelog.json` 里该版本的条目**是同一份文字**；
+  条目挂在哪个版本号下见《项目规则》E6（要求记在下一个正式版名下），当前脚本按实际版本号（含 `pre`）写，两处尚未对齐。
 - 正式版发布前把「【测试版专用】…」这类条目删掉：正式用户看到的应该是他们要用的功能，而不是我们自测留下的东西。
 
 ---
@@ -699,7 +714,7 @@ App 查的 `/releases/latest` 由 GitHub 服务端排除预发布，所以普通
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端 **一个 Activity、多个 Java 文件**（v4.3.3 起背单词各页拆成独立文件）：
-`MainActivity.java`（15131 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
+`MainActivity.java`（13975 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
@@ -755,9 +770,9 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
   它是 `setContentView` 的第一份内容，主界面建好后被 `setContentView(root)` 顶掉。
 - 窗口底色全程是 `C_BG`（纯黑），换内容不会白闪。
 
-### 界面骨架：30 个「屏幕」叠在一个 FrameLayout 里
+### 界面骨架：33 个「屏幕」叠在一个 FrameLayout 里
 
-`buildUi()` 建一个 `root`（FrameLayout），往里 add 30 个 `newScreen()`（LinearLayout，位置 `fp()` 铺满），
+`buildUi()` 建一个 `root`（FrameLayout），往里 add 33 个 `newScreen()`（LinearLayout，位置 `fp()` 铺满），
 同一时刻只有一个 `VISIBLE`。切页不是跳 Activity，而是在 `showScreen()` 里把目标页先隐藏、渲染 + 定位完成后
 再淡入显示（见「打开 / 返回页面的过程」），这样中间不会露出空页面或黑底。
 
@@ -795,8 +810,11 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 | 27 | S_WORD_SETTINGS | 背单词设置（我的词书 / 下载） | `buildWordSettingsScreen()` → `renderWordSettings()` |
 | 28 | S_WORD_VOCAB | 错词本 | `buildWordVocabScreen()` → `renderWordVocab()` |
 | 29 | S_WORD_SYNC | 云端同步（坚果云账号 / 自动 + 手动同步） | `buildWordSyncScreen()` → `renderWordSync()` |
+| 30 | S_TEST | 快速测试页（仅测试版显示入口） | `TestScreen.build()` → `TestScreen.render()` |
+| 31 | S_DEV_TOOLS | 开发者工具（仅测试版，导出诊断包等） | `DevToolsScreen.build()` → `DevToolsScreen.render()` |
+| 32 | S_LEGAL | 用户协议与隐私政策（首次启动强制全屏页） | `buildLegalScreen()` → `renderLegal()` |
 
-`SCREEN_COUNT = 30`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
+`SCREEN_COUNT = 33`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
 ① 常量与 `SCREEN_COUNT`；② `showScreen()` 里**两个** `View[]` 数组——右滑分支的 `ss` 和正常分支的 `screens`
 （**下标即常量值**，只改一个的话，右滑返回会取到错页甚至越界）；
 ③ `screenView(s)` 的 switch；④ `currentScreenView(s)` 的 switch（右滑预览用）；
@@ -807,8 +825,8 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 ### 页面内容是懒建的（v3.12.6 起）
 
 `buildUi()` 只建首屏链路要用的那几个页面（主页、节点列表、正文、附加内容、设置），
-其余 18 个页面（WebView、AI 对话与三个设置页、显示调节、关于、更新日志、反馈、个人主页、今日新增、
-科目排序、背单词主页 / 学习 / 搜词 / 词书设置 / 错词本 / 云端同步）
+其余页面（WebView、AI 对话与三个设置页、显示调节、关于、更新日志、反馈、个人主页、今日新增、
+科目排序、背单词主页 / 学习 / 搜词 / 词书设置 / 错词本 / 云端同步、快速测试、开发者工具、用户协议）
 **首次进入时才建内容**，由 `ensureScreenBuilt(s)` 在 `showScreen()` 开头补上。
 
 - 只延后「内容」，屏幕 View 本身仍在 `buildUi()` 里 `newScreen()` + `addView()`，
@@ -820,7 +838,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 
 ### 加一屏的完整步骤
 
-1. 在常量后面加 `S_XXX = 30`，`SCREEN_COUNT` 改 31；
+1. 在常量后面加 `S_XXX = 33`，`SCREEN_COUNT` 改 34；
 2. `buildUi()` 里 `xxxScreen = newScreen(); ... root.addView(xxxScreen, fp());`；
 3. **两个** `View[]` 数组末尾都加 `xxxScreen`（`showScreen()` 的右滑分支 `ss` 与正常分支 `screens`，顺序必须和常量值一致）；
 4. `screenView()` / `currentScreenView()` 各加一个 `case S_XXX:`；`svOf()` 只有列表页才需要加；`scrollOf()` 凡是有滚动容器的都要加；

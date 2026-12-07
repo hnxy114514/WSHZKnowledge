@@ -6,7 +6,7 @@
 > 这两个时间只用来**辅助**判断本文档是否可能过时；是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 这里放的是**现在构建流程不会调用、但特殊需求还会翻出来用**的脚本。
-`python build_authored.py` / `scripts/build.sh` / `scripts/release.py` 都不依赖这里的任何文件，
+`python build_authored.py` / `scripts/build.sh` / `scripts/publish.py` 都不依赖这里的任何文件，
 所以这个目录整个删掉也不影响构建和发版。
 
 放进来而不是删掉的判断标准：**将来某个具体场景下还会想跑一次**。一次性改完就不会再碰的，直接删。
@@ -92,7 +92,7 @@ v2.9.3 清理时删掉的（都在原来的 `build/` 里，且 build 是被 giti
 
 - `build/patch_*.py` 二十多个：历史上成批改源码的一次性补丁，早已应用完，再跑一次会破坏代码。
   改动过程在 git 历史里能查到，不需要留脚本。
-- `build/replace_asset.py`：往 GitHub Release 上传替换资产的旧脚本，功能已被 `scripts/release.py` 覆盖。
+- `build/replace_asset.py`：往 GitHub Release 上传替换资产的旧脚本，功能已被 `scripts/publish.py` 覆盖。
 - `build/_old/`、`build/objchk*/`、`build/*.log`、`build/*.out`、`build/*.apk`：构建中间产物与调试输出，共 139 MB，全部删除。
 - `build/_data_backup/`、`build/_subj_backup/`：旧三层格式时代的数据快照，格式已废弃。
 - `build/_research/`：当时的临时资料（拉取的 issue、诗词原文、笔记备份）。笔记旧备份已转到 `local/backup/`。

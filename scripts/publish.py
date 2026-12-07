@@ -42,7 +42,7 @@ RESOLVE = ["--resolve", "api.github.com:443:20.205.243.168"]
 APT_PATH = os.environ.get("HZ_AAPT2") or "D:/tools/android-sdk/build-tools/34.0.0/aapt2.exe"
 GIT = os.environ.get("HZ_GIT") or r"D:\tools\PortableGit\cmd\git.exe"
 BASH = os.environ.get("HZ_BASH") or r"D:\tools\PortableGit\bin\bash.exe"
-# 不提交的目录：本机工具、构建产物、凭据、临时目录
+# 不提交的目录：本机工具、构建产物、凭据、临时目录；docs/archive/ 放方案/过程文档，只在本机留存
 SKIP_PREFIX = (".dsh/", "build/", "local/", "docs/archive/", ".git/")
 FAST = False  # --fast：只列表第一页、跳过远端包下载核对
 
