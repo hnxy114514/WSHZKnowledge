@@ -7,7 +7,7 @@ package com.lizard.hsknowledge;
  */
 public final class LegalGate {
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     private LegalGate() { }
 
