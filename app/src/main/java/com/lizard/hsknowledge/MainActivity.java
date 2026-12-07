@@ -483,7 +483,7 @@ public class MainActivity extends Activity {
     private String loadError = null;   // 下一刻进入该页时回到离开时的位置（只有「返回上一级」才置）
 
     // 关于 / 感谢名单
-    private LinearLayout aboutScreen, aboutInner, thanksBox, thanksLoading;
+    LinearLayout aboutScreen, aboutInner, thanksBox, thanksLoading;
 
     // 显示调节（字号 / 界面缩放，带实时预览）
     private LinearLayout displayScreen, displayInner;
@@ -574,8 +574,8 @@ public class MainActivity extends Activity {
     private String todayBuiltFor = "";
     private TextView todayFallbackBtn;      // 今天没新增时，给一个「看最近一批」的入口
     private boolean todayFallbackOn = false;
-    private ScrollView aboutScroll;
-    private TextView aboutInfo, thanksState, thanksLoadTxt;
+    ScrollView aboutScroll;
+    TextView aboutInfo, thanksState, thanksLoadTxt;
     private TextView routeHint;
     private boolean thanksLoaded = false, thanksLoadingBusy = false;
     private final Map<String, Bitmap> avatarCache = new HashMap<String, Bitmap>();
@@ -584,7 +584,7 @@ public class MainActivity extends Activity {
     private LinearLayout changelogScreen, changelogInner, changelogList;
     private ScrollView changelogScroll;
     private TextView changelogSub;
-    private int changelogBack = S_SETTINGS;
+    int changelogBack = S_SETTINGS;
     private boolean changelogFilled = false;
 
     // 我的反馈记录
@@ -852,6 +852,7 @@ public class MainActivity extends Activity {
             showScreen(S_SUBJECT);
         }
         hideBootSplash();
+        if (LegalGate.needsAgree(prefs.getString("legal_version", ""))) showLegalDialog();
         // 启动耗时打点：开日志后这几行会进日志文件，反馈时能直接带出来
         log("BOOT", "buildUi " + (tBuildEnd - tBuild) + "ms · 首屏就绪 " + (System.currentTimeMillis() - tBuildEnd)
                 + "ms · 自启动共 " + (System.currentTimeMillis() - bootStart) + "ms");
@@ -1454,6 +1455,8 @@ public class MainActivity extends Activity {
 
     /** 检查 GitHub Release 最新版：有新版先展示更新说明，确认后再下载覆盖安装。 */
     void checkUpdate(final boolean silent) {
+        // 协议还没同意时别弹更新，两个弹窗叠在一起会互相压住
+        if (legalGateShowing) return;
         // 已经在下载、或者更新弹窗正开着，就不再开第二轮：两条线同时下同一个包必然失败
         if (updating || (updateDialog != null && updateDialog.isShowing())) {
             if (!silent) toast(updating ? "正在下载更新，稍等一下" : "更新提示已经弹出来了");
@@ -9469,7 +9472,7 @@ public class MainActivity extends Activity {
 
     private static final int AVATAR_DP = 34;
     /** 每次进关于页都按当前数据重算一次，保证数字是实时的。 */
-    private void refreshAboutInfo() {
+    void refreshAboutInfo() {
         if (aboutInfo == null) return;
         int itemCount = allHits.size(), imgCount = 0;
         for (Node n : allHits) if (n.img != null && n.img.length() > 0) imgCount++;
@@ -9481,116 +9484,95 @@ public class MainActivity extends Activity {
 
 
     private void buildAboutScreen() {
-        aboutScroll = new OverScrollScrollView(this);
-        aboutScroll.setVerticalScrollBarEnabled(false);
-        roundPadScroll(aboutScroll);
-        aboutInner = new LinearLayout(this);
-        aboutInner.setOrientation(LinearLayout.VERTICAL);
-        aboutScroll.addView(aboutInner);
-        aboutScreen.addView(aboutScroll, lw());
+        aboutScreenObj().build();
+    }
 
-        aboutInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
-            public void onClick(View v) { goBack(S_SETTINGS); }
-        }), wrapM());
+    private AboutScreen aboutScreenObj;
 
-        TextView title = new TextView(this);
-        title.setText("关于");
-        title.setTextSize(m.titleSize);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(C_PRIMARY);
-        title.setGravity(Gravity.CENTER);
-        aboutInner.addView(title, wrap());
+    private AboutScreen aboutScreenObj() {
+        if (aboutScreenObj == null) aboutScreenObj = new AboutScreen(this);
+        return aboutScreenObj;
+    }
 
-        aboutInfo = new TextView(this);
-        aboutInfo.setTextSize(m.subtitleSize - 1f);
-        aboutInfo.setTextColor(C_SUB);
-        aboutInfo.setGravity(Gravity.CENTER);
-        aboutInfo.setPadding(dp(8), dp(9), dp(8), dp(9));
-        aboutInfo.setBackgroundDrawable(pill(C_PILL));
-        LinearLayout.LayoutParams ilp = wrap();
-        ilp.topMargin = dp(6);
-        aboutInner.addView(aboutInfo, ilp);
-        refreshAboutInfo();
+    // ================= 用户协议 =================
+    private boolean legalGateShowing;
 
-        TextView logEntry = new TextView(this);
-        logEntry.setText("更新日志");
-        logEntry.setTextSize(m.backSize);
-        logEntry.setTextColor(C_PRIMARY);
-        logEntry.setGravity(Gravity.CENTER);
-        logEntry.setPadding(dp(10), dp(10), dp(10), dp(10));
-        logEntry.setBackground(clickBg(C_PILL));
-        applyIcon(logEntry, "ic_history", C_PRIMARY, 15);
-        logEntry.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                changelogBack = S_ABOUT;
-                showScreen(S_CHANGELOG);
-            }
-        });
-        LinearLayout.LayoutParams llp = wrap();
-        llp.topMargin = dp(6);
-        aboutInner.addView(logEntry, llp);
+    /** 首次启动（或协议改版后）弹同意框；不同意直接退出。 */
+    private void showLegalDialog() {
+        if (legalGateShowing) return;
+        legalGateShowing = true;
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("用户协议与隐私政策")
+                .setMessage("使用本软件前，请阅读并同意《用户协议》与《隐私政策》。\n\n"
+                        + "要点：\n"
+                        + "· 本软件免费，仅供个人学习；\n"
+                        + "· 词库、题库等内容的版权归原作者；\n"
+                        + "· 本机保存学习数据，不收集姓名、手机号等个人信息；\n"
+                        + "· 坚果云账号 / AI 密钥只保存在本机；\n"
+                        + "· AI 回答来自你配置的第三方服务，仅供参考；\n"
+                        + "· 未满 18 周岁请在监护人同意下使用。")
+                .setPositiveButton("同意并继续", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface di, int w) {
+                        prefs.edit().putString("legal_version", LegalGate.versionLabel())
+                                .putLong("legal_agreed_at", System.currentTimeMillis()).apply();
+                        legalGateShowing = false;
+                    }
+                })
+                .setNegativeButton("不同意", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface di, int w) {
+                        legalGateShowing = false;
+                        finish();
+                    }
+                })
+                .setCancelable(false)
+                .create();
+        d.show();
+        sizeDialog(d, 0.9f);
+    }
 
-        aboutInner.addView(sectionHeader("感谢名单"), wrap());
-        // 词库来源与版权说明（用户要求：写在感谢名单里，侵权可联系）
-        TextView dictNote = new TextView(this);
-        dictNote.setText("单词词库来自公开英语词表项目（有道背单词整理版），仅供个人学习使用。"
-                + "若相关词条侵犯了您的权益，请联系 3444140854@qq.com，核实后会立即移除。");
-        dictNote.setTextSize(m.subtitleSize - 3f);
-        dictNote.setTextColor(0xFF6A6A6A);
-        dictNote.setPadding(dp(6), 0, dp(6), dp(6));
-        dictNote.setLineSpacing(dp(1), 1.15f);
-        aboutInner.addView(dictNote, wrap());
-        TextView tip = new TextView(this);
-        tip.setText("以下朋友提交的反馈被采纳，特此致谢（按采纳数量排序）");
-        tip.setGravity(Gravity.CENTER);
-        tip.setTextSize(m.subtitleSize - 2f);
-        tip.setTextColor(C_SUB);
-        tip.setPadding(dp(4), dp(2), dp(4), dp(4));
-        aboutInner.addView(tip, wrap());
+    /** 关于页的「用户协议 / 隐私政策」入口：part=user 或 privacy。 */
+    void showLegalTextDialog(String title, String part) {
+        String all = readAssetText("legal.txt");
+        String text = all;
+        if ("user".equals(part)) {
+            int s = all.indexOf("一、用户协议");
+            int e = all.indexOf("二、隐私政策");
+            if (s >= 0 && e > s) text = all.substring(s, e);
+        } else if ("privacy".equals(part)) {
+            int s = all.indexOf("二、隐私政策");
+            int e = all.indexOf("三、第三方服务");
+            if (s >= 0) text = all.substring(s, e > s ? e : all.length());
+        }
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(m.subtitleSize - 1f);
+        tv.setTextColor(C_TEXT);
+        tv.setLineSpacing(dp(1), 1.15f);
+        tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(tv);
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(sv)
+                .setPositiveButton("关闭", null)
+                .create();
+        d.show();
+        sizeDialog(d, 0.9f);
+    }
 
-        // 加载中：转圈 + 文案
-        thanksLoading = new LinearLayout(this);
-        thanksLoading.setOrientation(LinearLayout.HORIZONTAL);
-        thanksLoading.setGravity(Gravity.CENTER);
-        thanksLoading.setPadding(dp(4), dp(10), dp(4), dp(10));
-        ProgressBar spin = new ProgressBar(this);
+    private String readAssetText(String name) {
         try {
-            spin.getIndeterminateDrawable()
-                    .setColorFilter(C_PRIMARY, android.graphics.PorterDuff.Mode.SRC_IN);
-        } catch (Exception ignored) { }
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        slp.rightMargin = dp(8);
-        thanksLoading.addView(spin, slp);
-        thanksLoadTxt = new TextView(this);
-        thanksLoadTxt.setText("正在加载名单…");
-        thanksLoadTxt.setTextSize(m.subtitleSize - 1f);
-        thanksLoadTxt.setTextColor(C_SUB);
-        thanksLoadTxt.setSingleLine(true);
-        thanksLoadTxt.setEllipsize(TextUtils.TruncateAt.END);
-        thanksLoading.addView(thanksLoadTxt, wrap());
-        thanksLoading.setVisibility(View.GONE);
-        aboutInner.addView(thanksLoading, wrap());
-
-        // 空态 / 失败重试
-        thanksState = new TextView(this);
-        thanksState.setTextSize(m.subtitleSize - 1f);
-        thanksState.setTextColor(C_SUB);
-        thanksState.setGravity(Gravity.CENTER);
-        thanksState.setPadding(dp(6), dp(9), dp(6), dp(9));
-        thanksState.setVisibility(View.GONE);
-        thanksState.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                loadThanks();
-            }
-        });
-        aboutInner.addView(thanksState, wrap());
-
-        thanksBox = new LinearLayout(this);
-        thanksBox.setOrientation(LinearLayout.VERTICAL);
-        aboutInner.addView(thanksBox, wrap());
-        padInner(aboutInner);
+            java.io.InputStream is = getAssets().open(name);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            is.close();
+            return new String(bos.toByteArray(), "UTF-8");
+        } catch (Exception e) {
+            return "协议文件加载失败";
+        }
     }
 
     /** 仓库里的静态备份名单（raw，几乎所有镜像都代，成功率最高）。 */
@@ -9709,7 +9691,7 @@ public class MainActivity extends Activity {
         return all.length() > 0 ? all : null;
     }
 
-    private void loadThanks() {
+    void loadThanks() {
         if (thanksLoadingBusy) return;
         thanksLoadingBusy = true;
         thanksLoaded = false;
@@ -10075,7 +10057,7 @@ public class MainActivity extends Activity {
 
 
     /** 给文本按钮加左侧矢量图标（Material Icons，随主题色 tint）。 */
-    private void applyIcon(TextView tv, String name, int color, int sizeDp) {
+    void applyIcon(TextView tv, String name, int color, int sizeDp) {
         if (tv == null) return;
         int id = getResources().getIdentifier(name, "drawable", getPackageName());
         if (id == 0) return;
@@ -13960,7 +13942,7 @@ public class MainActivity extends Activity {
 
     /** 取字节，失败不抛：头像只是点缀，一个源不通就换下一个。
      *  超时单独收紧（头像几 KB，3+5 秒够了），别沿用更新包的 6+9 秒。 */
-    private byte[] httpGetBytesQuiet(String url) {
+    byte[] httpGetBytesQuiet(String url) {
         return Http.getBytesQuiet(url, 3000, 5000);
     }
 
