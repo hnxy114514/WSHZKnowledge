@@ -15,7 +15,7 @@ public class AboutInfoTest {
         List<String[]> links = AboutInfo.links();
         T.eq(3, links.size(), "链接 3 条");
         T.ok(links.get(0)[1].equals(AboutInfo.REPO_URL), "第一条是 GitHub");
-        T.ok(links.get(1)[1].startsWith("mailto:"), "第二条是邮箱");
+        T.ok(links.get(1)[1].equals(AboutInfo.EMAIL), "第二条是邮箱");
         T.o("二维码");
         T.ok(AboutInfo.QR_URL.contains("qrserver.com"), "二维码走 qrserver");
         T.ok(AboutInfo.QR_URL.contains("https%3A%2F%2Fgithub.com"), "二维码内容是编码后的链接");

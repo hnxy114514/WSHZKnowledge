@@ -5027,6 +5027,7 @@ public class MainActivity extends Activity {
         if ("api".equals(aiMode)) {
             aiChatBack = S_SUBJECT;
             aiCfgBack = S_SUBJECT;
+            aiPendingContext = null;   // 主入口永远从主对话开始，不带上次的引用
             if (aiApiReady()) {
                 showScreen(S_AI_CHAT);
             } else {
@@ -8938,6 +8939,7 @@ public class MainActivity extends Activity {
     /** 返回上一级：先把「恢复位置」标记打在目标页上，再切页。
      *  这样从子页退回时回到原处，之后重新点进这一页则是默认位置，不会停在半中间。 */
     void goBack(int t) {
+        if (screen == S_AI_CHAT) aiPendingContext = null;   // 退出聊天页清掉未发送的引用，主入口进来不残留
         if (t < 0 || t == screen) return;   // 目标就是当前屏：不动，避免原地循环
         if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPush();
         restoreNext[t] = true;

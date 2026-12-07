@@ -122,8 +122,8 @@ final class AiChatScreen {
         // 底部：输入 + 停止（停止只在回复中出现）。它是居中的一条，不会碰到圆弧
         buildChatInputBar();
 
-        // 没有引用上下文、但上一段是引用会话：从主入口进来，先回到主对话（引用会话已另存，可在「历史」找回）
-        if (a.aiPendingContext == null && chatRefLabel.length() > 0) {
+        // 没有引用上下文：从主入口进来（或引用会话已退出），回到主对话（引用会话已另存，可在「历史」找回）
+        if (a.aiPendingContext == null) {
             chatRefLabel = "";
             refCtx = null;
             chatMsgs.clear();
