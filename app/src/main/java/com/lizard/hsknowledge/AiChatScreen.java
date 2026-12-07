@@ -51,6 +51,8 @@ final class AiChatScreen {
     TextView aiChatModelBtn, aiChatInputBtn;
 
     final List<ChatMsg> chatMsgs = new ArrayList<ChatMsg>();
+    /** 当前会话的引用标签（空 = 「问 AI」主对话）。 */
+    String chatRefLabel = "";
     volatile boolean chatBusy = false, chatStopFlag = false;
     volatile HttpURLConnection chatConn = null;
     long chatUiAt = 0L;
@@ -93,6 +95,8 @@ final class AiChatScreen {
         CharSequence bodySpan;
         String bodyKey;
         List<MainActivity.Node> related;
+        String refLabel = "";
+        String apiText = "";
         ChatMsg(String r) { role = r; }
     }
 
@@ -181,6 +185,22 @@ final class AiChatScreen {
             }
         });
         top.addView(think, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView hist = new TextView(a);
+        hist.setText("历史");
+        hist.setTextSize(a.chatBarSize());
+        hist.setTextColor(a.C_SUB);
+        hist.setGravity(Gravity.CENTER);
+        hist.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6));
+        hist.setBackgroundDrawable(a.clickBg(a.C_PILL));
+        hist.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                chatShowHistory();
+            }
+        });
+        top.addView(hist, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView clear = new TextView(a);
@@ -316,18 +336,21 @@ final class AiChatScreen {
         LinearLayout bar = new LinearLayout(a);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundDrawable(a.pill(0xFF14384A));
+        bar.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6));
         TextView t = new TextView(a);
         String label = a.aiPendingContext == null ? "" : a.aiPendingContext.optString("label", "");
-        t.setText("来自《" + label + "》");
+        t.setText("已引用《" + label + "》，输入问题即可");
         t.setTextSize(a.chatTinySize());
-        t.setTextColor(a.C_SUB);
-        t.setPadding(a.dp(4), 0, a.dp(4), 0);
+        t.setTextColor(a.C_PRIMARY);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(a.dp(2), 0, a.dp(4), 0);
         bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView x = new TextView(a);
-        x.setText("×");
-        x.setTextSize(a.chatBarSize());
+        x.setText("取消引用");
+        x.setTextSize(a.chatTinySize());
         x.setTextColor(a.C_SUB);
-        x.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
+        x.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(2));
         x.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 a.aiPendingContext = null;
@@ -352,7 +375,12 @@ final class AiChatScreen {
         chatRelatedBoxes.clear();
         aiChatInner.removeAllViews();
         aiChatInner.addView(chatTopBar(), a.wrapM());
-        if (a.aiPendingContext != null) aiChatInner.addView(chatRefBar(), a.wrap());
+        if (a.aiPendingContext != null) {
+            LinearLayout.LayoutParams rlp = a.wrap();
+            rlp.topMargin = a.dp(6);
+            rlp.bottomMargin = a.dp(2);
+            aiChatInner.addView(chatRefBar(), rlp);
+        }
         if (aiChatModelBtn != null) {
             aiChatModelBtn.setText(a.aiApiModel.length() == 0 ? "未选模型" : a.aiApiModel);
         }
@@ -571,6 +599,14 @@ final class AiChatScreen {
             chatThinkingTv = wait;
         }
 
+        if (user && msg.refLabel != null && msg.refLabel.length() > 0) {
+            TextView rl = new TextView(a);
+            rl.setText("引用了《" + msg.refLabel + "》");
+            rl.setTextSize(a.chatTinySize());
+            rl.setTextColor(a.C_PRIMARY);
+            rl.setPadding(0, 0, 0, a.dp(3));
+            box.addView(rl, a.wrap());
+        }
         final TextView body = new TextView(a);
         String text;
         if (msg.err != null) text = msg.err;
@@ -871,6 +907,7 @@ final class AiChatScreen {
             return;
         }
         String content = q;
+        String refLabel = "";
         if (a.aiPendingContext != null) {
             try {
                 String tpl = a.aiPendingContext.optString("template", "");
@@ -884,12 +921,17 @@ final class AiChatScreen {
                     }
                 }
                 String ref = AiScene.render(tpl, vars);
-                if (ref.length() > 0) content = ref + "\n\n用户的问题：" + q;
+                if (ref.length() > 0) {
+                    content = ref + "\n\n用户的问题：" + q;
+                    refLabel = a.aiPendingContext.optString("label", "");
+                }
             } catch (Throwable ignored) { }
             a.aiPendingContext = null;
         }
         ChatMsg u = new ChatMsg("user");
-        u.content = content;
+        u.content = q;          // 气泡里只显示自己问的话
+        u.apiText = content;    // 发给接口的是「引用内容 + 问题」
+        u.refLabel = refLabel;
         chatMsgs.add(u);
         ChatMsg a = new ChatMsg("assistant");
         a.streaming = true;
@@ -957,7 +999,8 @@ final class AiChatScreen {
             try {
                 JSONObject o = new JSONObject();
                 o.put("role", m.role);
-                o.put("content", m.content);
+                String mc = m.apiText != null && m.apiText.length() > 0 ? m.apiText : m.content;
+                o.put("content", mc);
                 arr.put(o);
             } catch (Throwable ignored) { }
         }
@@ -1166,7 +1209,7 @@ final class AiChatScreen {
         chatBusy = false;
         chatStopFlag = false;
         try { computeRelated(msg); } catch (Throwable ignored) { }
-        saveChatHistory();
+        saveCurrentChat();
         a.runOnUiThread(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1184,7 +1227,7 @@ final class AiChatScreen {
         msg.streaming = false;
         chatBusy = false;
         chatStopFlag = false;
-        saveChatHistory();
+        saveCurrentChat();
         a.runOnUiThread(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1245,6 +1288,7 @@ final class AiChatScreen {
 
     /** 进对话页时恢复；内存里已有内容就不覆盖。 */
     private void loadChatHistory() {
+        if (!chatRefLabel.isEmpty()) return;   // 引用会话不加载主对话历史
         if (!chatMsgs.isEmpty()) return;
         File f = chatStoreFile();
         if (!f.exists() || f.length() < 2) return;
@@ -1277,9 +1321,136 @@ final class AiChatScreen {
         chatBusy = false;
         chatStopFlag = false;
         chatDirty = true;
-        saveChatHistory();      // 存一份空的，别让下次进来又冒出旧对话
+        if (chatRefLabel.isEmpty()) saveChatHistory();   // 主对话清空后存空，免得下次冒出来
         renderAiChat();
         a.toast("已清空");
+    }
+
+    /** 从引用页进来：先把上一段对话存好，再开一段新会话（不与主对话混在一起）。 */
+    void beginRefSession(String label) {
+        saveCurrentChat();
+        chatMsgs.clear();
+        chatRefLabel = label == null ? "" : label;
+        chatScrollTopOnRender = true;
+        renderAiChat();
+    }
+
+    /** 当前会话按 chatRefLabel 存到主历史或引用历史。 */
+    private void saveCurrentChat() {
+        if (chatRefLabel == null || chatRefLabel.length() == 0) saveChatHistory();
+        else saveRefSession(chatRefLabel, chatMsgs);
+    }
+
+    private File refStoreFile() {
+        return new File(a.getFilesDir(), "chat_ref_sessions.json");
+    }
+
+    private JSONArray loadRefSessions() {
+        JSONArray out = new JSONArray();
+        File f = refStoreFile();
+        if (!f.exists() || f.length() < 2) return out;
+        try {
+            byte[] b = new byte[(int) f.length()];
+            java.io.FileInputStream fi = new java.io.FileInputStream(f);
+            try { fi.read(b); } finally { fi.close(); }
+            JSONArray arr = new JSONArray(new String(b, "UTF-8"));
+            for (int i = 0; i < arr.length() && out.length() < 20; i++)
+                if (arr.optJSONObject(i) != null) out.put(arr.optJSONObject(i));
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private void saveRefSession(String label, List<ChatMsg> msgs) {
+        JSONArray arr = new JSONArray();
+        try {
+            JSONArray mj = new JSONArray();
+            int from = Math.max(0, msgs.size() - 100);
+            for (int i = from; i < msgs.size(); i++) {
+                ChatMsg m = msgs.get(i);
+                if (m.streaming) continue;
+                JSONObject o = new JSONObject();
+                o.put("r", m.role);
+                o.put("c", m.content);
+                o.put("t", m.reasoning);
+                o.put("f", m.folded);
+                o.put("x", m.truncated);
+                if (m.err != null) o.put("e", m.err);
+                o.put("rl", m.refLabel == null ? "" : m.refLabel);
+                o.put("ap", m.apiText == null ? "" : m.apiText);
+                mj.put(o);
+            }
+            JSONObject cur = new JSONObject();
+            cur.put("label", label);
+            cur.put("time", new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                    .format(new java.util.Date()));
+            cur.put("msgs", mj);
+            arr.put(cur);
+            JSONArray old = loadRefSessions();
+            for (int i = 0; i < old.length() && arr.length() < 20; i++) {
+                JSONObject o = old.optJSONObject(i);
+                if (o != null && !label.equals(o.optString("label", ""))) arr.put(o);
+            }
+        } catch (Exception ignored) { }
+        final JSONArray out = arr;
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(refStoreFile());
+                    fo.write(out.toString().getBytes("UTF-8"));
+                    fo.flush();
+                    fo.close();
+                } catch (Exception ignored) { }
+            }
+        }).start();
+    }
+
+    /** 对话历史：主对话 + 最近 20 条引用对话。 */
+    private void chatShowHistory() {
+        final JSONArray refs = loadRefSessions();
+        String[] items = new String[refs.length() + 1];
+        items[0] = "问 AI 主对话";
+        for (int i = 0; i < refs.length(); i++) {
+            JSONObject o = refs.optJSONObject(i);
+            items[i + 1] = "引用《" + (o == null ? "" : o.optString("label", "")) + "》 · "
+                    + (o == null ? "" : o.optString("time", ""));
+        }
+        if (items.length == 1) {
+            a.toast("还没有引用对话");
+            return;
+        }
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("对话历史")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            chatMsgs.clear();
+                            chatRefLabel = "";
+                            loadChatHistory();
+                        } else {
+                            JSONObject o = refs.optJSONObject(which - 1);
+                            if (o == null) return;
+                            chatMsgs.clear();
+                            chatRefLabel = o.optString("label", "");
+                            JSONArray mj = o.optJSONArray("msgs");
+                            if (mj != null) for (int i = 0; i < mj.length(); i++) {
+                                JSONObject mo = mj.optJSONObject(i);
+                                if (mo == null) continue;
+                                ChatMsg m = new ChatMsg(mo.optString("r", "user"));
+                                m.content = mo.optString("c", "");
+                                m.reasoning = mo.optString("t", "");
+                                m.folded = mo.optBoolean("f", false);
+                                m.truncated = mo.optBoolean("x", false);
+                                if (mo.has("e")) m.err = mo.optString("e", null);
+                                m.refLabel = mo.optString("rl", "");
+                                m.apiText = mo.optString("ap", "");
+                                chatMsgs.add(m);
+                            }
+                        }
+                        renderAiChat();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
 }

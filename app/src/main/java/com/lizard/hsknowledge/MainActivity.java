@@ -6895,7 +6895,7 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(0xFFFFFFFF);
         b.setBackgroundDrawable(pill(0xFF2B7FB8));
-        b.setPadding(dp(8), dp(4), dp(8), dp(4));
+        b.setPadding(dp(5), dp(2), dp(5), dp(2));
         b.setGravity(Gravity.CENTER);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -6934,6 +6934,8 @@ public class MainActivity extends Activity {
             aiPendingContext = o;
         } catch (Throwable ignored) { }
         showScreen(S_AI_CHAT);
+        // 每个引用开一个新会话：先保存上一段，再把对话清空、记下引用标签
+        aiChatScreenObj().beginRefSession(label == null ? "" : label);
     }
 
     /** 详情页主体：反馈详情这类要用多张带标签的卡片，所以卡片由调用方给定。 */
@@ -11669,10 +11671,16 @@ public class MainActivity extends Activity {
         TextView close = new TextView(this);
         close.setText("关闭");
         close.setTextSize(m.subtitleSize - 1f);
+        close.setTypeface(Typeface.DEFAULT_BOLD);
         close.setGravity(Gravity.CENTER);
-        close.setTextColor(C_SUB);
-        close.setPadding(dp(8), dp(9), dp(8), dp(4));
-        outer.addView(close, wrap());
+        close.setTextColor(C_PRIMARY);
+        close.setPadding(dp(14), dp(9), dp(14), dp(9));
+        close.setBackgroundDrawable(pill(C_PILL));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.gravity = Gravity.CENTER_HORIZONTAL;
+        clp.topMargin = dp(10);
+        outer.addView(close, clp);
 
         // 整个弹窗包进滚动容器：内容全显示，超屏就上下滑
         ScrollView sc = new ScrollView(this);
