@@ -408,6 +408,7 @@ public class MainActivity extends Activity {
     String wordHomeDayTag = "";
     private final List<Node> shownNodes = new ArrayList<Node>();
     private int detailBack = S_NODE;
+    private int extraBack = S_DETAIL;   // 例题页的来源屏；从正文点进来 = S_DETAIL，返回就回正文
     /** 当前详情页的附加内容块（例题、译文…）：有几块就画几个按钮，为空则都不画。 */
     private List<ExtraBlock> curExtras = new ArrayList<ExtraBlock>();
 
@@ -2946,7 +2947,7 @@ public class MainActivity extends Activity {
 
         // 例题页
         extraBackBtn = makeBack("‹ 返回知识点", new View.OnClickListener() {
-            public void onClick(View v) { goBack(S_DETAIL); }
+            public void onClick(View v) { goBack(extraBack); }
         });
         extraPath = new TextView(this);
         extraPath.setTextSize(m.subtitleSize);        // 与知识点页的面包屑一个规格
@@ -7093,6 +7094,7 @@ public class MainActivity extends Activity {
     /** 附加内容页（例题 / 译文共用同一套渲染）：一组一张卡，卡内每行 = 数据给的标签 + 文本。
      *  界面不认识「例题」「译文」，只按 tone 决定字号与颜色，以后加新类型不用改这里。 */
     private void openExtra(ExtraBlock b, String title, String path) {
+        extraBack = screen;   // 记下从哪一屏点进来的，返回时回那一屏，不写死 S_DETAIL
         extraTitle.setText(applyMarkup(title));
         extraKind.setText(b.name);
         setPath(extraPath, path);
@@ -8925,7 +8927,7 @@ public class MainActivity extends Activity {
     /** 返回上一级：先把「恢复位置」标记打在目标页上，再切页。
      *  这样从子页退回时回到原处，之后重新点进这一页则是默认位置，不会停在半中间。 */
     void goBack(int t) {
-        if (t < 0) return;
+        if (t < 0 || t == screen) return;   // 目标就是当前屏：不动，避免原地循环
         if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPush();
         restoreNext[t] = true;
         showScreen(t);
@@ -8983,7 +8985,7 @@ public class MainActivity extends Activity {
     /** 当前页的上一级页面（主页返回 -1）。 */
     int backTarget() {
         if (screen == S_DETAIL) return detailBack;
-        if (screen == S_EXTRA) return S_DETAIL;
+        if (screen == S_EXTRA) return extraBack == S_EXTRA ? S_DETAIL : extraBack;
         if (screen == S_NODE) return S_SUBJECT;   // 栈空时才到这里（有栈已被 nodeBack 处理）
         if (screen == S_SETTINGS) return S_SUBJECT;
         if (screen == S_ORDER) return S_SETTINGS;
