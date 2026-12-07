@@ -12,6 +12,10 @@ final class T {
         else { fail++; System.out.println("  FAIL: " + name); }
     }
 
+    static void o(String name) {
+        System.out.println("  -- " + name + " --");
+    }
+
     static void eq(int a, int b, String name) {
         ok(a == b, name + " (got " + a + ", want " + b + ")");
     }

@@ -18,7 +18,8 @@ import org.json.JSONObject;
  * 检查组（只读）：E001 学科数据 / E002 背单词主页 / E003 错词本 / E004 设置 /
  * E005 搜索 / E006 云同步 / E007 学习页 / E008 今日统计 / E009 词书进度 /
  * E010 词书文件 / E012 版本比较 / E013 今日队列 / E014 学习节奏 /
- * E015 更新选版 / E016 科目按钮 / E017 每日一句 / E018 缓存 / E019 行内公式。
+ * E015 更新选版 / E016 科目按钮 / E017 每日一句 / E018 缓存 / E019 行内公式 /
+ * E020 AI 请求体 / E021 AI 关键词 / E022 AI 聊天页。
  *
  * 流程组（手动，只打勾）：E101 背单词 / E102 查词搜索 / E103 收藏+同步。
  *
@@ -89,6 +90,9 @@ final class TestScreen {
         checks.add(new Check("E017", "每日一句"));
         checks.add(new Check("E018", "缓存"));
         checks.add(new Check("E019", "行内公式"));
+        checks.add(new Check("E020", "AI 请求体"));
+        checks.add(new Check("E021", "AI 关键词"));
+        checks.add(new Check("E022", "AI 聊天页"));
 
         flows.add(new Flow("E101", "背单词",
                 "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。",
@@ -485,6 +489,29 @@ final class TestScreen {
                 t = EquationParser.parse(blk);
                 if (t.size() != 1 || t.get(0).kind != EquationParser.BLOCK) return "失败：分式块解析错";
                 return "通过：公式解析 4 项规则正确";
+            } else if ("E020".equals(code)) {
+                JSONObject b = AiClient.buildBody("m", new JSONArray(), 0.7f, 100, 1, 0);
+                if (!"m".equals(b.optString("model"))) return "失败：model 没写进请求体";
+                if (!b.optBoolean("stream")) return "失败：stream 应为 true";
+                if (b.optInt("max_tokens") != 100) return "失败：max_tokens 不对";
+                if (!"medium".equals(b.optString("reasoning_effort"))) return "失败：思考强度不对";
+                JSONObject b2 = AiClient.buildBody("m", new JSONArray(), 0.7f, 100, 1, 2);
+                if (b2.has("max_tokens") || b2.has("temperature")) return "失败：降级请求不该带参数";
+                return "通过：请求体字段正确";
+            } else if ("E021".equals(code)) {
+                if (AiContext.parseRelatedKeys("【相关:等比数列|公式】").size() != 1) return "失败：关键词解析/过滤不对";
+                if (AiContext.score("等比数列", "2.1 等比数列", false) != 910) return "失败：标题打分不对";
+                if (!"正文".equals(AiContext.stripRelatedTag("正文【相关:a|b】"))) return "失败：标签剔除不对";
+                java.util.Map<String, String> v = new java.util.HashMap<String, String>();
+                v.put("name", "等比数列");
+                if (!"知识点：等比数列".equals(AiContext.expand("知识点：{name}", v))) return "失败：模板展开不对";
+                return "通过：关键词/打分/模板 4 项正确";
+            } else if ("E022".equals(code)) {
+                if (a.aiChatScreen == null) return "失败：AI 聊天页没构建";
+                if (AiClient.parseSseLine("data: [DONE]") == null
+                        || !AiClient.parseSseLine("data: [DONE]").done) return "失败：SSE 解析不对";
+                if (!"auth".equals(AiClient.classifyHttp(401))) return "失败：错误分类不对";
+                return "通过：聊天页/SSE/错误分类正确";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();

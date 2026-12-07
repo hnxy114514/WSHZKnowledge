@@ -239,9 +239,9 @@ public class MainActivity extends Activity {
 
     final List<Subject> subjects = new ArrayList<Subject>(16);
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
-    private final List<Node> allHits = new ArrayList<Node>(1800);   // 叶子约 1572，一次分配够，免得反复扩容
+    final List<Node> allHits = new ArrayList<Node>(1800);   // 叶子约 1572，一次分配够，免得反复扩容
     /** 所有分组节点（有下级的），供全局搜索按标题命中；点进去就是那一层的列表。 */
-    private final List<Node> allGroups = new ArrayList<Node>(400);  // 分组约 342
+    final List<Node> allGroups = new ArrayList<Node>(400);  // 分组约 342
     /** 日期 → 当天修改过的叶子，读数据时建一次：「今日新增」直接取，不再每次全表扫。 */
     private final Map<String, List<Node>> nodesByDate = new LinkedHashMap<String, List<Node>>();
     private final List<Node> searchHits = new ArrayList<Node>();
@@ -313,7 +313,7 @@ public class MainActivity extends Activity {
     private static final String[] API_PRESET_BASE = {
             "https://api.deepseek.com", "https://api.openai.com/v1", ""};
     private static final String[] API_PRESET_MODEL = {"deepseek-chat", "gpt-4o-mini", ""};
-    private static final float[] API_TEMPS = {0.2f, 0.7f, 1.0f, 1.3f};
+    static final float[] API_TEMPS = {0.2f, 0.7f, 1.0f, 1.3f};
     private static final int API_CTX_DEFAULT = 8;        // 上下文轮数默认
     private static final int API_CTX_MIN = 1, API_CTX_MAX = 50;
     private static final int API_MAX_DEFAULT = 1024;     // 最大回复长度默认（用户指定）
@@ -322,91 +322,25 @@ public class MainActivity extends Activity {
 
     private int aiApiPreset = 0;
     private String aiApiEndpoint = API_PRESET_BASE[0];   // 不带尾斜杠
-    private String aiApiModel = API_PRESET_MODEL[0];
-    private String aiApiSecret = "";                    // 明文只在内存，落盘走 seal()
-    private int aiApiTempIdx = 1, aiApiThinkIdx = 0;
+    String aiApiModel = API_PRESET_MODEL[0];
+    String aiApiSecret = "";                    // 明文只在内存，落盘走 seal()
+    int aiApiTempIdx = 1, aiApiThinkIdx = 0;
     /** 上下文轮数与最大回复长度：用户自己填的整数，不再是点击切档位。 */
-    private int aiApiCtx = API_CTX_DEFAULT, aiApiMax = API_MAX_DEFAULT;
+    int aiApiCtx = API_CTX_DEFAULT, aiApiMax = API_MAX_DEFAULT;
     /** 拉取到的模型列表（只在内存，重进页面会重拉）。 */
-    private final List<String> aiApiModels = new ArrayList<String>();
+    final List<String> aiApiModels = new ArrayList<String>();
     /** 正在拉模型 / 测连接的提示；null = 空闲。 */
-    private String aiApiBusy = null;
+    String aiApiBusy = null;
 
     // ---- API 对话页（S_AI_CHAT）----
-    private LinearLayout aiChatScreen, aiChatInner, aiChatBar;
-    private ScrollView aiChatScroll;
-    private TextView aiChatModelBtn, aiChatInputBtn;
-    private int aiChatBack = S_SUBJECT;
-    /** 会话只在内存里：退出 App 就清空，不写盘、不上传。 */
-    private final List<ChatMsg> chatMsgs = new ArrayList<ChatMsg>();
-    private volatile boolean chatBusy = false, chatStopFlag = false;
-    private volatile HttpURLConnection chatConn = null;
-    /** 流式刷新节流：80ms 一次，避免一字一刷把主线程刷爆。 */
-    private long chatUiAt = 0L;
-    private TextView chatStreamTv = null, chatStreamReasonTv = null, chatThinkingTv = null;
-    /** 对话内容变了才需要重画；页面来回切、切「思考」开关都不该重画。 */
-    private boolean chatDirty = true;
-    /** 这次进对话页要不要停在顶部（顶上有按钮，默认停在顶部；发消息才往下滚）。 */
-    private boolean chatScrollTopOnRender = false;
-    /** 切换「思考」开关时重建对话的代际号：连点时只让最后一次生效。 */
-    private int chatReloadGen = 0;
-    /** 「思考」开关按钮的引用，切开关时就地改文字，不用整页重画。 */
-    private TextView chatThinkBtn = null;
-    /** 每条的正文/折叠提示视图，用来就地更新（折叠、切思考）而不是整页重建。 */
-    private final java.util.Map<ChatMsg, TextView> chatBodies = new java.util.LinkedHashMap<ChatMsg, TextView>();
-    private final java.util.Map<ChatMsg, TextView> chatFoldTips = new java.util.LinkedHashMap<ChatMsg, TextView>();
-    /** 每条回答底部的「相关知识点」区块，折叠时一起收起。 */
-    private final java.util.Map<ChatMsg, View> chatRelatedBoxes = new java.util.LinkedHashMap<ChatMsg, View>();
-    /** 开场白：除了「简短」，重点是把公式写法固定下来——App 只能画它认识的结构，
-     *  所以要在系统提示里告诉模型怎么写分式、根号、上下标，再交给 applyMarkup 渲染。 */
-    private static final String CHAT_SYSTEM_PROMPT =
-            "你是手表上的知识助手，回答要简短、直接，能分点就分点，不要长篇大论。\n"
-            + "凡是数学公式，必须按下面的写法输出，应用会照着画成分式、根号和上下标：\n"
-            + "1. 公式用 $ 包起来，例如 $\\sin\\alpha+\\sin\\beta=2\\sin\\frac{\\alpha+\\beta}{2}\\cos\\frac{\\alpha-\\beta}{2}$\n"
-            + "2. 分数写成 \\frac{分子}{分母}；根号写成 \\sqrt{被开方数}；n 次根写成 \\sqrt[n]{被开方数}\n"
-            + "3. 上下标写成 a^{2}、a_{n}；希腊字母写成 \\alpha \\beta \\gamma \\theta \\pi\n"
-            + "4. 一行只写一个公式，不要用 aligned、array、矩阵等环境，也不要贴图片\n"
-            + "5. 乘号写 \\times，除号写 \\div，不等号写 \\ne \\le \\ge\n"
-            + "回答的最后另起一行，只写一行关键词：形如 【相关:等比数列|数列求和|前n项和】，"
-            + "给 2~6 个最能概括本题考点的词，每个 2~6 个字，用竖线分隔，不要编号、不要解释、不要加标题。"
-            + "这一行应用会隐藏掉，只用来匹配本软件里的知识点，写错或省略不影响正文。\n"
-            + "列表用「•」开头，不要用 - 或 * 做项目符号，公式单独成行时前面也不要加任何符号"
-            + "（横杠贴在公式前会被看成负号）；可以用 **文字** 强调重点；"
-            + "不要用 Markdown 表格、代码块和标题符号。";
+    LinearLayout aiChatScreen;
+    int aiChatBack = S_SUBJECT;
 
-    /** 本机没有 WebView 组件：自动走 API 模式，网页版不可选。 */
-    private boolean aiNoWebView = false;
-    /** 本次启动刚刚因为缺 WebView 自动切换过，界面出来后提示一句。 */
-    private boolean aiSwitchedByNoWebView = false;
-
-    /** 是否在对话里显示思考过程；默认关（手表屏幕小，思考会把正文挤下去）。 */
-    private boolean chatShowThink = false;
-
-    /** 一条消息：role = user / assistant；reasoning 只对推理模型有值。 */
-    private static class ChatMsg {
-        String role;
-        String content = "";
-        String reasoning = "";
-        boolean streaming = false;
-        String err = null;
-        /** 接口给的结束原因：length = 被 max_tokens 截断。 */
-        String finish = "";
-        /** 被截断了，气泡下给一个「继续」。 */
-        boolean truncated = false;
-        /** 双击折叠：只对已答完的回答生效。 */
-        boolean folded = false;
-        /** 上一次点击的时间，用来判双击。 */
-        long lastTapAt = 0L;
-        /** 这次流里实际收到多少段正文，用来判断「空回复」。 */
-        int chunks = 0;
-        /** 正文渲染结果的缓存：进页面、切开关时不用再解析一遍公式。 */
-        CharSequence bodySpan;
-        String bodyKey;
-        /** 这条回答匹配到的相关知识点（答完后算一次，渲染直接复用）。 */
-        List<Node> related;
-        ChatMsg(String r) { role = r; }
-    }
     /** 从哪个页面点进来的：返回时原路退回，而不是一律回主页。 */
+    /** 没有 WebView（部分精简系统）时标记：网页模式不可用，自动切到 API 模式。 */
+    private boolean aiNoWebView = false;
+    /** 本次由「无 WebView」自动切到 API 模式的标记，进入 AI 页时提示一次。 */
+    private boolean aiSwitchedByNoWebView = false;
     private int aiWebBack = S_SUBJECT;
     /** 两个设置子页从哪进来的：设置 → 问 AI 子页，或主页「问 AI」直接进来。 */
     private int aiCfgBack = S_AI_HUB;
@@ -743,9 +677,9 @@ public class MainActivity extends Activity {
     /** 问 AI 对话页专用字号：绑「正文字号 / 列表字号」而不是「说明小字」，
      *  下限也要跟着 uiScale 走，不能写死 9f（写死会把小档位全钳成一样大，看着像没生效）。
      *  以前用 m.subtitleSize（说明小字 11sp）+ Math.max(9f,…)，调档位几乎看不出变化。 */
-    private float chatBodySize() { return Math.max(10f * uiScale, fsSp()); }
-    private float chatBarSize()  { return Math.max(9f * uiScale, lsSp() - 3f); }
-    private float chatTinySize() { return Math.max(8f * uiScale, fsSp() - 3f); }
+    float chatBodySize() { return Math.max(10f * uiScale, fsSp()); }
+    float chatBarSize()  { return Math.max(9f * uiScale, lsSp() - 3f); }
+    float chatTinySize() { return Math.max(8f * uiScale, fsSp() - 3f); }
 
     int dp(float v) {
         float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
@@ -2503,7 +2437,7 @@ public class MainActivity extends Activity {
     // ================= 日志记录（默认关，手动开） =================
 
     /** 写一条日志。只有开启后才会落盘；平时零开销。 */
-    private void log(String tag, String msg) {
+    void log(String tag, String msg) {
         if (!logEnabled) return;
         try {
             if (logFile == null) {
@@ -4016,7 +3950,7 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) { }
         }
         aiApiSecret = apiUnseal(secretPrefs().getString(API_SECRET_KEY, ""));
-        chatShowThink = prefs.getBoolean("chat_show_think", false);
+        aiChatScreenObj().chatShowThink = prefs.getBoolean("chat_show_think", false);
     }
 
     private static int clampIdx(int v, int len) {
@@ -4072,12 +4006,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean aiApiReady() {
+    boolean aiApiReady() {
         return aiApiEndpoint.trim().length() > 0 && aiApiSecret.length() > 0
                 && aiApiModel.trim().length() > 0;
     }
 
-    private String aiApiMissing() {
+    String aiApiMissing() {
         if (aiApiEndpoint.trim().length() == 0) return "先填接口地址";
         if (aiApiSecret.length() == 0) return "先填密钥";
         if (aiApiModel.trim().length() == 0) return "先填模型名";
@@ -4259,11 +4193,11 @@ public class MainActivity extends Activity {
     }
 
     /** 拉取到的模型列表：模型多的服务商有几十个，所以放进滚动区。 */
-    private void showApiModelPicker() { showApiModelPicker(null, true); }
+    void showApiModelPicker() { showApiModelPicker(null, true); }
 
     /** after 非空时选完调它（对话页要重绘自己，而不是设置页）；否则刷新设置页。
      *  allowManual 只在设置页为 true：选择列表底部带一行「手动输入模型名」。 */
-    private void showApiModelPicker(final Runnable after, final boolean allowManual) {
+    void showApiModelPicker(final Runnable after, final boolean allowManual) {
         if (aiApiModels.isEmpty()) return;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -4613,7 +4547,7 @@ public class MainActivity extends Activity {
 
     // ---- 网络：拉模型 / 测连接 ----
 
-    private String apiUrl(String path) {
+    String apiUrl(String path) {
         String b = aiApiEndpoint == null ? "" : aiApiEndpoint.trim();
         while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
         if (!path.startsWith("/")) path = "/" + path;
@@ -4622,7 +4556,7 @@ public class MainActivity extends Activity {
 
     /** 安全取字符串：Android 的 optString 遇到 JSON null 会返回字面量 "null"，
      *  流式里每块都带一个 "content": null，就会拼出一长串 null。这里统一挡掉。 */
-    private static String jsonStr(JSONObject o, String key) {
+    static String jsonStr(JSONObject o, String key) {
         if (o == null || key == null) return "";
         try {
             if (!o.has(key) || o.isNull(key)) return "";
@@ -4695,7 +4629,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private String readAllText(InputStream is) {
+    String readAllText(InputStream is) {
         if (is == null) return "";
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -4712,7 +4646,7 @@ public class MainActivity extends Activity {
     }
 
     /** 把接口失败翻成人话，并带上服务端自己说的原因（截断）。 */
-    private String apiErrText(ApiRes r) {
+    String apiErrText(ApiRes r) {
         if (r.err != null) return r.err;
         String detail = apiServerMsg(r.body);
         if (r.code == 400) return "请求被拒绝（400）" + detail;
@@ -4859,1278 +4793,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ================= API 对话页（自行配置模式） =================
 
-    private void buildAiChatScreen() {
-        // 消息列表占满剩余高度；顶部的返回 / 模型 / 清空做成「内容头」跟着列表滚，
-        // 不钉在最上面——圆屏顶边是圆弧，钉死的按钮会落在圆弧外点不到。
-        aiChatScroll = new OverScrollScrollView(this);
-        aiChatScroll.setVerticalScrollBarEnabled(false);
-        roundPadScroll(aiChatScroll);
-        aiChatInner = new LinearLayout(this);
-        aiChatInner.setOrientation(LinearLayout.VERTICAL);
-        aiChatScroll.addView(aiChatInner, wrap());
-        aiChatScreen.addView(aiChatScroll, lw());
-
-        // 底部：输入 + 停止（停止只在回复中出现）。它是居中的一条，不会碰到圆弧
-        buildChatInputBar();
-
-        loadChatHistory();   // 上次的对话（进程被杀后回来的情况）在这一步恢复
-        renderAiChat();
-    }
-
-    /** 对话页的内容头：返回 / 当前模型（点一下换）/ 清空。每次重绘都新建，状态从字段里取。 */
-    private View chatTopBar() {
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-
-        top.addView(makeBack("‹", new View.OnClickListener() {
-            public void onClick(View v) { goBack(aiChatBack); }
-        }), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        TextView model = new TextView(this);
-        aiChatModelBtn = model;
-        aiChatModelBtn.setTextSize(chatBarSize());
-        aiChatModelBtn.setTextColor(C_SUB);
-        aiChatModelBtn.setGravity(Gravity.CENTER);
-        aiChatModelBtn.setSingleLine(true);
-        aiChatModelBtn.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        aiChatModelBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
-        aiChatModelBtn.setBackgroundDrawable(clickBg(C_PILL));
-        aiChatModelBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                pickChatModel();
-            }
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        mlp.leftMargin = dp(4);
-        mlp.rightMargin = dp(4);
-        top.addView(aiChatModelBtn, mlp);
-
-        // 「思考」显示开关：只控显示，不影响发给接口的思考强度
-        TextView think = new TextView(this);
-        chatThinkBtn = think;
-        think.setText(chatShowThink ? "思考 开" : "思考 关");
-        think.setTextSize(chatBarSize());
-        think.setTypeface(chatShowThink ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        think.setTextColor(chatShowThink ? C_PRIMARY : C_SUB);
-        think.setGravity(Gravity.CENTER);
-        think.setSingleLine(true);
-        think.setPadding(dp(7), dp(6), dp(7), dp(6));
-        think.setBackgroundDrawable(clickBg(C_PILL));
-        think.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                chatShowThink = !chatShowThink;
-                prefs.edit().putBoolean("chat_show_think", chatShowThink).apply();
-                // 按钮本身先跟着变，否则点了看不出状态（反馈 #44）
-                if (chatThinkBtn != null) {
-                    chatThinkBtn.setText(chatShowThink ? "思考 开" : "思考 关");
-                    chatThinkBtn.setTextColor(chatShowThink ? C_PRIMARY : C_SUB);
-                    chatThinkBtn.setTypeface(chatShowThink ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                }
-                // 整页重建：历史对话每条的思考块要跟着增删，只翻可见性做不到
-                //（关掉时那些块根本没建）。先转个圈再重建，顺便盖住滚动位置的变化。
-                reloadChatWithSpinner();
-                toast(chatShowThink ? "显示思考过程" : "已隐藏思考过程");
-            }
-        });
-        top.addView(think, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        TextView clear = new TextView(this);
-        clear.setText("清空");
-        clear.setTextSize(chatBarSize());
-        clear.setTextColor(C_SUB);
-        clear.setGravity(Gravity.CENTER);
-        clear.setPadding(dp(8), dp(6), dp(8), dp(6));
-        clear.setBackgroundDrawable(clickBg(C_PILL));
-        clear.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (chatMsgs.isEmpty()) {
-                    toast("还没有对话");
-                    return;
-                }
-                confirmAction("清空这次对话？", "只清屏上的内容，接口那边不会被动到。",
-                        "清空", 0xFFFFB74D, new Runnable() {
-                            public void run() { chatReset(); }
-                        });
-            }
-        });
-        top.addView(clear, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        return top;
-    }
-
-    private void buildChatInputBar() {
-        // 底部就两个按钮：发消息（主，平时独占一行）和取消（只在生成中出现）。
-        // 圆屏越靠下越窄，所以底部留出安全距离，并按圆的几何把整条宽度收在圆内，
-        // 这样两个按钮都贴着屏幕下沿、完整可见，也不需要滚动。
-        aiChatBar = new LinearLayout(this);
-        aiChatBar.setOrientation(LinearLayout.HORIZONTAL);
-        aiChatBar.setGravity(Gravity.CENTER);   // 按钮改成按内容宽度后必须水平居中，否则贴左边
-
-        // 贴着屏幕最下沿：圆屏只留一点点（4dp 起），宽度由下面的圆几何另算，不会出圆
-        int bottomGap = m.round ? Math.max(dp(5), Math.round(m.roundSafe * 0.55f)) : dp(4);
-        aiChatBar.setPadding(0, dp(2), 0, bottomGap);
-        // 高度交给内容自己算（字号 + 上下 6dp 内边距），和顶部「思考 / 清空」完全一致。
-        // 原来固定 38dp、按 2:1 铺满整行，看着像一条色块，比上面那排按钮大一圈。
-        int barH = LinearLayout.LayoutParams.WRAP_CONTENT;
-
-        // 一个按钮就够：平时是「发消息」，生成中就地变成「取消」，点它中断。
-        // 以前是两个按钮并排（2:1），既占地方又多一个状态，没必要。
-        aiChatInputBtn = new TextView(this);
-        aiChatInputBtn.setTextSize(chatBarSize());
-        aiChatInputBtn.setGravity(Gravity.CENTER);
-        aiChatInputBtn.setSingleLine(true);
-        aiChatInputBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
-        aiChatInputBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (chatBusy) chatStop();
-                else chatAskInput();
-            }
-        });
-        aiChatBar.addView(aiChatInputBtn,
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, barH));
-        updateChatBar();     // 文案 / 配色按当前状态先摆好
-
-        // 按圆几何限制整条宽度：按钮下沿离屏幕底 bottomGap 时，圆在该高度只剩 2*sqrt(2Rd-d^2) 宽
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        if (m.round) {
-            double r = Math.min(getResources().getDisplayMetrics().widthPixels,
-                    getResources().getDisplayMetrics().heightPixels) / 2.0;
-            double d = bottomGap;                       // 按钮下沿到圆底的距离
-            double half = Math.sqrt(Math.max(1.0, 2 * r * d - d * d));
-            int cap = (int) Math.floor(half * 2) - dp(2);   // 留 2dp 余量
-            int avail = getResources().getDisplayMetrics().widthPixels - 2 * m.sidePad;
-            // 贴着下沿时圆只剩这么宽：取 cap，但至少给 76dp，否则两个按钮放不下字
-            blp.width = Math.max(Math.min(dp(76), avail), Math.min(avail, cap));
-            blp.gravity = Gravity.CENTER_HORIZONTAL;
-        }
-        aiChatScreen.addView(aiChatBar, blp);
-    }
-
-    /** 进页面时先给个「正在整理」占位，下一帧再真正渲染：
-     *  这样切页动画不会被解析公式卡住，用户也不会觉得点了没反应。 */
-    private void showChatLoadingThenRender() {
-        if (aiChatInner == null) return;
-        aiChatInner.removeAllViews();
-        TextView t = new TextView(this);
-        t.setText("正在整理对话…");
-        t.setTextSize(chatTinySize());
-        t.setTextColor(C_SUB);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(8), dp(20), dp(8), dp(20));
-        aiChatInner.addView(t, wrap());
-        aiChatInner.post(new Runnable() {
-            public void run() {
-                if (alive() && screen == S_AI_CHAT) renderAiChat();
-            }
-        });
-    }
-
-    /** 切「思考」开关后重建整页：先只放一个旋转圆圈，让用户看出「在重新整理」，
-     *  再整页重画。转圈同时把滚动位置的变化盖住，省得再做一套位置恢复。 */
-    private void reloadChatWithSpinner() {
-        if (aiChatInner == null) return;
-        final int gen = ++chatReloadGen;
-        chatDirty = false;
-        chatStreamTv = null;
-        chatStreamReasonTv = null;
-        chatThinkingTv = null;
-        chatBodies.clear();
-        chatFoldTips.clear();
-        chatRelatedBoxes.clear();
-        aiChatInner.removeAllViews();
-        // 顶栏（返回/模型/思考/清空）保留着，别让它跟着一起消失再出现
-        aiChatInner.addView(chatTopBar(), wrapM());
-
-        LinearLayout holder = new LinearLayout(this);
-        holder.setOrientation(LinearLayout.VERTICAL);
-        holder.setGravity(Gravity.CENTER);
-        holder.setPadding(0, dp(36), 0, dp(36));
-        ProgressBar spin = new ProgressBar(this);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(26), dp(26));
-        holder.addView(spin, slp);
-        aiChatInner.addView(holder, wrap());
-
-        aiChatInner.postDelayed(new Runnable() {
-            public void run() {
-                if (gen != chatReloadGen) return;          // 连点时只认最后一次
-                if (!alive() || screen != S_AI_CHAT) return;
-                renderAiChat();
-            }
-        }, 260);
-    }
-
-    /** 重画整页：消息不多，整页重建比局部更新更不容易出错。 */
-    private void renderAiChat() {
-        if (aiChatInner == null) return;
-        chatDirty = false;
-        updateChatBar();
-        chatStreamTv = null;
-        chatStreamReasonTv = null;
-        chatThinkingTv = null;
-        chatBodies.clear();
-        chatFoldTips.clear();
-        chatRelatedBoxes.clear();
-        aiChatInner.removeAllViews();
-        aiChatInner.addView(chatTopBar(), wrapM());
-        if (aiChatModelBtn != null) {
-            aiChatModelBtn.setText(aiApiModel.length() == 0 ? "未选模型" : aiApiModel);
-        }
-
-        if (chatMsgs.isEmpty()) {
-            TextView hint = new TextView(this);
-            hint.setText("点下面一行写问题。\n回答里提到的知识点带下划线，点一下就跳过去。\n"
-                    + "回答来自你配置的接口，App 只做转发：不存盘、不上传。");
-            hint.setTextSize(chatTinySize());
-            hint.setTextColor(C_SUB);
-            hint.setGravity(Gravity.CENTER);
-            hint.setLineSpacing(dp(3), 1.3f);
-            hint.setPadding(dp(8), dp(14), dp(8), dp(14));
-            aiChatInner.addView(hint, wrap());
-        } else {
-            for (int i = 0; i < chatMsgs.size(); i++) {
-                ChatMsg msg = chatMsgs.get(i);
-                LinearLayout.LayoutParams lp = wrap();
-                lp.bottomMargin = dp(6);
-                aiChatInner.addView(chatBubble(msg), lp);
-            }
-        }
-        // 上下各加一段屏高 25% 的占位（圆屏），内容才不会贴在圆弧边上
-        padInner(aiChatInner);
-        if (chatScrollTopOnRender) {
-            chatScrollTopOnRender = false;
-            scrollChatToTop();
-        } else {
-            scrollChatToBottom(false);
-        }
-    }
-
-    /** 停在对话顶部：顶部占位之后就是「返回 / 模型 / 思考 / 清空」那一行。 */
-    private void scrollChatToTop() {
-        if (aiChatScroll == null) return;
-        aiChatScroll.post(new Runnable() {
-            public void run() {
-                if (alive() && aiChatScroll != null) aiChatScroll.scrollTo(0, overDist());
-            }
-        });
-    }
-
-    /** 带兜底的渲染入口：公式解析或绘制出任何问题（包括嵌套过深导致 StackOverflowError），
-     *  都退回纯文本，绝不让一条回复把整个 App 带崩。 */
-    private CharSequence safeMarkup(String src) {
-        String text = src == null ? "" : src;
-        try {
-            if (text.length() > 12000) {          // 超长回复不做公式排版，省内存也省时间
-                return fixListMarks(text);
-            }
-            return applyMarkup(fixListMarks(fontSafe(text)));
-        } catch (Throwable t) {
-            log("CHAT", "公式渲染失败，退回纯文本：" + t);
-            return fixListMarks(text);
-        }
-    }
-
-    /** 行首的「- 」「* 」项目符号换成「• 」：横杠紧贴公式会被读成负号。
-     *  只在行首、且后面跟空白时替换（"-1 ≤ x" 这种负数不动）；其它位置的横杠保持原样。 */
-    private static String fixListMarks(String s) {
-        if (s == null || s.length() == 0) return "";
-        StringBuilder out = new StringBuilder(s.length() + 8);
-        boolean lineStart = true;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (lineStart && (c == '-' || c == '*') && i + 1 < s.length()
-                    && (s.charAt(i + 1) == ' ' || s.charAt(i + 1) == '\t')) {
-                out.append('\u2022');
-                lineStart = false;
-                continue;              // 后面的空格照常输出，成「• 」
-            }
-            if (c == '\n') lineStart = true;
-            else if (c != ' ' && c != '\t') lineStart = false;
-            out.append(c);
-        }
-        return out.toString();
-    }
-
-    /** 气泡上的点击：320ms 内两下算双击，切换折叠。 */
-    private void onBubbleTap(ChatMsg msg) {
-        long now = SystemClock.uptimeMillis();
-        if (now - msg.lastTapAt < 320L) {
-            msg.lastTapAt = 0L;
-            vibrate();
-            msg.folded = !msg.folded;
-            applyFold(msg);
-        } else {
-            msg.lastTapAt = now;
-        }
-    }
-
-    /** 折叠只改这一条的显示：设行数、翻提示可见性，不重建整页（重建要重新解析公式，手表上会卡）。 */
-    private void applyFold(ChatMsg msg) {
-        TextView body = chatBodies.get(msg);
-        if (body != null) {
-            if (msg.folded) {
-                body.setMaxLines(4);
-                body.setEllipsize(TextUtils.TruncateAt.END);
-            } else {
-                body.setMaxLines(Integer.MAX_VALUE);
-                body.setEllipsize(null);
-            }
-        }
-        TextView tip = chatFoldTips.get(msg);
-        if (tip != null) tip.setVisibility(msg.folded ? View.VISIBLE : View.GONE);
-        View rel = chatRelatedBoxes.get(msg);
-        if (rel != null) rel.setVisibility(msg.folded ? View.GONE : View.VISIBLE);
-    }
-
-    /** 兼容旧回答：把【知识:xxx】整个外壳去掉，只留 xxx 当普通文字。
-     *  v3.4.16 起不再用行内链接（和底部「相关知识点」重复），这条只是兜底，别让标签露出来。 */
-    private static String stripKbTags(String text) {
-        if (text == null || text.indexOf("【知识") < 0) return text;
-        StringBuilder out = new StringBuilder();
-        int from = 0;
-        while (true) {
-            int s0 = text.indexOf("【知识", from);
-            if (s0 < 0) { out.append(text, from, text.length()); break; }
-            int e0 = text.indexOf('】', s0);
-            if (e0 < 0) { out.append(text, from, text.length()); break; }
-            out.append(text, from, s0);
-            String inner = text.substring(s0 + 3, e0)
-                    .replace("：", "").replace(":", "").trim();
-            out.append(inner);
-            from = e0 + 1;
-        }
-        return out.toString();
-    }
-
-    /** 文本归一化的缓存：一次渲染要对上千个标题做正则，缓存下来省很多时间。
-     *  用 ConcurrentHashMap：答完在后代线程算相关知识点时也会写它，普通 HashMap 并发写会坏。 */
-    private static final java.util.concurrent.ConcurrentHashMap<String, String> normCache =
-            new java.util.concurrent.ConcurrentHashMap<String, String>();
-
-    /** 去掉编号、括号注解、空白和「的」，只留主干用来比对标题。 */
-    private static String normTitle(String s) {
-        if (s == null) return "";
-        String hit = normCache.get(s);
-        if (hit != null) return hit;
-        String t = s.replaceAll("^[0-9０-９.．、\\s]+", "");
-        t = t.replaceAll("[（(][^）)]*[）)]", "");
-        t = t.replace("的", "").replaceAll("\\s+", "");
-        if (normCache.size() < 4000) normCache.put(s, t);
-        return t;
-    }
-
-    /** 标题匹配打分：完全同名最高，其次是去掉编号/括号后同名，再看前缀、包含，
-     *  同等条件下短的优先、分组略优先——「基本不等式」应该落到「2.2 基本(均值)不等式」
-     *  而不是「基本不等式的实际应用」。 */
-    private static int kbScore(String kw, String name, boolean group) {
-        if (name == null) return -1;
-        String k = kw == null ? "" : kw.trim();
-        if (k.length() == 0) return -1;
-        // 同分时偏叶子：叶子才是真正的内容，分组只是容器；
-        // 这样「基本不等式」会落到「基本(均值)不等式」而不是「2.2 基本(均值)不等式」这一层
-        int bonus = group ? 0 : 10;
-        if (name.equals(k)) return 1000 + bonus;
-        String nk = normTitle(k), nn = normTitle(name);
-        if (nn.length() > 0 && nn.equals(nk)) return 900 + bonus;
-        if (nn.length() > 0 && nn.startsWith(nk)) return 700 - (nn.length() - nk.length()) + bonus;
-        if (nn.length() > 0 && nn.contains(nk)) return 500 - (nn.length() - nk.length()) + bonus;
-        if (nn.length() > 0 && nk.contains(nn)) return 300 - (nk.length() - nn.length()) + bonus;
-        return -1;
-    }
-
-    /** 回答末尾的关键词行标记：模型按 system prompt 输出「【相关:a|b|c】」，应用解析后隐藏。 */
-    private static final String REL_TAG = "【相关";
-    /** 一条回答最多展示几个相关知识点。 */
-    private static final int REL_LIMIT = 3;
-    /** 太泛的关键词：几乎每科都有，拿它匹配会命中一堆不相干的标题。 */
-    private static final String[] REL_STOP = {
-            "公式", "方法", "定义", "性质", "概念", "原理", "结论", "应用",
-            "计算", "求解", "问题", "题目", "考点", "知识点", "内容", "区别", "关系"
-    };
-
-    private static boolean isGenericKey(String k) {
-        if (k == null) return true;
-        String t = k.trim();
-        if (t.length() < 2) return true;                 // 单字必泛
-        for (String s : REL_STOP) if (s.equals(t)) return true;
-        return false;
-    }
-
-    /** 把正文末尾的【相关:…】整行剔掉（流式输出到一半时连半截一起藏住，别让用户看到残标签）。 */
-    private static String stripRelatedTag(String text) {
-        if (text == null) return "";
-        int i = text.lastIndexOf(REL_TAG);
-        if (i < 0) return text;
-        int end = text.indexOf('】', i);
-        if (end < 0) return text.substring(0, i);      // 还没写完：先藏掉
-        return (text.substring(0, i) + text.substring(end + 1)).trim();
-    }
-
-    /** 取出【相关:…】里的关键词，最多 6 个、每个 2~12 字（太短太泛，太长基本匹配不到）。 */
-    private static List<String> parseRelatedKeys(String text) {
-        List<String> out = new ArrayList<String>();
-        if (text == null) return out;
-        int i = text.lastIndexOf(REL_TAG);
-        if (i < 0) return out;
-        int end = text.indexOf('】', i);
-        if (end < 0) return out;
-        String inner = text.substring(i + REL_TAG.length(), end)
-                .replace("：", "").replace(":", "").trim();
-        for (String p : inner.split("[|｜/、,，]")) {
-            String k = p.trim();
-            if (k.length() >= 2 && k.length() <= 12 && !isGenericKey(k) && !out.contains(k)) out.add(k);
-            if (out.size() >= 6) break;
-        }
-        return out;
-    }
-
-    /** 按关键词重合度挑最相关的知识点：多个词命中同一个节点会累加分数，分组降权，取前 limit 个。 */
-    private List<Node> rankKnowledge(List<String> keys, int limit) {
-        if (keys == null || keys.isEmpty() || limit <= 0) return new ArrayList<Node>();
-        final java.util.HashMap<Node, Integer> score = new java.util.HashMap<Node, Integer>();
-        for (String k : keys) {
-            for (Node n : allHits) {
-                int sc = kbScore(k, n.name, false);
-                if (sc > 0) {
-                    Integer old = score.get(n);
-                    score.put(n, (old == null ? 0 : old) + sc);
-                }
-            }
-            for (Node n : allGroups) {
-                int sc = kbScore(k, n.name, true);
-                if (sc > 0) {
-                    Integer old = score.get(n);
-                    // 分组是容器，同分时让叶子排在前面
-                    score.put(n, (old == null ? 0 : old) + sc - 120);
-                }
-            }
-        }
-        List<Node> list = new ArrayList<Node>(score.keySet());
-        java.util.Collections.sort(list, new java.util.Comparator<Node>() {
-            public int compare(Node a, Node b) {
-                int sa = score.get(a), sb = score.get(b);
-                if (sa != sb) return sb - sa;
-                return a.name == null ? 0 : a.name.compareTo(b.name == null ? "" : b.name);
-            }
-        });
-        if (list.size() > limit) return new ArrayList<Node>(list.subList(0, limit));
-        return list;
-    }
-
-    /** 没有关键词行时的兜底：直接看哪些知识点标题出现在「提问 + 回答」里，越长的标题越可信。 */
-    private List<Node> rankKnowledgeByText(String text, int limit) {
-        List<Node> out = new ArrayList<Node>();
-        if (text == null || text.length() < 4 || limit <= 0) return out;
-        List<Node> found = new ArrayList<Node>();
-        for (Node n : allHits) {
-            String name = n.name == null ? "" : n.name.trim();
-            if (name.length() < 3) continue;                 // 两字标题太容易误中（如「集合」）
-            if (text.contains(name)) found.add(n);
-        }
-        if (found.isEmpty()) return out;
-        java.util.Collections.sort(found, new java.util.Comparator<Node>() {
-            public int compare(Node a, Node b) {
-                int la = a.name == null ? 0 : a.name.length();
-                int lb = b.name == null ? 0 : b.name.length();
-                return lb - la;                              // 长标题优先：更具体
-            }
-        });
-        for (int i = 0; i < found.size() && i < limit; i++) out.add(found.get(i));
-        return out;
-    }
-
-    /** 一条消息气泡：用户主色底、AI 卡片底；长按复制，出错时给「重试」。 */
-    private View chatBubble(final ChatMsg msg) {
-        final boolean user = "user".equals(msg.role);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundDrawable(pill(user ? 0xFF14384A : C_CARD));
-        box.setPadding(dp(10), dp(7), dp(10), dp(8));
-
-        // 思考过程：只有开关打开才建这个块（关掉时连块都不建，避免流式里被强制显示出来）
-        if (!user && chatShowThink
-                && (msg.streaming || (msg.reasoning != null && msg.reasoning.length() > 0))) {
-            // 推理内容可能比正文晚到：先建一个空行占位，流式时再显形
-            TextView rt = new TextView(this);
-            rt.setText(msg.reasoning.length() == 0 ? "" : "思考：" + prettyReasoning(msg.reasoning));
-            rt.setTextSize(chatTinySize());
-            rt.setTextColor(C_SUB);
-            rt.setLineSpacing(dp(1), 1.2f);
-            rt.setVisibility(msg.reasoning.length() > 0 ? View.VISIBLE : View.GONE);
-            LinearLayout.LayoutParams rlp = wrap();
-            rlp.bottomMargin = dp(3);
-            box.addView(rt, rlp);
-            if (msg.streaming) chatStreamReasonTv = rt;
-        } else if (!user && !chatShowThink && msg.streaming && msg.content.length() == 0) {
-            // 思考藏起来时，生成期间只说一句「思考中…」，正文一开始就撤掉
-            TextView wait = new TextView(this);
-            wait.setText("思考中…");
-            wait.setTextSize(chatTinySize());
-            wait.setTextColor(C_SUB);
-            LinearLayout.LayoutParams wlp = wrap();
-            wlp.bottomMargin = dp(3);
-            box.addView(wait, wlp);
-            chatThinkingTv = wait;
-        }
-
-        final TextView body = new TextView(this);
-        String text;
-        if (msg.err != null) text = msg.err;
-        else if (msg.content.length() == 0) text = msg.streaming ? "…" : "（空回复）";
-        else text = msg.content;
-        // 末尾【相关:…】关键词行 + 旧式【知识:…】标签都去掉，只留正文文字
-        if (!user) text = stripKbTags(stripRelatedTag(text));
-        // AI 的回复走知识点同一套渲染：\frac / \sqrt / ^{} / **重点** 都会被画出来；
-        // 用户自己打的字保持原样，免得一个下划线就被当成下标。
-        if (user) {
-            body.setText(text);
-        } else {
-            // 公式解析很贵：同一条内容只解析一次，进页面/切开关时直接复用
-            if (msg.bodySpan == null || !text.equals(msg.bodyKey)) {
-                msg.bodySpan = safeMarkup(text);
-                msg.bodyKey = text;
-            }
-            body.setText(msg.bodySpan);
-        }
-        body.setTextSize(chatBodySize());
-        body.setTextColor(msg.err != null ? 0xFFFFB74D : C_TEXT);
-        body.setLineSpacing(dp(2), 1.25f);
-        box.addView(body, wrap());
-        if (msg.streaming) chatStreamTv = body;
-        chatBodies.put(msg, body);
-
-        // 正文只处理双击折叠（行内知识点链接已取消，统一放到底部「相关知识点」）
-        final boolean canFold = !user && !msg.streaming && msg.err == null
-                && msg.content.length() > 100;
-        if (canFold && msg.folded) {
-            body.setMaxLines(4);
-            body.setEllipsize(TextUtils.TruncateAt.END);
-        }
-        if (canFold) {
-            body.setOnTouchListener(new View.OnTouchListener() {
-                float downX, downY;
-                boolean moved;
-                public boolean onTouch(View v, MotionEvent ev) {
-                    switch (ev.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN:
-                            downX = ev.getX();
-                            downY = ev.getY();
-                            moved = false;
-                            return true;                 // 先占住，UP 时再决定是链接还是双击
-                        case MotionEvent.ACTION_MOVE:
-                            if (Math.abs(ev.getX() - downX) > dp(8)
-                                    || Math.abs(ev.getY() - downY) > dp(8)) moved = true;
-                            return false;                // 拖动交回给外面的滚动容器
-                        case MotionEvent.ACTION_CANCEL:
-                            moved = true;
-                            return false;
-                        case MotionEvent.ACTION_UP:
-                            if (moved) return false;
-                            if (canFold) onBubbleTap(msg);
-                            return true;
-                        default:
-                            return false;
-                    }
-                }
-            });
-        }
-        if (canFold) {
-            TextView tip = new TextView(this);
-            tip.setText("双击展开");
-            tip.setTextSize(chatTinySize());
-            tip.setTextColor(C_SUB);
-            tip.setGravity(Gravity.CENTER);
-            tip.setVisibility(msg.folded ? View.VISIBLE : View.GONE);
-            LinearLayout.LayoutParams tlp = wrap();
-            tlp.topMargin = dp(3);
-            box.addView(tip, tlp);
-            chatFoldTips.put(msg, tip);
-        }
-
-        // 相关知识点：模型标过的 / 末尾关键词匹配到的 / 正文里出现的，最多 3 个，点一下跳过去。
-        // 折叠时一起收起，免得折叠了还占着几行。
-        if (!user && !msg.streaming && msg.err == null
-                && msg.related != null && !msg.related.isEmpty()) {
-            LinearLayout relBox = new LinearLayout(this);
-            relBox.setOrientation(LinearLayout.VERTICAL);
-            relBox.setVisibility(msg.folded ? View.GONE : View.VISIBLE);
-            TextView rt = new TextView(this);
-            rt.setText("相关知识点");
-            rt.setTextSize(chatTinySize());
-            rt.setTextColor(C_SUB);
-            relBox.addView(rt, wrap());
-            for (final Node n : msg.related) {
-                TextView row = new TextView(this);
-                row.setText("› " + n.name);
-                row.setTextSize(chatBarSize());
-                row.setTextColor(C_PRIMARY);
-                row.setPadding(dp(2), dp(3), dp(2), dp(3));
-                row.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        openNodeFrom(n, S_AI_CHAT);
-                    }
-                });
-                relBox.addView(row, wrap());
-            }
-            LinearLayout.LayoutParams rlp2 = wrap();
-            rlp2.topMargin = dp(6);
-            box.addView(relBox, rlp2);
-            chatRelatedBoxes.put(msg, relBox);
-        }
-
-        if (msg.truncated && !user && msg.err == null) {
-            TextView more = new TextView(this);
-            more.setText("继续");
-            more.setTextSize(chatBarSize());
-            more.setTypeface(Typeface.DEFAULT_BOLD);
-            more.setTextColor(C_PRIMARY);
-            more.setGravity(Gravity.CENTER);
-            more.setPadding(dp(8), dp(6), dp(8), dp(6));
-            more.setBackgroundDrawable(clickBg(C_PILL));
-            more.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    vibrate();
-                    chatContinue();
-                }
-            });
-            LinearLayout.LayoutParams mlp2 = wrap();
-            mlp2.topMargin = dp(5);
-            box.addView(more, mlp2);
-        }
-
-        if (msg.err != null && !user) {
-            TextView retry = new TextView(this);
-            retry.setText("重试");
-            retry.setTextSize(chatBarSize());
-            retry.setTypeface(Typeface.DEFAULT_BOLD);
-            retry.setTextColor(C_PRIMARY);
-            retry.setGravity(Gravity.CENTER);
-            retry.setPadding(dp(8), dp(6), dp(8), dp(6));
-            retry.setBackgroundDrawable(clickBg(C_PILL));
-            retry.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    vibrate();
-                    chatRetry(msg);
-                }
-            });
-            LinearLayout.LayoutParams tlp = wrap();
-            tlp.topMargin = dp(5);
-            box.addView(retry, tlp);
-        }
-        return box;
-    }
-
-    private void scrollChatToBottom(boolean smooth) {
-        if (aiChatScroll == null) return;
-        final boolean s = smooth;
-        aiChatScroll.post(new Runnable() {
-            public void run() {
-                if (!alive() || aiChatScroll == null) return;
-                // 底部有一段占位，滚到底会空出一截；减掉它，最后一条正好停在输入条上方
-                int h = Math.max(0, aiChatInner.getHeight() - overDist());
-                if (s) aiChatScroll.smoothScrollTo(0, h);
-                else aiChatScroll.scrollTo(0, h);
-            }
-        });
-    }
-
-    private void updateChatBar() {
-        if (aiChatInputBtn == null) return;
-        // 一个按钮两种身份：平时「发消息」（主色实底），生成中「取消」（灰底橙字）
-        if (chatBusy) {
-            aiChatInputBtn.setText("取消");
-            aiChatInputBtn.setTextColor(0xFFFFB74D);
-            aiChatInputBtn.setTypeface(Typeface.DEFAULT);
-            aiChatInputBtn.setBackgroundDrawable(clickBg(C_PILL));
-        } else {
-            aiChatInputBtn.setText("发消息");
-            aiChatInputBtn.setTextColor(C_PRIMARY);
-            aiChatInputBtn.setTypeface(Typeface.DEFAULT_BOLD);
-            aiChatInputBtn.setBackgroundDrawable(clickBg(0xFF14384A));
-        }
-    }
-
-    /** 输入弹窗：多行，输入法能换行；写完点「发送」。 */
-    private void chatAskInput() {
-        if (chatBusy) {
-            toast("还在回复，先点停止");
-            return;
-        }
-        if (!aiApiReady()) {
-            toast(aiApiMissing());
-            return;
-        }
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(13), dp(12), dp(13), dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF151515);
-        bg.setCornerRadius(dp(16));
-        box.setBackgroundDrawable(bg);
-
-        TextView t = new TextView(this);
-        t.setText("问点什么");
-        t.setTextSize(chatBarSize());
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.WHITE);
-        t.setGravity(Gravity.CENTER);
-        box.addView(t, wrap());
-
-        final EditText ed = new EditText(this);
-        ed.setHint("输入问题");
-        ed.setTextSize(chatBodySize());
-        ed.setTextColor(Color.WHITE);
-        ed.setHintTextColor(C_SUB);
-        ed.setBackgroundDrawable(pill(C_PILL));
-        ed.setPadding(dp(10), dp(8), dp(10), dp(8));
-        ed.setGravity(Gravity.TOP | Gravity.START);
-        ed.setMinLines(2);
-        ed.setMaxLines(4);
-        ed.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(m.round ? 66 : 84));
-        elp.topMargin = dp(6);
-        box.addView(ed, elp);
-
-        final AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-
-        // 取消在左、发送在右：确认类按钮放右边才顺手
-        TextView cancel = new TextView(this);
-        cancel.setText("取消");
-        cancel.setTextSize(m.subtitleSize - 1f);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setTextColor(C_SUB);
-        cancel.setPadding(dp(8), dp(11), dp(8), dp(11));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = dp(6);
-        bar.addView(cancel, clp);
-
-        TextView send = new TextView(this);
-        send.setText("发送");
-        send.setTextSize(m.backSize);
-        send.setTypeface(Typeface.DEFAULT_BOLD);
-        send.setGravity(Gravity.CENTER);
-        send.setTextColor(C_PRIMARY);
-        send.setPadding(dp(10), dp(11), dp(10), dp(11));
-        send.setBackgroundDrawable(pill(0xFF14384A));
-        bar.addView(send, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
-
-        LinearLayout.LayoutParams blp = wrap();
-        blp.topMargin = dp(6);
-        box.addView(bar, blp);
-
-        send.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                String q = ed.getText().toString().trim();
-                if (q.length() == 0) {
-                    toast("还没写内容");
-                    return;
-                }
-                try { d.dismiss(); } catch (Throwable ignored) { }
-                chatSend(q);
-            }
-        });
-        cancel.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                try { d.dismiss(); } catch (Throwable ignored) { }
-            }
-        });
-
-        tuneDialogWindow(d);
-        tuneDialogInput(d);
-        d.show();
-        sizeDialog(d, 0.86f);
-    }
-
-    /** 对话页顶部的模型按钮：只从已保存的列表里切，改名字统一去设置页。 */
-    private void pickChatModel() {
-        if (!aiApiModels.isEmpty()) {
-            showApiModelPicker(new Runnable() {
-                public void run() { renderAiChat(); }
-            }, false);
-            return;
-        }
-        toast("还没有模型列表，去「问 AI 设置 → API AI 设置」拉取或手填");
-    }
-
-    private void chatSend(String q) {
-        if (chatBusy) {
-            toast("还在回复，先点停止");
-            return;
-        }
-        if (!aiApiReady()) {
-            toast(aiApiMissing());
-            return;
-        }
-        ChatMsg u = new ChatMsg("user");
-        u.content = q;
-        chatMsgs.add(u);
-        ChatMsg a = new ChatMsg("assistant");
-        a.streaming = true;
-        chatMsgs.add(a);
-        renderAiChat();
-        startChatStream();
-    }
-
-    /** 被长度截断后接着写：上一轮的正文已经在上下文里，让模型从断点往下写。 */
-    private void chatContinue() {
-        if (chatBusy) {
-            toast("还在回复，先点停止");
-            return;
-        }
-        for (int i = chatMsgs.size() - 1; i >= 0; i--) {
-            if ("assistant".equals(chatMsgs.get(i).role)) {
-                chatMsgs.get(i).truncated = false;
-                break;
-            }
-        }
-        ChatMsg u = new ChatMsg("user");
-        u.content = "继续，接着上面断掉的地方往下写，不要重复已经写过的内容。";
-        chatMsgs.add(u);
-        ChatMsg a = new ChatMsg("assistant");
-        a.streaming = true;
-        chatMsgs.add(a);
-        chatDirty = true;
-        renderAiChat();
-        startChatStream();
-    }
-
-    private void chatRetry(ChatMsg failed) {
-        if (chatBusy) {
-            toast("还在回复，先点停止");
-            return;
-        }
-        int i = chatMsgs.indexOf(failed);
-        if (i >= 0) chatMsgs.remove(i);
-        ChatMsg a = new ChatMsg("assistant");
-        a.streaming = true;
-        chatMsgs.add(a);
-        chatDirty = true;
-        renderAiChat();
-        startChatStream();
-    }
-
-    /** 组上下文：一条 system（约束简短）+ 最近 N 轮问答；没说完的空消息不算。 */
-    private JSONArray chatContext(int rounds) {
-        JSONArray arr = new JSONArray();
-        try {
-            JSONObject sys = new JSONObject();
-            sys.put("role", "system");
-            sys.put("content", CHAT_SYSTEM_PROMPT);
-            arr.put(sys);
-        } catch (Throwable ignored) { }
-        List<ChatMsg> hist = new ArrayList<ChatMsg>();
-        for (int i = 0; i < chatMsgs.size(); i++) {
-            ChatMsg m = chatMsgs.get(i);
-            if (m.content != null && m.content.length() > 0) hist.add(m);
-        }
-        int max = Math.max(1, rounds) * 2;
-        int from = Math.max(0, hist.size() - max);
-        for (int i = from; i < hist.size(); i++) {
-            ChatMsg m = hist.get(i);
-            try {
-                JSONObject o = new JSONObject();
-                o.put("role", m.role);
-                o.put("content", m.content);
-                arr.put(o);
-            } catch (Throwable ignored) { }
-        }
-        return arr;
-    }
-
-    private void startChatStream() {
-        chatBusy = true;
-        chatStopFlag = false;
-        updateChatBar();
-        final String model = aiApiModel;
-        final float temp = API_TEMPS[aiApiTempIdx];
-        final int maxTok = aiApiMax;
-        final int think = aiApiThinkIdx;
-        final JSONArray ctx = chatContext(aiApiCtx);
-        final ChatMsg target = chatMsgs.get(chatMsgs.size() - 1);
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                chatRun(model, temp, maxTok, think, ctx, target);
-            }
-        });
-        t.setDaemon(true);
-        t.start();
-    }
-
-    /** 请求体分三档：全参数 → 去掉思考强度 → 只留模型和消息。
-     *  有些网关见到不认识的参数会直接 400，逐档降级才不会因为一个可选参数把对话卡死。 */
-    private JSONObject chatBody(String model, JSONArray ctx, float temp, int maxTok,
-                                int think, int level) {
-        JSONObject b = new JSONObject();
-        try {
-            b.put("model", model);
-            b.put("messages", ctx);
-            b.put("stream", true);
-            if (level < 2) {
-                b.put("max_tokens", maxTok);
-                b.put("temperature", temp);
-            }
-            if (level == 0 && think > 0) {
-                b.put("reasoning_effort", think == 1 ? "medium" : "high");
-            }
-        } catch (Throwable ignored) { }
-        return b;
-    }
-
-    private void chatRun(String model, float temp, int maxTok, int think,
-                         JSONArray ctx, ChatMsg target) {
-        for (int level = 0; level < 3; level++) {
-            if (chatStopFlag) return;
-            JSONObject body = chatBody(model, ctx, temp, maxTok, think, level);
-            HttpURLConnection c = null;
-            int code = 0;
-            String errBody = "";
-            try {
-                c = (HttpURLConnection) new URL(apiUrl("/chat/completions")).openConnection();
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(120000);          // 推理模型可能要想很久，读超时给足
-                c.setRequestMethod("POST");
-                c.setInstanceFollowRedirects(false);   // 不跟跳转，免得密钥被带到别的域
-                c.setDoOutput(true);
-                c.setRequestProperty("Authorization", "Bearer " + aiApiSecret);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                c.setRequestProperty("Accept", "text/event-stream");
-                c.setRequestProperty("User-Agent", "HZKnowledge-Android");
-                byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(data.length);
-                OutputStream os = c.getOutputStream();
-                os.write(data);
-                os.flush();
-                os.close();
-                chatConn = c;
-                code = c.getResponseCode();
-                if (code == 200) {
-                    // 重试前先清掉上一轮的内容，免得拼出半截重复
-                    target.content = "";
-                    target.reasoning = "";
-                    target.finish = "";
-                    target.truncated = false;
-                    boolean got = chatPump(c, target);
-                    if (chatStopFlag) { chatDone(target); return; }
-                    if (target.err != null) { chatFail(target, target.err); return; }
-                    if (!got) {
-                        // 空回复：记一笔，然后换更保守的参数再试一次（去掉思考强度/温度）
-                        noteDiag("空回复 level=" + level + " model=" + model
-                                + " finish=" + target.finish + " chunks=" + target.chunks);
-                        if (level < 2) continue;
-                        chatFail(target, "接口这次没返回内容，点「重试」");
-                        return;
-                    }
-                    chatDone(target);
-                    return;
-                }
-                errBody = readAllText(c.getErrorStream());
-            } catch (java.net.SocketTimeoutException e) {
-                if (chatStopFlag) chatDone(target);
-                else chatFail(target, "等回复超时了，可以重试或换个模型");
-                return;
-            } catch (Throwable e) {
-                if (chatStopFlag) chatDone(target);
-                else chatFail(target, "连不上：" + (e == null ? "未知原因"
-                        : e.getClass().getSimpleName()));
-                return;
-            } finally {
-                chatConn = null;
-                if (c != null) {
-                    try { c.disconnect(); } catch (Throwable ignored) { }
-                }
-            }
-            if (code == 400 && level < 2) continue;   // 参数不被支持：降级重试
-            chatFail(target, apiErrText(code, errBody));
-            return;
-        }
-        chatFail(target, "没有拿到回复");
-    }
-
-    /** 读 SSE 并填充 target，返回**是否拿到了正文**；出错时把原因写进 target.err，
-     *  收尾（chatDone/chatFail）交给调用方，好在「空回复」时先重试一次。 */
-    private boolean chatPump(HttpURLConnection c, ChatMsg target) {
-        BufferedReader br = null;
-        try {
-            br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
-            String line;
-            boolean sawDone = false;
-            int chunks = 0;
-            while (!chatStopFlag && (line = br.readLine()) != null) {
-                String s = line.trim();
-                if (s.length() == 0) continue;
-                if (!s.startsWith("data:")) {
-                    if (s.startsWith("{")) {   // 不支持流式：整段当普通回复解析
-                        chatParseWhole(s, target);
-                        break;
-                    }
-                    continue;
-                }
-                String d = s.substring(5).trim();
-                if ("[DONE]".equals(d)) { sawDone = true; break; }
-                try {
-                    JSONObject o = new JSONObject(d);
-                    JSONArray ch = o.optJSONArray("choices");
-                    if (ch == null || ch.length() == 0) continue;
-                    JSONObject c0 = ch.optJSONObject(0);
-                    if (c0 == null) continue;
-                    // 结束原因：length = 被 max_tokens 截断，stop = 正常说完
-                    String fr = jsonStr(c0, "finish_reason");
-                    if (fr.length() > 0) target.finish = fr;
-                    JSONObject delta = c0.optJSONObject("delta");
-                    if (delta == null) delta = c0.optJSONObject("message");
-                    if (delta == null) continue;
-                    String think = jsonStr(delta, "reasoning_content");
-                    String piece = jsonStr(delta, "content");
-                    // 思考内容留个上限，别把内存堆满
-                    if (think.length() > 0 && target.reasoning.length() < 4000) {
-                        target.reasoning += think;
-                    }
-                    if (piece.length() > 0) {
-                        target.content += piece;
-                        chunks++;
-                    }
-                    chatPush(target, false);
-                } catch (Throwable ignored) { }
-            }
-            target.chunks = chunks;
-            if (chatStopFlag && target.content.length() > 0
-                    && target.content.indexOf("（已停止）") < 0) {
-                target.content += "\n（已停止）";
-            } else if (!chatStopFlag && target.content.length() > 0) {
-                // 被 max_tokens 截断，或连接没走到 [DONE] 就断了：都标成可继续
-                if ("length".equals(target.finish) || !sawDone) target.truncated = true;
-            }
-            return target.content.length() > 0;
-        } catch (Throwable t) {
-            if (!chatStopFlag) {
-                target.err = "读取回复失败：" + (t == null ? "未知原因"
-                        : t.getClass().getSimpleName());
-            }
-            target.chunks = target.content.length() > 0 ? 1 : 0;
-            return target.content.length() > 0;
-        } finally {
-            try { if (br != null) br.close(); } catch (Throwable ignored) { }
-        }
-    }
-
-    private void chatParseWhole(String json, ChatMsg target) {
-        try {
-            JSONArray ch = new JSONObject(json).optJSONArray("choices");
-            JSONObject c0 = ch == null || ch.length() == 0 ? null : ch.optJSONObject(0);
-            JSONObject msg = c0 == null ? null : c0.optJSONObject("message");
-            if (msg != null) {
-                target.reasoning = jsonStr(msg, "reasoning_content");
-                target.content = jsonStr(msg, "content");
-            }
-            String fr = jsonStr(c0, "finish_reason");
-            if ("length".equals(fr)) target.truncated = true;
-            if (msg != null && target.content.length() > 0) target.chunks = 1;
-        } catch (Throwable ignored) { }
-    }
-
-    /** 流式刷新：80ms 一次，主线程只改文本，不重建列表。 */
-    private void chatPush(final ChatMsg msg, boolean force) {
-        long now = SystemClock.uptimeMillis();
-        if (!force && now - chatUiAt < 150L) return;
-        chatUiAt = now;
-        runOnUiThread(new Runnable() {
-            public void run() {
-                if (!alive() || screen != S_AI_CHAT) return;
-                if (chatStreamTv != null) {
-                    chatStreamTv.setText(msg.content.length() == 0
-                            ? "…" : safeMarkup(msg.content + "▍"));
-                }
-                if (chatStreamReasonTv != null && chatShowThink && msg.reasoning.length() > 0) {
-                    chatStreamReasonTv.setText("思考：" + prettyReasoning(msg.reasoning));
-                    chatStreamReasonTv.setVisibility(View.VISIBLE);
-                }
-                if (chatThinkingTv != null) {
-                    // 关掉思考时的「思考中…」：正文一出现就撤掉
-                    chatThinkingTv.setVisibility(msg.content.length() == 0 ? View.VISIBLE : View.GONE);
-                }
-                scrollChatToBottom(false);   // 流式跟随时直接跳到底，别每 80ms 起一次平滑动画
-            }
-        });
-    }
-
-    /** 这条回答对应的提问（往前找最近一条带内容的 user 消息），兜底匹配用。 */
-    private String lastUserQuestion(ChatMsg msg) {
-        int i = chatMsgs.indexOf(msg);
-        for (int j = (i < 0 ? chatMsgs.size() : i) - 1; j >= 0; j--) {
-            ChatMsg m = chatMsgs.get(j);
-            if ("user".equals(m.role) && m.content != null && m.content.length() > 0) return m.content;
-        }
-        return "";
-    }
-
-    /** 答完之后算一次「相关知识点」，存到消息上，渲染时直接用（后台线程，不卡界面）。 */
-    private void computeRelated(final ChatMsg msg) {
-        if (msg == null || "user".equals(msg.role) || msg.err != null) return;
-        final String raw = msg.content == null ? "" : msg.content;
-        if (raw.length() < 4) return;
-        List<Node> rel = new ArrayList<Node>();
-
-        // ① 末尾【相关:…】关键词，按重合度排
-        List<Node> ranked = rankKnowledge(parseRelatedKeys(raw), REL_LIMIT);
-        for (Node n : ranked) {
-            if (rel.size() >= REL_LIMIT) break;
-            if (!rel.contains(n)) rel.add(n);
-        }
-
-        // ② 没有关键词时兜底：看「提问 + 回答」里直接出现了哪些标题
-        if (rel.size() < REL_LIMIT) {
-            String text = lastUserQuestion(msg) + "\n" + stripRelatedTag(raw);
-            for (Node n : rankKnowledgeByText(text, REL_LIMIT)) {
-                if (rel.size() >= REL_LIMIT) break;
-                if (!rel.contains(n)) rel.add(n);
-            }
-        }
-        msg.related = rel;
-    }
-
-    private void chatDone(final ChatMsg msg) {
-        msg.streaming = false;
-        chatBusy = false;
-        chatStopFlag = false;
-        try { computeRelated(msg); } catch (Throwable ignored) { }
-        saveChatHistory();
-        runOnUiThread(new Runnable() {
-            public void run() {
-                updateChatBar();
-                if (!alive()) return;
-                if (chatMsgs.indexOf(msg) < 0) return;   // 已被清空
-                chatDirty = true;
-                if (screen == S_AI_CHAT) renderAiChat();
-                if (msg.truncated) toast("回复没写完，点「继续」接着写");
-            }
-        });
-    }
-
-    private void chatFail(final ChatMsg msg, final String text) {
-        msg.err = text;
-        msg.streaming = false;
-        chatBusy = false;
-        chatStopFlag = false;
-        saveChatHistory();
-        runOnUiThread(new Runnable() {
-            public void run() {
-                updateChatBar();
-                if (!alive()) return;
-                if (chatMsgs.indexOf(msg) < 0) return;   // 已被清空
-                chatDirty = true;
-                if (screen == S_AI_CHAT) renderAiChat();
-                toast(text);
-            }
-        });
-    }
-
-    private void chatStop() {
-        if (!chatBusy) return;
-        vibrate();
-        chatStopFlag = true;
-        HttpURLConnection c = chatConn;
-        if (c != null) {
-            try { c.disconnect(); } catch (Throwable ignored) { }
-        }
-        toast("已停止");
-    }
-
-    /** 对话落盘的位置。API 模式的对话原来只在内存，手表进程被回收后重进就全空了。 */
-    private File chatStoreFile() {
-        return new File(getFilesDir(), "chat_api.json");
-    }
-
-    /** 存最近 100 条（半截的流不存）。切后台被系统杀掉后回来还能看到。 */
-    private void saveChatHistory() {
-        final JSONArray arr = new JSONArray();
-        int from = Math.max(0, chatMsgs.size() - 100);
-        for (int i = from; i < chatMsgs.size(); i++) {
-            ChatMsg m = chatMsgs.get(i);
-            if (m.streaming) continue;
-            try {
-                JSONObject o = new JSONObject();
-                o.put("r", m.role);
-                o.put("c", m.content);
-                o.put("t", m.reasoning);
-                o.put("f", m.folded);
-                o.put("x", m.truncated);
-                if (m.err != null) o.put("e", m.err);
-                arr.put(o);
-            } catch (Exception ignored) { }
-        }
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    java.io.FileOutputStream fo = new java.io.FileOutputStream(chatStoreFile());
-                    fo.write(arr.toString().getBytes("UTF-8"));
-                    fo.flush();
-                    fo.close();
-                } catch (Exception ignored) { }
-            }
-        }).start();
-    }
-
-    /** 进对话页时恢复；内存里已有内容就不覆盖。 */
-    private void loadChatHistory() {
-        if (!chatMsgs.isEmpty()) return;
-        File f = chatStoreFile();
-        if (!f.exists() || f.length() < 2) return;
-        try {
-            byte[] b = new byte[(int) f.length()];
-            java.io.FileInputStream fi = new java.io.FileInputStream(f);
-            try { fi.read(b); } finally { fi.close(); }
-            JSONArray arr = new JSONArray(new String(b, "UTF-8"));
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                ChatMsg m = new ChatMsg(o.optString("r", "user"));
-                m.content = o.optString("c", "");
-                m.reasoning = o.optString("t", "");
-                m.folded = o.optBoolean("f", false);
-                m.truncated = o.optBoolean("x", false);
-                if (o.has("e")) m.err = o.optString("e", null);
-                chatMsgs.add(m);
-            }
-        } catch (Exception ignored) { }
-    }
-
-    private void chatReset() {
-        chatStopFlag = true;
-        HttpURLConnection c = chatConn;
-        if (c != null) {
-            try { c.disconnect(); } catch (Throwable ignored) { }
-        }
-        chatMsgs.clear();
-        chatBusy = false;
-        chatStopFlag = false;
-        chatDirty = true;
-        saveChatHistory();      // 存一份空的，别让下次进来又冒出旧对话
-        renderAiChat();
-        toast("已清空");
-    }
-
-    private String apiErrText(int code, String body) {
+    String apiErrText(int code, String body) {
         ApiRes r = new ApiRes();
         r.code = code;
         r.body = body;
@@ -7718,7 +6382,7 @@ public class MainActivity extends Activity {
     }
 
     /** 从搜索/收藏/历史/今日跳进某个节点：把它的祖先链补进导航栈，返回时能一路退回来。 */
-    private void openNodeFrom(final Node n, int back) {
+    void openNodeFrom(final Node n, int back) {
         if (n.action != null && n.action.length() > 0 && openAction(n, back)) return;
         if (n.daily != null && n.daily.length() > 0) { openDaily(n, back); return; }
         // 无论叶子还是分组，都先把祖先链补进栈：详情页/节点页的面包屑与返回才有得退
@@ -9169,7 +7833,7 @@ public class MainActivity extends Activity {
     }
 
     /** 把字体画不出来的符号换成等价写法；文本里没有高风险符号时原样返回（不做逐字检测）。 */
-    private String fontSafe(String src) {
+    String fontSafe(String src) {
         if (src == null || src.length() == 0) return "";
         boolean need = false;
         for (String[] row : GLYPH_FALLBACK) {
@@ -9186,7 +7850,7 @@ public class MainActivity extends Activity {
     }
 
     /** 思考内容按「可读文本」显示：命令换成符号、丢掉公式占位符、缺字换等价写法。 */
-    private String prettyReasoning(String r) {
+    String prettyReasoning(String r) {
         if (r == null || r.length() == 0) return "";
         return fontSafe(humanizeRaw(latexToText(r)));
     }
@@ -9236,7 +7900,7 @@ public class MainActivity extends Activity {
     }
 
     /** 记一条诊断（和公式异常共用 render.log，限 4KB），用来查「空回复」这类现象。 */
-    private void noteDiag(String text) {
+    void noteDiag(String text) {
         try {
             String line = "· " + text + "\n";
             java.io.File f = new java.io.File(getFilesDir(), "render.log");
@@ -9270,12 +7934,12 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    private SpannableStringBuilder applyMarkup(String src) {
+    SpannableStringBuilder applyMarkup(String src) {
         return applyMarkup(src, false);
     }
 
     /** @param hl 当前是否处在 **重点标亮** 内；公式不会自动继承颜色 span，需显式传递。 */
-    private SpannableStringBuilder applyMarkup(String src, boolean hl) {
+    SpannableStringBuilder applyMarkup(String src, boolean hl) {
         SpannableStringBuilder ssb = new SpannableStringBuilder();
         renderToks(ssb, EquationParser.parse(latexToText(mdFold(src))), hl);
         return ssb;
@@ -10050,12 +8714,12 @@ public class MainActivity extends Activity {
             renderAiApi();
             scrollToTop(aiApiScroll);
         } else if (s == S_AI_CHAT) {
-            chatScrollTopOnRender = true;
-            if (chatDirty) {
-                showChatLoadingThenRender();
+            aiChatScreenObj().chatScrollTopOnRender = true;
+            if (aiChatScreenObj().chatDirty) {
+                aiChatScreenObj().showChatLoadingThenRender();
             } else {
-                scrollChatToTop();
-                chatScrollTopOnRender = false;
+                aiChatScreenObj().scrollChatToTop();
+                aiChatScreenObj().chatScrollTopOnRender = false;
             }
         } else if (s == S_AI_WEB_CFG) {
             renderAiWebCfg();
@@ -12422,6 +11086,15 @@ public class MainActivity extends Activity {
 
 
 
+    private AiChatScreen aiChatObj;
+
+    private AiChatScreen aiChatScreenObj() {
+        if (aiChatObj == null) aiChatObj = new AiChatScreen(this);
+        return aiChatObj;
+    }
+
+    private void buildAiChatScreen() { aiChatScreenObj().buildAiChatScreen(); }
+
     private WordHomeScreen wordHomeScreenObj;
     private WordHomeScreen wordHomeScreenObj() {
         if (wordHomeScreenObj == null) wordHomeScreenObj = new WordHomeScreen(this);
@@ -13004,7 +11677,7 @@ public class MainActivity extends Activity {
         subjectDirty = true;        // 主页科目列表
         lastQuery = null;           // 全局搜索：强制下次进搜索页重新刷新
         mineDirty = true;           // 我的反馈：强制重新拉取
-        chatDirty = true;           // 问 AI 对话：强制重绘气泡（字号随 m 变化）
+        aiChatScreenObj().chatDirty = true;   // 问 AI 对话：强制重绘气泡（字号随 m 变化）
         thanksLoaded = false;       // 关于页感谢名单
         changelogFilled = false;    // 更新日志页
         todayBuiltFor = "";         // 今日新增：按日期重建数据
@@ -14635,7 +13308,7 @@ public class MainActivity extends Activity {
      *   跳动过程中合成器只重画脏区，于是出现拖影和闪烁。
      * 用户点输入框时键盘照常弹出，只是弹窗不动。
      */
-    private void tuneDialogInput(AlertDialog d) {
+    void tuneDialogInput(AlertDialog d) {
         try {
             Window w = d.getWindow();
             if (w == null) return;
