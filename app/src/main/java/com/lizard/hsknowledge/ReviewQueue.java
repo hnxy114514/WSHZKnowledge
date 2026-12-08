@@ -13,7 +13,8 @@ import java.util.Comparator;
  *  - 复习按到期日升序、同一天按 lapse 降序；
  *  - 每天最多复习「复习上限 - 今天已复习」，其余顺延；
  *  - 新词按配额取前 N 个；mode 3（长按继续）不扣配额；
- *  - mode 2（错词本）只取 lapse>=2 的词，不排序、不截断、不计复习计划。
+ *  - mode 2（错词本）只取 lapse>=2 的词，不排序、不截断、不计复习计划；
+ *  - mode 4（今天不认识的）取调用方给的今日清单，不排序、不截断、不计复习计划。
  */
 final class ReviewQueue {
     private ReviewQueue() {}
@@ -21,7 +22,7 @@ final class ReviewQueue {
     static final class Plan {
         final int[] due;        // 复习词下标（已排序、已截断）
         final int[] fresh;      // 新词下标（按词序取前 quota 个）
-        final int reviewTotal;  // 今天计划复习数（用于「复习 10/20」），mode 2 时为 0
+        final int reviewTotal;  // 今天计划复习数（用于「复习 10/20」），mode 2/4 时为 0
 
         Plan(int[] due, int[] fresh, int reviewTotal) {
             this.due = due;
@@ -32,6 +33,12 @@ final class ReviewQueue {
 
     static Plan build(byte[] prog, int n, int today, int mode,
                       int dailyReview, int dailyNew, int reviewDone, int newDone) {
+        return build(prog, n, today, mode, dailyReview, dailyNew, reviewDone, newDone, null);
+    }
+
+    static Plan build(byte[] prog, int n, int today, int mode,
+                      int dailyReview, int dailyNew, int reviewDone, int newDone,
+                      int[] missToday) {
         final byte[] p = prog;
         ArrayList<Integer> due = new ArrayList<Integer>();
         ArrayList<Integer> fresh = new ArrayList<Integer>();
@@ -39,6 +46,17 @@ final class ReviewQueue {
         if (mode == 2) {
             for (int i = 0; i < n; i++) {
                 if (WordProgress.lapse(p, i) >= 2) due.add(i);
+            }
+            return new Plan(toArray(due), new int[0], 0);
+        }
+
+        if (mode == 4) {
+            // 今天点过「不认识/模糊」的词。清单来自 WordDayStats，跨天自动作废。
+            if (missToday != null) {
+                for (int k = 0; k < missToday.length; k++) {
+                    int i = missToday[k];
+                    if (i >= 0 && i < n && !due.contains(i)) due.add(i);
+                }
             }
             return new Plan(toArray(due), new int[0], 0);
         }

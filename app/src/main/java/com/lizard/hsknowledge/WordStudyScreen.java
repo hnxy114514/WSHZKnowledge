@@ -37,7 +37,7 @@ final class WordStudyScreen {
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         // 本地保存的未完成轮：接着背，不重新组队列（长按追加轮也先走这里）
-        if (restoreLocalRound()) {
+        if (restoreLocalRound(mode)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
             nextCard();
             return;
@@ -92,7 +92,7 @@ final class WordStudyScreen {
         } catch (Throwable ignored) { }
     }
 
-    private boolean restoreLocalRound() {
+    private boolean restoreLocalRound(int requested) {
         String raw = a.prefs.getString("word_round_state", "");
         if (raw.length() == 0) return false;
         try {
@@ -115,7 +115,11 @@ final class WordStudyScreen {
             a.wStatNewDone = o.optInt("statNewDone", 0);
             a.wStatReviewDone = o.optInt("statReviewDone", 0);
             a.wStatHard = o.optInt("statHard", 0);
-            a.wMode = o.optInt("mode", 0);
+            int saved = o.optInt("mode", 0);
+            // 刷词入口（错词本 / 今天不认识的）不接别的模式的未完成轮：
+            // 否则点「刷今天」会接着背上次没背完的混合轮，用户看不懂。
+            if (requested >= 2 && saved != requested) return false;
+            a.wMode = saved;
             RoundState.toSet(o.optJSONArray("counted"), a.wCounted);
             RoundState.toSet(o.optJSONArray("missed"), a.wMissed);
             if (o.optJSONArray("counted") == null) {
@@ -149,8 +153,14 @@ final class WordStudyScreen {
     /** 组今日队列：到期复习在前，再补每日新词（规则见 ReviewQueue）。 */
     private void buildWordQueue(int mode) {
         int n = a.wWords.size(), today = a.todayDay();
+        int[] miss = null;
+        if (mode == 4) {
+            ArrayList<Integer> m = a.reviewMissList();
+            miss = new int[m.size()];
+            for (int k = 0; k < miss.length; k++) miss[k] = m.get(k);
+        }
         ReviewQueue.Plan plan = ReviewQueue.build(a.wProg, n, today, mode,
-                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday());
+                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday(), miss);
 
         // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
         if (mode == 0) a.bumpReviewTotal(plan.reviewTotal);
@@ -290,7 +300,7 @@ final class WordStudyScreen {
         int total = (a.wQueue == null) ? 0 : a.wQueue.length;
         if (finished || total == 0) {
             // 错词本是单独刷词，不算当天任务完成，也不计打卡
-            if (total > 0 && a.wMode != 2) doCheckin();   // 走到「背完了」这一页才算今天打过卡
+            if (total > 0 && a.wMode != 2 && a.wMode != 4) doCheckin();   // 刷词不计打卡
             TextView done = new TextView(a);
             done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
             done.setTextSize(a.m.backSize);
@@ -763,40 +773,13 @@ final class WordStudyScreen {
             interval = next;
             reps = Math.min(255, reps + 1);
             a.wMissed.remove(i);      // 看过卡片答对了，下次回到选择题
-            // 错词本里连着两次点「认识」才移出；中途点模糊/不认识重新计数
-            if (a.wMode == 2) {
-                if (q == 5) {
-                    int hit = a.progByte(i, 7) + 1;
-                    if (hit >= 2) {
-                        // 移出生词本 = 整词重置为「未学」：只清 lapse 的话，云同步合并会按
-                        // 「间隔更大」把旧数据捞回来，刷完的词又出现
-                        a.setProgByte(i, 0, 0);
-                        a.setProgByte(i, 5, 0);
-                        a.setProgByte(i, 6, 0);
-                        a.setProgByte(i, 7, 0);
-                        a.setProgShort(i, 1, 0);
-                        a.setProgShort(i, 3, 0);
-                        interval = 0;
-                        reps = 0;
-                        submitCleanup(i);
-                    } else {
-                        a.setProgByte(i, 7, hit);
-                    }
-                } else {
-                    a.setProgByte(i, 7, 0);
-                }
-            }
             // 「记住了」：新词第一次就点「认识」，说明没出现模糊 / 不认识
             if (wasNew && q == 5) a.setProgByte(i, 0, 1);
-            // 复习时点「模糊」，不再算「记住了」；普通复习也把错词本的连续认识计数清零
-            if (q == 3) {
-                a.setProgByte(i, 0, 0);
-                if (a.wMode != 2) a.setProgByte(i, 7, 0);
-            }
+            // 复习时点「模糊」，不再算「记住了」
+            if (q == 3) a.setProgByte(i, 0, 0);
         } else {
             // 记一次忘记（第 6 字节），明天再见，本轮还会在重来池里再出现
             a.setProgByte(i, 0, 0);   // 点过「不认识」，不再算「记住了」
-            if (a.wMode != 2) a.setProgByte(i, 7, 0);   // 错词本连续认识计数清零
             a.setProgByte(i, 6, Math.min(255, a.progByte(i, 6) + 1));
             reps = 0;
             interval = 1;
@@ -816,33 +799,10 @@ final class WordStudyScreen {
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (a.wCounted.add(i)) {
             if (wasNew) { a.wStatNewDone++; a.bumpNewToday(); a.markNewLearned(i); }
-            else { a.wStatReviewDone++; if (a.wStage == 0 && a.wMode != 2) a.bumpReviewDone(); }
+            else { a.wStatReviewDone++; if (a.wStage == 0 && a.wMode != 2 && a.wMode != 4) a.bumpReviewDone(); }
         }
         a.wQueuePos++;
         saveLocalRound();
         nextCard();
-    }
-
-    /** 生词本移出后，把词号写进云端清理清单：其他设备和云端下次同步会把这词归零，
-     *  不会因为「云端间隔更大」又把旧进度合并回来。失败就留在 pending，下次同步前补传。 */
-    private void submitCleanup(int idx) {
-        try {
-            if (a.curBook == null) return;
-            String key = "word_cleanup_pending";
-            JSONObject all;
-            try { all = new JSONObject(a.prefs.getString(key, "{}")); }
-            catch (Throwable t) { all = new JSONObject(); }
-            JSONArray arr = all.optJSONArray(a.curBook.id);
-            if (arr == null) { arr = new JSONArray(); all.put(a.curBook.id, arr); }
-            boolean exists = false;
-            for (int k = 0; k < arr.length(); k++) if (arr.optInt(k) == idx) { exists = true; break; }
-            if (!exists) arr.put(idx);
-            a.prefs.edit().putString(key, all.toString()).apply();
-            final JSONObject payload = all;
-            new Thread(new Runnable() {
-                public void run() { WordCloud.flushCleanup(a, a.dictDir(), payload); }
-            }).start();
-        } catch (Throwable ignored) {
-        }
     }
 }

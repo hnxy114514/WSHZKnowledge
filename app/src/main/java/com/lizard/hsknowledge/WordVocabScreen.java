@@ -16,12 +16,13 @@ import java.util.ArrayList;
 /**
  * 错词本页。
  *
- * 两块内容：
- *  -「今天没记住」：今天背词时点过「不认识/模糊」的词，只读，不再做一键回顾
- *    （背词时的重来轮已经帮用户回顾过一遍）；
- *  -「反复忘的」：进度第 6 字节（累计忘的次数）≥ 2 的词，可一键刷；
- *    刷的时候连续两次点「认识」才移出，中途点「模糊/不认识」会重新计数。
+ * 两段，各自独立：
+ *  -「今天不认识的」：今天点过「不认识/模糊」的词（WordDayStats 的今日清单，带日期、跨天作废）。
+ *    可以刷；刷完仍留在这里，第二天自动清空。
+ *  -「错词本」：累计忘过 2 次以上的词（.prog 第 6 字节 lapse ≥ 2）。
+ *    可以刷；刷完仍留在这里，只有长按某一行「移出」才会消失。
  *
+ * 两段允许重叠：今天忘到两次的词，两边都会出现。
  * 数据只从 WordProgress / WordDayStats 读，不另存列表。
  * 页面只负责产出内容，屏幕容器和「五处数组」仍由 MainActivity 注册。
  */
@@ -52,64 +53,71 @@ final class WordVocabScreen {
             return;
         }
 
-        // 今天没记住的：只做查看，不再单独做一键回顾（背词时的重来轮已经回顾过了）
-        final ArrayList<Integer> missToday = a.reviewMissList();
+        final ArrayList<Integer> missToday = missToday();
         if (!missToday.isEmpty()) {
-            a.wordVocabInner.addView(a.sectionHeader("今天没记住（" + missToday.size() + " 个）"), a.wrap());
-            a.wordVocabInner.addView(a.grayTip("今天背词时点「不认识/模糊」的词，只做查看；"
-                    + "背词时的重来轮已经帮你回顾过。"), a.wrap());
+            a.wordVocabInner.addView(a.sectionHeader("今天不认识的（" + missToday.size() + " 个）"), a.wrap());
+            a.wordVocabInner.addView(a.grayTip("今天点过「不认识 / 模糊」的词。可以刷，"
+                    + "刷完仍留在这里，明天自动清空。"), a.wrap());
+            a.wordVocabInner.addView(brushBtn("刷这些词（" + missToday.size() + " 个）", 4), a.wrapGap(8));
             for (int i = 0; i < missToday.size(); i++) {
-                int idx = missToday.get(i);
-                if (idx >= 0 && idx < a.wWords.size()) {
-                    a.wordVocabInner.addView(vocabRow(idx), a.wrapGap(4));
-                }
+                a.wordVocabInner.addView(vocabRow(missToday.get(i), false), a.wrapGap(4));
             }
         }
 
-        final ArrayList<Integer> list = vocabIndexes();
+        final ArrayList<Integer> list = a.vocabIndexes();
         if (list.isEmpty()) {
             a.wordVocabInner.addView(a.grayTip(missToday.isEmpty()
-                    ? "错词本还是空的。今天点「不认识」或「模糊」的词会显示在「今天没记住」里；"
-                    + "连着忘两次以上的词会进「反复忘的」，刷会了自动移出。"
-                    : "反复忘的词还没有。连着忘两次以上才会收进这里。"), a.wrap());
+                    ? "错词本还是空的。今天点过「不认识 / 模糊」的词会进「今天不认识的」；"
+                    + "累计忘过两次以上的词会进「错词本」。"
+                    : "错词本还没有词。累计忘过两次以上才会收进这里。"), a.wrap());
             a.padInner(a.wordVocabInner);
             return;
         }
 
-        a.wordVocabInner.addView(a.sectionHeader("反复忘的（" + list.size() + " 个）"), a.wrap());
-        a.wordVocabInner.addView(a.grayTip("连着忘两次以上的词会收进这里；刷这些词时连续两次点「认识」"
-                + "才算刷会、自动移出（中途点「模糊/不认识」会重新计数）。"),
-                a.wrap());
+        a.wordVocabInner.addView(a.sectionHeader("错词本（" + list.size() + " 个）"), a.wrap());
+        a.wordVocabInner.addView(a.grayTip("累计忘过两次以上的词。可以刷，刷完仍留在这里；"
+                + "点右侧「移出」（或长按一行）可以把它拿掉，该词进度会清零。"), a.wrap());
 
-        TextView brush = a.wordBtn("刷这些词（" + list.size() + " 个）", true);
-        brush.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                a.vibrate();
-                a.openWordStudy(2);
-            }
-        });
-        a.wordVocabInner.addView(brush, a.wrapGap(8));
-
+        a.wordVocabInner.addView(brushBtn("刷错词本（" + list.size() + " 个）", 2), a.wrapGap(8));
         for (int i = 0; i < list.size(); i++) {
-            a.wordVocabInner.addView(vocabRow(list.get(i)), a.wrapGap(4));
+            a.wordVocabInner.addView(vocabRow(list.get(i), true), a.wrapGap(4));
         }
         a.padInner(a.wordVocabInner);
     }
 
-    /** 忘过 2 次以上的词。清一色从进度第 6 字节读，不另存列表。 */
-    private ArrayList<Integer> vocabIndexes() {
-        ArrayList<Integer> list = new ArrayList<Integer>();
-        for (int i = 0; i < a.wWords.size(); i++) if (a.progByte(i, 6) >= 2) list.add(i);
-        return list;
+    /** 一键刷词按钮：mode 2 = 错词本，mode 4 = 今天不认识的。 */
+    private TextView brushBtn(String text, final int mode) {
+        TextView b = a.wordBtn(text, true);
+        b.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                a.openWordStudy(mode);
+            }
+        });
+        return b;
     }
 
-    /** 错词一行：左边词 + 第一条释义，右边忘了几次。点开看完整词条。 */
-    private View vocabRow(final int idx) {
+    /** 今天没记住的词。进度已被手动移除（整词归零）的词要滤掉：
+     *  云端 today 清单是并集，可能把刚移出的词又并回来。 */
+    private ArrayList<Integer> missToday() {
+        ArrayList<Integer> out = new ArrayList<Integer>();
+        ArrayList<Integer> raw = a.reviewMissList();
+        for (int k = 0; k < raw.size(); k++) {
+            int idx = raw.get(k);
+            if (idx < 0 || idx >= a.wWords.size()) continue;
+            if (a.progByte(idx, 6) > 0 || a.progShort(idx, 1) > 0) out.add(idx);
+        }
+        return out;
+    }
+
+    /** 错词一行：左边词 + 第一条释义，右边忘了几次。点开看完整词条；
+     *  removable 的行长按可移出错词本。 */
+    private View vocabRow(final int idx, boolean removable) {
         JSONObject o = a.readWordLine(idx);
         JSONObject w = (o == null) ? null : o.optJSONObject("content");
         if (w != null) w = w.optJSONObject("word");
         JSONObject cc = (w == null) ? null : w.optJSONObject("content");
-        String head = (w == null) ? ("#" + idx) : w.optString("wordHead", "#" + idx);
+        final String head = (w == null) ? ("#" + idx) : w.optString("wordHead", "#" + idx);
 
         String mean = "";
         JSONArray tr = (cc == null) ? null : cc.optJSONArray("trans");
@@ -149,11 +157,33 @@ final class WordVocabScreen {
         row.addView(left, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        LinearLayout right = new LinearLayout(a);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView cnt = new TextView(a);
         cnt.setText("忘 " + a.progByte(idx, 6) + " 次");
         cnt.setTextSize(a.m.subtitleSize - 2.5f);
         cnt.setTextColor(0xFFFF8A80);
-        row.addView(cnt);
+        cnt.setGravity(Gravity.END);
+        right.addView(cnt);
+
+        if (removable) {
+            TextView rm = new TextView(a);
+            rm.setText("移出");
+            rm.setTextSize(a.m.subtitleSize - 2.5f);
+            rm.setTextColor(MainActivity.C_PRIMARY);
+            rm.setGravity(Gravity.END);
+            rm.setPadding(0, a.dp(2), 0, 0);
+            rm.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    a.vibrate();
+                    askRemove(idx, head);
+                }
+            });
+            right.addView(rm);
+        }
+        row.addView(right);
 
         row.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -161,6 +191,28 @@ final class WordVocabScreen {
                 a.showWordDetail(idx);
             }
         });
+
+        if (removable) {
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) {
+                    a.vibrate();
+                    askRemove(idx, head);
+                    return true;
+                }
+            });
+        }
         return row;
+    }
+
+    /** 移出确认：整词归零 + 立刻上传云端清理清单（见 MainActivity.removeFromVocab）。 */
+    private void askRemove(final int idx, String head) {
+        a.confirmAction("移出错词本？",
+                "「" + head + "」会从错词本消失，这个词的学习进度也会清零（当作没学过）。",
+                "确认移出", 0xFFFF8A80, new Runnable() {
+                    public void run() {
+                        a.removeFromVocab(idx);
+                        render();
+                    }
+                });
     }
 }

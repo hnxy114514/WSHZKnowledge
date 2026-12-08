@@ -1,6 +1,6 @@
 package com.lizard.hsknowledge;
 
-/** ReviewQueue：新词/到期/排序/截断/mode2/mode3。 */
+/** ReviewQueue：新词/到期/排序/截断/mode2/mode3/mode4。 */
 public final class ReviewQueueTest {
     private static final int TODAY = 30000;
 
@@ -42,6 +42,16 @@ public final class ReviewQueueTest {
         ReviewQueue.Plan mode2 = ReviewQueue.build(p, 10, TODAY, 2, 50, 10, 0, 0);
         T.arr(mode2.due, new int[]{9}, "mode2 only lapse>=2");
         T.eq(mode2.reviewTotal, 0, "mode2 no review plan");
+
+        // mode 4：今天的清单（去重、丢越界/负数，保持清单顺序，不排序）
+        ReviewQueue.Plan mode4 = ReviewQueue.build(p, 10, TODAY, 4, 50, 10, 0, 0,
+                new int[]{5, 3, 5, 99, -1});
+        T.arr(mode4.due, new int[]{5, 3}, "mode4 uses today's miss list, dedup + drop invalid");
+        T.eq(mode4.reviewTotal, 0, "mode4 no review plan");
+        T.eq(mode4.fresh.length, 0, "mode4 no fresh words");
+
+        ReviewQueue.Plan mode4empty = ReviewQueue.build(p, 10, TODAY, 4, 50, 10, 0, 0);
+        T.eq(mode4empty.due.length, 0, "mode4 with null miss list = empty queue");
 
         ReviewQueue.Plan mode3 = ReviewQueue.build(p, 10, TODAY, 3, 50, 10, 0, 99);
         T.arr(mode3.due, new int[]{9, 3, 4, 5}, "mode3 extra round: due first, ignores 50 cap");

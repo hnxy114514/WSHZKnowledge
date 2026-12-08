@@ -10401,7 +10401,7 @@ public class MainActivity extends Activity {
     boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
     int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
-    int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本
+    int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本 / 3 长按继续 / 4 今天不认识的
     final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
     Bitmap wPicBm;             // 当前词的助记图（翻面复用，避免每次重解码）
     String wPicUrl;
@@ -10993,11 +10993,56 @@ public class MainActivity extends Activity {
         wordVocabScreenObj().render();
     }
 
-    /** 忘过 2 次以上的词（主页入口计数用）。 */
+    /** 忘过 2 次以上的词（错词本）。 */
     ArrayList<Integer> vocabIndexes() {
         ArrayList<Integer> list = new ArrayList<Integer>();
         for (int i = 0; i < wWords.size(); i++) if (progByte(i, 6) >= 2) list.add(i);
         return list;
+    }
+
+    /** 手动移出错词本：整词归零 + 从今日清单去掉 + 立刻上传清理清单。
+     *  只清本地不够：云同步合并会按「云端 lapse 更大」把词捞回来，必须同步推上去。 */
+    void removeFromVocab(int idx) {
+        if (idx < 0 || idx >= wWords.size()) return;
+        setProgByte(idx, 0, 0);
+        setProgByte(idx, 5, 0);
+        setProgByte(idx, 6, 0);
+        setProgByte(idx, 7, 0);
+        setProgShort(idx, 1, 0);
+        setProgShort(idx, 3, 0);
+        saveWordProgress();
+        removeReviewMiss(idx);
+        submitVocabCleanup(idx);
+    }
+
+    /** 把词号写进云端清理清单：其他设备和云端下次同步会把这词归零，
+     *  不会因为「云端间隔更大」又把旧进度合并回来。失败就留在 pending，下次同步前补传。 */
+    void submitVocabCleanup(final int idx) {
+        try {
+            if (curBook == null) return;
+            final String key = "word_cleanup_pending";
+            JSONObject all;
+            try { all = new JSONObject(prefs.getString(key, "{}")); }
+            catch (Throwable t) { all = new JSONObject(); }
+            JSONArray arr = all.optJSONArray(curBook.id);
+            if (arr == null) { arr = new JSONArray(); all.put(curBook.id, arr); }
+            boolean exists = false;
+            for (int k = 0; k < arr.length(); k++) if (arr.optInt(k) == idx) { exists = true; break; }
+            if (!exists) arr.put(idx);
+            prefs.edit().putString(key, all.toString()).apply();
+            final JSONObject payload = all;
+            new Thread(new Runnable() {
+                public void run() { WordCloud.flushCleanup(MainActivity.this, dictDir(), payload); }
+            }).start();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 从今天的「没记住」清单里删掉一个词（手动移除错词本时一并清）。 */
+    void removeReviewMiss(int idx) {
+        ArrayList<Integer> list = reviewMissList();
+        if (!list.remove(Integer.valueOf(idx))) return;
+        saveReviewMiss(list);
     }
 
     private void buildWordSettingsScreen() { wordSettingsScreenObj().build(); }
