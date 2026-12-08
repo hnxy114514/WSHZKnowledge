@@ -378,7 +378,7 @@ final class TestScreen {
                 int n = 0;
                 for (int i = 0; i < a.wWords.size(); i++)
                     if (WordProgress.lapse(a.wProg, i) >= 2) n++;
-                return "通过：错词本 " + n + " 个 · 今天没记住 " + a.reviewMissList().size() + " 个";
+                return "通过：反复错的词 " + n + " 个 · 今天没记住 " + a.reviewMissList().size() + " 个";
             } else if ("E004".equals(code)) {
                 if (a.wordDailyNew < 0 || a.wordDailyNew > 200) return "失败：新词 " + a.wordDailyNew + " 超范围";
                 if (a.wordDailyReview < 0 || a.wordDailyReview > 300) return "失败：复习 " + a.wordDailyReview + " 超范围";

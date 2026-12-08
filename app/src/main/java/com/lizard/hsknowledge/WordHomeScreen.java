@@ -238,7 +238,7 @@ final class WordHomeScreen {
         // 错词本：今天不认识的 + 累计忘过两次的，两段都能刷
         final int missNow = ready ? a.reviewMissList().size() : 0;
         final int vocabN = ready ? a.vocabIndexes().size() : 0;
-        TextView vocab = a.wordBtn("错词本（今天 " + missNow + " · 累计 " + vocabN + "）", false);
+        TextView vocab = a.wordBtn("错词本（今天 " + missNow + " · 反复 " + vocabN + "）", false);
         if (missNow == 0 && vocabN == 0) {
             vocab.setTextColor(0xFF4A4A4A);
             vocab.setBackground(a.pill(0xFF141414));

@@ -19,8 +19,8 @@ import java.util.ArrayList;
  * 两段，各自独立：
  *  -「今天不认识的」：今天点过「不认识/模糊」的词（WordDayStats 的今日清单，带日期、跨天作废）。
  *    可以刷；刷完仍留在这里，第二天自动清空。
- *  -「错词本」：累计忘过 2 次以上的词（.prog 第 6 字节 lapse ≥ 2）。
- *    可以刷；刷完仍留在这里，只有长按某一行「移出」才会消失。
+ *  -「反复错的词」：累计忘过 2 次以上的词（.prog 第 6 字节 lapse ≥ 2）。
+ *    可以刷；刷完仍留在这里，只有点行右侧「移出」才会消失。
  *
  * 两段允许重叠：今天忘到两次的词，两边都会出现。
  * 数据只从 WordProgress / WordDayStats 读，不另存列表。
@@ -68,17 +68,17 @@ final class WordVocabScreen {
         if (list.isEmpty()) {
             a.wordVocabInner.addView(a.grayTip(missToday.isEmpty()
                     ? "错词本还是空的。今天点过「不认识 / 模糊」的词会进「今天不认识的」；"
-                    + "累计忘过两次以上的词会进「错词本」。"
-                    : "错词本还没有词。累计忘过两次以上才会收进这里。"), a.wrap());
+                    + "累计忘过两次以上的词会进「反复错的词」。"
+                    : "反复错的词还没有。累计忘过两次以上才会收进这里。"), a.wrap());
             a.padInner(a.wordVocabInner);
             return;
         }
 
-        a.wordVocabInner.addView(a.sectionHeader("错词本（" + list.size() + " 个）"), a.wrap());
+        a.wordVocabInner.addView(a.sectionHeader("反复错的词（" + list.size() + " 个）"), a.wrap());
         a.wordVocabInner.addView(a.grayTip("累计忘过两次以上的词。可以刷，刷完仍留在这里；"
-                + "点右侧「移出」（或长按一行）可以把它拿掉，该词进度会清零。"), a.wrap());
+                + "点右侧「移出」可以把它拿掉，该词进度会清零。"), a.wrap());
 
-        a.wordVocabInner.addView(brushBtn("刷错词本（" + list.size() + " 个）", 2), a.wrapGap(8));
+        a.wordVocabInner.addView(brushBtn("刷反复错的词（" + list.size() + " 个）", 2), a.wrapGap(8));
         for (int i = 0; i < list.size(); i++) {
             a.wordVocabInner.addView(vocabRow(list.get(i), true), a.wrapGap(4));
         }
@@ -191,16 +191,6 @@ final class WordVocabScreen {
                 a.showWordDetail(idx);
             }
         });
-
-        if (removable) {
-            row.setOnLongClickListener(new View.OnLongClickListener() {
-                public boolean onLongClick(View v) {
-                    a.vibrate();
-                    askRemove(idx, head);
-                    return true;
-                }
-            });
-        }
         return row;
     }
 

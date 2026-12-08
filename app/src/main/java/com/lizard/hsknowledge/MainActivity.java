@@ -10401,7 +10401,7 @@ public class MainActivity extends Activity {
     boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
     int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
-    int wMode;                                      // 0 混合 / 1 只复习 / 2 错词本 / 3 长按继续 / 4 今天不认识的
+    int wMode;                                      // 0 混合 / 1 只复习 / 2 反复错的词 / 3 长按继续 / 4 今天不认识的
     final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
     Bitmap wPicBm;             // 当前词的助记图（翻面复用，避免每次重解码）
     String wPicUrl;
@@ -10993,7 +10993,7 @@ public class MainActivity extends Activity {
         wordVocabScreenObj().render();
     }
 
-    /** 忘过 2 次以上的词（错词本）。 */
+    /** 忘过 2 次以上的词（反复错的词）。 */
     ArrayList<Integer> vocabIndexes() {
         ArrayList<Integer> list = new ArrayList<Integer>();
         for (int i = 0; i < wWords.size(); i++) if (progByte(i, 6) >= 2) list.add(i);
