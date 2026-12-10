@@ -504,6 +504,16 @@ final class WordCloud {
         }
     }
 
+    /** 一轮背完后清掉云端会话：否则别的设备 / 下次同步会把这半天前的「进行中」快照
+     *  拉回来，把已经背完的词再评一遍（间隔被多推一档）。刷词轮不要调。 */
+    static void clearSession(Context c) {
+        if (!bound(c)) return;
+        try {
+            String e = account(c), p = prefs(c).getString(K_PASS, "");
+            req("DELETE", dirUrl(c) + SESSION, e, p, null, null);
+        } catch (Throwable ignored) { }
+    }
+
     /** 从云端清单的 today 里去掉这本书——不然合并时又把旧错词/旧新词并回来。 */
     private static void removeBookFromTodayJson(JSONObject remote, String id) {
         try {

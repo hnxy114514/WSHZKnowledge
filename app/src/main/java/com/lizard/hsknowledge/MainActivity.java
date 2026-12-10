@@ -10522,14 +10522,12 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    if (!f.exists() || f.length() < 600) {
-                        String q;
-                        try { q = java.net.URLEncoder.encode(word.trim(), "UTF-8"); }
-                        catch (Exception e) { q = word.trim(); }
-                        downToFile("https://dict.youdao.com/dictvoice?audio=" + q
-                                + "&type=" + type, f);
-                        trimCache(voiceDir(), 5 * 1024 * 1024);
-                    }
+                    String q;
+                    try { q = java.net.URLEncoder.encode(word.trim(), "UTF-8"); }
+                    catch (Exception e) { q = word.trim(); }
+                    downloadSmall("https://dict.youdao.com/dictvoice?audio=" + q
+                            + "&type=" + type, f, 600);
+                    trimCache(voiceDir(), 5 * 1024 * 1024);
                     final File target = f;
                     runOnUiThread(new Runnable() {
                         public void run() {
@@ -10549,6 +10547,72 @@ public class MainActivity extends Activity {
     /** 小文件下载（发音 10 KB、助记图 45 KB），不参与词书下载进度。 */
     private void downToFile(String url, File out) throws Exception {
         Http.downToFile(url, out);
+    }
+
+    /** 同一目标路径的小文件下载互斥：预取、自动发音、看图可能同时要同一个文件，
+     *  不互斥会两个线程写同一个 .part，缓存被写坏而且之后不会再重下。 */
+    private static final java.util.HashMap<String, Object> dlLocks = new java.util.HashMap<String, Object>();
+
+    private static Object dlLock(String path) {
+        synchronized (dlLocks) {
+            Object o = dlLocks.get(path);
+            if (o == null) { o = new Object(); dlLocks.put(path, o); }
+            return o;
+        }
+    }
+
+    /** 下载到缓存文件：同一路径排队；已有且不小于 minSize 就跳过。 */
+    private void downloadSmall(String url, File out, long minSize) throws Exception {
+        synchronized (dlLock(out.getAbsolutePath())) {
+            if (out.exists() && out.length() >= minSize) return;
+            downToFile(url, out);
+        }
+    }
+
+    // ---- 预加载：把下一个词的助记图/发音提前下到缓存（只下载，不解码、不播放）----
+
+    private final java.util.HashSet<String> prefetching = new java.util.HashSet<String>();
+
+    /** 预取一个词的助记图和发音。缓存已有就跳过；正在取的不重复取；失败静默。
+     *  受「显示助记图」「自动发音 + 非静音」开关约束，离线不取。 */
+    void prefetchWordAssets(final String word) {
+        if (word == null || word.trim().length() == 0) return;
+        if (!online()) return;
+        final boolean wantPic = showPicOn();
+        final boolean wantVoice = autoSpeakOn();
+        if (!wantPic && !wantVoice) return;
+
+        final String url = wantPic ? picUrlFor(word) : "";
+        final int type = "uk".equals(accent()) ? 1 : 2;
+        final File vf = new File(voiceDir(), voiceKey(word, type) + ".mp3");
+        final File pf = (url.length() == 0) ? null
+                : new File(picDir(), Integer.toHexString(url.hashCode()) + ".png");
+        final String key = word.trim().toLowerCase() + "#" + (wantPic ? "p" : "") + (wantVoice ? "v" : "");
+        synchronized (prefetching) {
+            if (prefetching.contains(key)) return;
+            prefetching.add(key);
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (wantVoice) {
+                        try {
+                            String q = java.net.URLEncoder.encode(word.trim(), "UTF-8");
+                            downloadSmall("https://dict.youdao.com/dictvoice?audio=" + q + "&type=" + type, vf, 600);
+                            trimCache(voiceDir(), 5 * 1024 * 1024);
+                        } catch (Throwable ignored) { }
+                    }
+                    if (wantPic && pf != null) {
+                        try {
+                            downloadSmall(url, pf, 1);
+                            trimCache(picDir(), 20 * 1024 * 1024);
+                        } catch (Throwable ignored) { }
+                    }
+                } finally {
+                    synchronized (prefetching) { prefetching.remove(key); }
+                }
+            }
+        }).start();
     }
 
     private void playVoice(File f) {
@@ -10712,10 +10776,8 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    if (!cache.exists()) {
-                        downToFile(url, cache);
-                        trimCache(picDir(), 20 * 1024 * 1024);
-                    }
+                    downloadSmall(url, cache, 1);
+                    trimCache(picDir(), 20 * 1024 * 1024);
                     final Bitmap bm = decodeScaled(cache, maxW);
                     if (bm == null) throw new Exception("解码失败");
                     runOnUiThread(new Runnable() {
@@ -10728,6 +10790,8 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (Throwable e) {
+                    // 下回来的是坏文件（镜像回 HTML / 断流）：删掉缓存，下次还能重下
+                    try { cache.delete(); } catch (Throwable ignored) { }
                     runOnUiThread(new Runnable() {
                         public void run() {
                             // 失败了就连占位块一起撤掉，别留一个灰框
@@ -11017,6 +11081,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 只取第 i 个词的词头（预加载用，不解析整行 JSON）。 */
+    String wordHeadAt(int i) {
+        try {
+            RandomAccessFile rf = new RandomAccessFile(bookJson(curBook.id), "r");
+            try {
+                byte[] b = new byte[wLen.get(i)];
+                rf.seek(wOff.get(i));
+                rf.readFully(b);
+                String h = headOf(b, b.length);
+                return h == null ? "" : h;
+            } finally {
+                rf.close();
+            }
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     // ---- SM-2（字段格式统一在 WordProgress）----
     int progByte(int i, int k) { return WordProgress.getByte(wProg, i, k); }
     void setProgByte(int i, int k, int v) { WordProgress.setByte(wProg, i, k, v); }
@@ -11155,6 +11237,13 @@ public class MainActivity extends Activity {
 
     void autoPush() {
         syncCtl().autoPush();
+    }
+
+    /** 一轮背完后清掉云端会话（后台，失败静默）。刷词轮不调。 */
+    void clearCloudSession() {
+        new Thread(new Runnable() {
+            public void run() { WordCloud.clearSession(MainActivity.this); }
+        }).start();
     }
 
     private void autoSyncResume() {
@@ -11351,26 +11440,30 @@ public class MainActivity extends Activity {
 
 
 
-    /** 有没有「今天」的未完成普通轮。跨天的旧轮不算，按钮不显示「继续背」；刷词轮也不算。 */
+    /** 有没有「今天」的未完成普通轮。跨天的旧轮不算，按钮不显示「继续背」；刷词轮、别的词书的轮也不算。 */
     boolean hasPendingRound() {
         String raw = prefs.getString("word_round_state", "");
         if (raw.length() == 0) return false;
         try {
             JSONObject o = new JSONObject(raw);
             if (o.optString("brush", "").length() > 0) return false;
-            return o.optInt("day", 0) == todayDay();
+            if (o.optInt("day", 0) != todayDay()) return false;
+            String book = o.optString("book", "");
+            return curBook != null && book.equals(curBook.id);
         } catch (Throwable t) {
             return false;
         }
     }
 
-    /** 有昨天或更早没背完的普通轮：今天开新轮时提示一句。 */
+    /** 有昨天或更早没背完的普通轮（同一本书）：今天开新轮时提示一句。 */
     boolean hasStaleRound() {
         String raw = prefs.getString("word_round_state", "");
         if (raw.length() == 0) return false;
         try {
             JSONObject o = new JSONObject(raw);
             if (o.optString("brush", "").length() > 0) return false;
+            String book = o.optString("book", "");
+            if (curBook == null || !book.equals(curBook.id)) return false;
             return o.optInt("day", 0) != todayDay();
         } catch (Throwable t) {
             return false;
@@ -11429,6 +11522,9 @@ public class MainActivity extends Activity {
 
     /** 切书/删书：把会话状态清干净，别让上一本的「背到哪了」写到新书里（越界会闪退）。 */
     void resetWordSession() {
+        wordStudyScreenObj().clearLocalRound();   // 换书/清空时把本地未完成轮一起清掉，别拿旧书的队列恢复
+        wBrush = null;
+        wSessionDay = 0;
         wQueue = null;
         wMainQueue = null;
         wQueuePos = 0;

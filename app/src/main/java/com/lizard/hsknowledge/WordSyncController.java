@@ -36,6 +36,9 @@ final class WordSyncController {
             o.put("statNewDone", a.wStatNewDone);
             o.put("statReviewDone", a.wStatReviewDone);
             o.put("statHard", a.wStatHard);
+            // 已评词/忘记词也要带：换设备接续后，重来轮不会把评过的词当新词再计一次
+            o.put("counted", RoundState.toArray(a.wCounted));
+            o.put("missed", RoundState.toArray(a.wMissed));
             // 没背到一半时 ts=0：云端有进行中的会话才拉得下来；serialize 时间不能当修改时间用
             boolean activeSession = WordSession.active(a.wQueue, a.wQueuePos,
                     !a.wCounted.isEmpty() || a.wStatNewDone + a.wStatReviewDone > 0);
@@ -50,6 +53,9 @@ final class WordSyncController {
 
     void applySession(String json) {
         if (json == null || a.curBook == null) return;
+        // 正在背（或刷词）时绝不覆盖：同步是网络往返，回来时用户可能已经进了学习页，
+        // 这时候换掉 wQueue 会让卡片和状态错位，接着评分还会把混合队列写进本地。
+        if (a.screen == MainActivity.S_WORD_STUDY) return;
         try {
             JSONObject o = new JSONObject(json);
             if (!a.curBook.id.equals(o.optString("book"))) return;
@@ -66,12 +72,16 @@ final class WordSyncController {
             a.wSessionMode = WordSession.mode(o);
             a.wCounted.clear();
             a.wMissed.clear();
-            a.wStage = o.optInt("stage", 1);
-            a.wRound = o.optInt("round", 1);
+            RoundState.toSet(o.optJSONArray("counted"), a.wCounted);
+            RoundState.toSet(o.optJSONArray("missed"), a.wMissed);
+            a.wStage = (o.optInt("stage", 1) == 0) ? 0 : 1;
+            a.wRound = Math.max(1, o.optInt("round", 1));
             a.wDueCount = o.optInt("dueCount", 0);
             a.wMainQueue = main;
             a.wQueue = queue;
-            a.wQueuePos = o.optInt("pos", 0);
+            int pos = o.optInt("pos", 0);
+            if (pos < 0 || pos > queue.length) return;   // 云端 JSON 被改坏时不接
+            a.wQueuePos = pos;
 
             a.wRetryN = retry == null ? 0 : retry.length;
             a.wRetry = new int[Math.max(8, a.wRetryN + 8)];

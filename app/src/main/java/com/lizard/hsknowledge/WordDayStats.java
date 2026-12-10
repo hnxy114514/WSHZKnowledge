@@ -116,7 +116,8 @@ final class WordDayStats {
         ArrayList<Integer> out = new ArrayList<Integer>();
         if (bookId == null || bookId.length() == 0) return out;
         SharedPreferences p = prefs(c);
-        if (p.getInt(K_NEW_DAY, 0) != today()) return out;
+        // 只看清单自己的日期：K_NEW_DAY 是「当天新词计数」的日期，
+        // 清空某本书的记录会把它删掉，不能拿它当清单的门（否则别本书今天的清单会看不见）。
         if (p.getInt(K_NEW_IDS_DAY + bookId, 0) != today()) return out;
         String raw = p.getString(K_NEW_IDS + bookId, "");
         if (raw.length() == 0) return out;
@@ -129,8 +130,9 @@ final class WordDayStats {
         } catch (Throwable ignored) { }
         // 旧版本 bug 会把历史清单累积进来（条数远超当天新词数）：判定为污染，
         // 清掉这份清单，让今天剩下的新词重新记；分母不再虚高，第二天自然正常。
+        // 只在计数 > 0 时判，避免「清空某本书记录」（计数被删）时误清别本书的清单。
         int cnt = newCount(c);
-        if (out.size() > cnt) {
+        if (cnt > 0 && out.size() > cnt) {
             prefs(c).edit().remove(K_NEW_IDS + bookId).remove(K_NEW_IDS_DAY + bookId).apply();
             out.clear();
         }
@@ -155,8 +157,9 @@ final class WordDayStats {
             }
             for (int i = 0; i < a.length(); i++) if (a.optInt(i, -1) == idx) return;
             a.put(idx);
-            p.edit().putInt(K_NEW_DAY, day)
-                    .putInt(K_NEW_IDS_DAY + bookId, day)
+            // 只写清单自己的日期，不碰 K_NEW_DAY（那是计数的日期，由 bumpNew 负责），
+            // 两者彻底解耦，避免再互相污染。
+            p.edit().putInt(K_NEW_IDS_DAY + bookId, day)
                     .putString(K_NEW_IDS + bookId, a.toString()).apply();
         } catch (Throwable ignored) { }
     }

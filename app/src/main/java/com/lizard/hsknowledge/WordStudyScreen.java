@@ -114,6 +114,7 @@ final class WordStudyScreen {
         try {
             JSONObject o = new JSONObject();
             o.put("day", a.todayDay());
+            o.put("book", a.curBook == null ? "" : a.curBook.id);
             o.put("mode", a.wMode);
             o.put("brush", a.wBrush == null ? "" : a.wBrush);
             o.put("pos", a.wQueuePos);
@@ -143,16 +144,29 @@ final class WordStudyScreen {
         try {
             JSONObject o = new JSONObject(raw);
             if (o.optInt("day", 0) != a.todayDay()) { clearLocalRound(); return false; }
+            // 词书也要对得上：换书后不能拿旧书的队列恢复（下标越界会闪退，轻则串书）
+            String savedBook = o.optString("book", "");
+            if (savedBook.length() == 0
+                    || !savedBook.equals(a.curBook == null ? "" : a.curBook.id)) {
+                clearLocalRound();
+                return false;
+            }
             int[] queue = toIntArray(o.optJSONArray("queue"));
             int pos = o.optInt("pos", 0);
             if (queue.length == 0 || pos >= queue.length) { clearLocalRound(); return false; }
-            a.wMainQueue = toIntArray(o.optJSONArray("main"));
+            int[] savedMain = toIntArray(o.optJSONArray("main"));
+            int[] savedRetry = toIntArray(o.optJSONArray("retry"));
+            if (!inRange(queue) || !inRange(savedMain) || !inRange(savedRetry)) {
+                clearLocalRound();
+                return false;
+            }
+            a.wMainQueue = savedMain;
             a.wQueue = queue;
             a.wQueuePos = pos;
-            a.wStage = o.optInt("stage", 0);
+            a.wStage = (o.optInt("stage", 0) == 0) ? 0 : 1;
             a.wRound = Math.max(1, o.optInt("round", 1));
-            a.wDueCount = o.optInt("due", 0);
-            a.wRetry = toIntArray(o.optJSONArray("retry"));
+            a.wDueCount = Math.min(Math.max(0, o.optInt("due", 0)), a.wMainQueue.length);
+            a.wRetry = savedRetry;
             if (a.wRetry.length < 8) a.wRetry = java.util.Arrays.copyOf(a.wRetry, 8);
             a.wRetryN = Math.min(o.optInt("retryN", 0), a.wRetry.length);
             a.wStatDue = o.optInt("statDue", 0);
@@ -268,6 +282,35 @@ final class WordStudyScreen {
         a.wRetry[a.wRetryN++] = idx;
     }
 
+    /** 下标是否都在当前词书范围内（换书 / 词书更新后防越界）。 */
+    private boolean inRange(int[] x) {
+        if (x == null) return true;
+        int n = (a.wWords == null) ? 0 : a.wWords.size();
+        for (int v : x) if (v < 0 || v >= n) return false;
+        return true;
+    }
+
+    /** 只看不切：下一个会出现的词下标；没有就 -1。分支与 nextCard 保持一致。 */
+    int peekNext() {
+        if (a.wQueue == null) return -1;
+        int pos = a.wQueuePos;
+        if (pos + 1 < a.wQueue.length) return a.wQueue[pos + 1];
+        // 当前是这一队最后一个（或已越界）：下一个来自重来池，或切到学习阶段
+        if (a.wRetryN > 0 && a.wRound < 3) return a.wRetry[0];
+        if (a.wStage == 0 && a.wDueCount < (a.wMainQueue == null ? 0 : a.wMainQueue.length)) {
+            return a.wMainQueue[a.wDueCount];
+        }
+        return -1;
+    }
+
+    /** 预取下一个词的助记图/发音，让下一张卡秒开。失败不影响当前词。 */
+    private void prefetchNext() {
+        int idx = peekNext();
+        if (idx < 0 || a.wWords == null || idx >= a.wWords.size()) return;
+        String head = a.wordHeadAt(idx);
+        if (head.length() > 0) a.prefetchWordAssets(head);
+    }
+
     /** 下一张卡。一轮走完还有「不认识」的，本阶段内再走一轮（最多 3 轮）；本阶段走完就切下一阶段。 */
     void nextCard() {
         if (a.wQueue == null) {
@@ -307,6 +350,7 @@ final class WordStudyScreen {
         a.wPicUrl = null;
         a.stopVoice();
         renderWordStudy(false);
+        prefetchNext();   // 下一张卡的图/发音提前下好
     }
 
     /**
@@ -337,6 +381,7 @@ final class WordStudyScreen {
         // 必须走后台线程：原来直接调 WordCloud.push，主线程发网络会抛
         // NetworkOnMainThreadException，异常被 req() 吞掉就永远传不上去。
         a.autoPush();
+        if (!a.isBrush()) a.clearCloudSession();   // 这轮已背完，云端别再留着「进行中」
         renderWordStudy(true);
     }
 

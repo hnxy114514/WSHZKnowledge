@@ -993,6 +993,11 @@ Node {
 **仅限当天**：`day` 不是今天就清掉、从新的一轮开始，并提示「昨天那轮没背完」；云端会话同样带 `day` 校验。
 `WordStudyScreen.saveLocalRound/restoreLocalRound`），不会重新抽词；轮次存 `word_round_cnt`，参与今日块同步（取大）。
 
+**预加载（v5.1.2 起）**：每渲染一张卡，后台把「下一个词」的助记图和发音下到缓存——
+`WordStudyScreen.peekNext()` 复刻 `nextCard()` 的取词分支（队列 → 重来池 → 切学习阶段，只看不切），
+再交给 `MainActivity.prefetchWordAssets()` 只下载、不解码不播放。受「显示助记图」「自动发音 + 非静音」
+开关约束，离线不取，缓存命中跳过，用 `prefetching` 集合防重复下载；失败静默。
+
 **背完预计（v4.4.3 起）**：主页打卡格子下方显示「按每天 X 个新词，预计还要 Y 天背完」
 （`Eta.daysLeft(未学数, wordDailyNew)` 向上取整）；改「每天背多少新词」的弹窗里，输入框下方实时重算
 （`apiInputDialog` 的 `InputTip` 回调）。
