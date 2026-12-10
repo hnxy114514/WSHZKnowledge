@@ -31,4 +31,16 @@ final class WordSession {
     static long ts(JSONObject o) {
         return o == null ? 0 : o.optLong("ts", 0);
     }
+
+    /** 会话是不是「今天」的。跨天不续背：昨天的轮今天从新的一轮开始。
+     *  新会话带 day 字段；旧会话没有 day，按 ts 换算成本地日号兜底。 */
+    static boolean sameDay(JSONObject o, int today) {
+        if (o == null) return false;
+        int d = o.optInt("day", 0);
+        if (d > 0) return d == today;
+        long t = ts(o);
+        if (t <= 0) return false;
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        return (int) ((t + tz.getOffset(t)) / 86400000L) == today;
+    }
 }

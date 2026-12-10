@@ -171,7 +171,7 @@ final class WordHomeScreen {
         // 一轮背完按钮转灰：长按开下一轮（每天最多 3 轮，含默认第一轮；只复习/错词本不算轮）
         final int rounds = WordDayStats.rounds(a);
         final boolean planDone = a.prefs.getInt("word_plan_done_day", 0) == a.todayDay();
-        final boolean pending = a.prefs.getString("word_round_state", "").length() > 0;
+        final boolean pending = a.hasPendingRound();   // 只算今天的轮，跨天不算
         final boolean allDone = planDone && !pending;
         final boolean noMore = allDone && rounds >= 3;
         TextView start = a.wordBtn("开始背单词", true);

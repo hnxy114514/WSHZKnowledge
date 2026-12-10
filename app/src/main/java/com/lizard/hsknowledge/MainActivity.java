@@ -8830,6 +8830,9 @@ public class MainActivity extends Activity {
         } else if (s == S_WORD_VOCAB) {
             renderWordVocab();
             scrollToTop(wordVocabScroll);
+        } else if (s == S_WORD_DONE) {
+            renderWordDone();
+            scrollToTop(wordDoneScroll);
         } else if (s == S_WORD_SETTINGS) {
             renderWordSettings();
             scrollToTop(wordSettingScroll);
@@ -10455,6 +10458,7 @@ public class MainActivity extends Activity {
     int wDueCount;             // 前多少个是复习词
     int wStage;                // 0 复习阶段 / 1 学习阶段
     boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
+    int wSessionDay;           // 云端会话属于哪一天：跨天不接，从新的一轮开始
     int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
     int wMode;                                      // 0 混合 / 1 只复习 / 3 长按继续（刷词不走 mode）
@@ -11346,6 +11350,32 @@ public class MainActivity extends Activity {
     boolean wordShowDownload = false;   // 设置页是否展开「可下载」
 
 
+
+    /** 有没有「今天」的未完成普通轮。跨天的旧轮不算，按钮不显示「继续背」；刷词轮也不算。 */
+    boolean hasPendingRound() {
+        String raw = prefs.getString("word_round_state", "");
+        if (raw.length() == 0) return false;
+        try {
+            JSONObject o = new JSONObject(raw);
+            if (o.optString("brush", "").length() > 0) return false;
+            return o.optInt("day", 0) == todayDay();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 有昨天或更早没背完的普通轮：今天开新轮时提示一句。 */
+    boolean hasStaleRound() {
+        String raw = prefs.getString("word_round_state", "");
+        if (raw.length() == 0) return false;
+        try {
+            JSONObject o = new JSONObject(raw);
+            if (o.optString("brush", "").length() > 0) return false;
+            return o.optInt("day", 0) != todayDay();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     // ---- 今日回顾：只记当天「没记住 / 模糊」的词，按词书分开，跨天自动作废 ----
 

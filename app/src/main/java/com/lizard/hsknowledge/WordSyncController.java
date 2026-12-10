@@ -25,6 +25,7 @@ final class WordSyncController {
             o.put("book", a.curBook == null ? "" : a.curBook.id);
             o.put("stage", a.wStage);
             o.put("round", a.wRound);
+            o.put("day", a.todayDay());   // 会话属于哪一天：跨天不续背
             o.put("pos", a.wQueuePos);
             o.put("dueCount", a.wDueCount);
             o.put("main", intArrayJson(a.wMainQueue));
@@ -55,6 +56,8 @@ final class WordSyncController {
             // 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉
             long ts = WordSession.ts(o);
             if (WordSession.expired(ts)) return;
+            // 跨天不续背：昨天的会话今天不接，从头开新的一轮
+            if (!WordSession.sameDay(o, a.todayDay())) return;
             int[] main = toIntArray(o.optJSONArray("main"));
             int[] queue = toIntArray(o.optJSONArray("queue"));
             int[] retry = toIntArray(o.optJSONArray("retry"));
@@ -80,6 +83,7 @@ final class WordSyncController {
             a.wStatReviewDone = o.optInt("statReviewDone", 0);
             a.wStatHard = o.optInt("statHard", 0);
             a.wSessionTs = ts > 0 ? ts : System.currentTimeMillis();
+            a.wSessionDay = a.todayDay();
 
             boolean active = o.optBoolean("active", true);
             a.wSessionRestored = active && a.wQueue != null && a.wQueuePos < a.wQueue.length;

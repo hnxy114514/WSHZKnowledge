@@ -36,6 +36,7 @@ final class WordStudyScreen {
 
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
+        boolean stale = a.hasStaleRound();
         // 本地保存的未完成轮：接着背，不重新组队列（长按追加轮也先走这里）
         if (restoreLocalRound(null)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
@@ -44,8 +45,9 @@ final class WordStudyScreen {
         }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
         // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
-        // 刷词轮不接云端会话（会话里没有刷词来源，接上就变成别的队列了）
+        // 刷词轮不接云端会话；跨天的会话也不接（昨天没背完，今天新开一轮）
         if (a.wBrush == null && a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
+                && a.wSessionDay == a.todayDay()
                 && (a.wSessionMode < 0 || mode == 3 || a.wSessionMode == mode)) {
             a.wSessionRestored = false;
             a.wMode = mode;
@@ -59,6 +61,7 @@ final class WordStudyScreen {
         a.wFlipped = false;
         a.showScreen(MainActivity.S_WORD_STUDY);
         nextCard();
+        if (stale) a.toast("昨天那轮没背完，今天从新的一轮开始");
     }
 
     /** 刷词入口：src 是来源标识（relearn / miss / learned / reviewed），ids 是本次要刷的词号。
