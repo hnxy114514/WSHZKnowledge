@@ -1000,6 +1000,8 @@ Node {
 **同步与今日数据（v4.2.10–v4.2.13）**：`manifest.json` 除 `learned` 外还有 `today`（每本当天新学 / 复习 / 未记住 / **今天复习过的词 reviewed** + 日期）、
 `rhythm`（每日新背/复习上限 + 时间戳）、`clearedAt`（清空记录时间戳）、`cleanup`（预置词清理清单）；
 「今天没记住」按书存 `word_review_<bookId>`，日期键 `word_review_day_<bookId>`（v4.2.13 起按书分开，旧全局键只读兼容）；
+「今天新学的词号」按书存 `word_new_ids_<bookId>`，日期键 `word_new_ids_day_<bookId>`——**判断清单是否跨天必须用清单自己的日期键**，
+不能用 `word_new_day`（那是新词计数的日期；`rateWord` 里计数先写，用错会让清单继承昨天、越滚越大）；
 「今天复习过的词」按书存 `word_reviewed_<bookId>`，日期键 `word_reviewed_day_<bookId>`（v5.1.1 起，跨天作废）；
 手动移出错词本时会顺手从这份清单删掉该词，但云端 today 清单按并集合并，展示时再按「进度已归零」滤一层；
 会话恢复前校验 `ts`（超过 2 天忽略）、`day`（必须今天，跨天不续背）与下标范围，切书 / 删书 / 清空会复位会话，避免上一本书的位置带进新书。

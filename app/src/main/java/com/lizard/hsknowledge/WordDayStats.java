@@ -127,6 +127,13 @@ final class WordDayStats {
                 if (idx >= 0) out.add(idx);
             }
         } catch (Throwable ignored) { }
+        // 旧版本 bug 会把历史清单累积进来（条数远超当天新词数）：判定为污染，
+        // 清掉这份清单，让今天剩下的新词重新记；分母不再虚高，第二天自然正常。
+        int cnt = newCount(c);
+        if (out.size() > cnt) {
+            prefs(c).edit().remove(K_NEW_IDS + bookId).remove(K_NEW_IDS_DAY + bookId).apply();
+            out.clear();
+        }
         return out;
     }
 
@@ -137,7 +144,10 @@ final class WordDayStats {
         int day = today();
         try {
             JSONArray a;
-            if (p.getInt(K_NEW_DAY, 0) == day) {
+            // 用「清单自己的日期」判断，不能用 K_NEW_DAY（那是今天新词计数的日期）：
+            // rateWord 里 bumpNew 先执行，K_NEW_DAY 已经是今天，但清单还是昨天的，
+            // 用 K_NEW_DAY 判断会把昨天的清单继承进来，日积月累变成整本书。
+            if (p.getInt(K_NEW_IDS_DAY + bookId, 0) == day) {
                 String raw = p.getString(K_NEW_IDS + bookId, "");
                 a = raw.length() > 0 ? new JSONArray(raw) : new JSONArray();
             } else {
