@@ -12,9 +12,10 @@ import java.util.Comparator;
  *  - 有档位且到期日 <= today 的进复习；
  *  - 复习按到期日升序、同一天按 lapse 降序；
  *  - 每天最多复习「复习上限 - 今天已复习」，其余顺延；
- *  - 新词按配额取前 N 个；mode 3（长按继续）不扣配额；
- *  - mode 2（反复错的词）只取 lapse>=2 的词，不排序、不截断、不计复习计划；
- *  - mode 4（今天不认识的）取调用方给的今日清单，不排序、不截断、不计复习计划。
+ *  - 新词按配额取前 N 个；mode 3（长按继续）不扣配额。
+ *
+ * 刷词（反复错的词 / 今天不认识的 / 今天新学的 / 今天复习的）不走 mode，
+ * 统一走 fromIds()：调用方把词号清单算好传进来。
  */
 final class ReviewQueue {
     private ReviewQueue() {}
@@ -22,7 +23,7 @@ final class ReviewQueue {
     static final class Plan {
         final int[] due;        // 复习词下标（已排序、已截断）
         final int[] fresh;      // 新词下标（按词序取前 quota 个）
-        final int reviewTotal;  // 今天计划复习数（用于「复习 10/20」），mode 2/4 时为 0
+        final int reviewTotal;  // 今天计划复习数（用于「复习 10/20」），fromIds 时为 0
 
         Plan(int[] due, int[] fresh, int reviewTotal) {
             this.due = due;
@@ -31,35 +32,12 @@ final class ReviewQueue {
         }
     }
 
+    /** 学习队列：mode 0 混合 / 1 只复习 / 3 长按追加轮。 */
     static Plan build(byte[] prog, int n, int today, int mode,
                       int dailyReview, int dailyNew, int reviewDone, int newDone) {
-        return build(prog, n, today, mode, dailyReview, dailyNew, reviewDone, newDone, null);
-    }
-
-    static Plan build(byte[] prog, int n, int today, int mode,
-                      int dailyReview, int dailyNew, int reviewDone, int newDone,
-                      int[] missToday) {
         final byte[] p = prog;
         ArrayList<Integer> due = new ArrayList<Integer>();
         ArrayList<Integer> fresh = new ArrayList<Integer>();
-
-        if (mode == 2) {
-            for (int i = 0; i < n; i++) {
-                if (WordProgress.lapse(p, i) >= 2) due.add(i);
-            }
-            return new Plan(toArray(due), new int[0], 0);
-        }
-
-        if (mode == 4) {
-            // 今天点过「不认识/模糊」的词。清单来自 WordDayStats，跨天自动作废。
-            if (missToday != null) {
-                for (int k = 0; k < missToday.length; k++) {
-                    int i = missToday[k];
-                    if (i >= 0 && i < n && !due.contains(i)) due.add(i);
-                }
-            }
-            return new Plan(toArray(due), new int[0], 0);
-        }
 
         for (int i = 0; i < n; i++) {
             int interval = WordProgress.interval(p, i);
@@ -97,6 +75,19 @@ final class ReviewQueue {
         int take = (mode == 0 || mode == 3) ? Math.min(quotaLeft, fresh.size()) : 0;
         ArrayList<Integer> freshTake = new ArrayList<Integer>(fresh.subList(0, take));
         return new Plan(toArray(due), toArray(freshTake), reviewTotal);
+    }
+
+    /** 刷词队列：按调用方给的词号清单组队列。去重、滤越界、保持顺序；
+     *  不排序、不截断、不计复习计划。清单来源（反复错的 / 今天的某份清单）由调用方决定。 */
+    static Plan fromIds(byte[] prog, int n, int[] ids) {
+        ArrayList<Integer> list = new ArrayList<Integer>();
+        if (ids != null) {
+            for (int k = 0; k < ids.length; k++) {
+                int i = ids[k];
+                if (i >= 0 && i < n && !list.contains(i)) list.add(i);
+            }
+        }
+        return new Plan(toArray(list), new int[0], 0);
     }
 
     private static int[] toArray(ArrayList<Integer> list) {

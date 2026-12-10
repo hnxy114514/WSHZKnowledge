@@ -37,14 +37,15 @@ final class WordStudyScreen {
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         // 本地保存的未完成轮：接着背，不重新组队列（长按追加轮也先走这里）
-        if (restoreLocalRound(mode)) {
+        if (restoreLocalRound(null)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
             nextCard();
             return;
         }
         // 云端拉回且还没背完的会话：直接接上，不重新组队列
         // 模式也要对得上：拿「只复习」去接「混合」会话，用户会看到新词突然冒出来
-        if (a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
+        // 刷词轮不接云端会话（会话里没有刷词来源，接上就变成别的队列了）
+        if (a.wBrush == null && a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
                 && (a.wSessionMode < 0 || mode == 3 || a.wSessionMode == mode)) {
             a.wSessionRestored = false;
             a.wMode = mode;
@@ -60,9 +61,49 @@ final class WordStudyScreen {
         nextCard();
     }
 
+    /** 刷词入口：src 是来源标识（relearn / miss / learned / reviewed），ids 是本次要刷的词号。
+     *  刷词与学习流程解耦，不再用 mode 数字区分。 */
+    void startBrush(String src, int[] ids) {
+        if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
+        // 刷词轮本地接着刷（同一来源才接）；刷词不进云端，会话由 buildSessionJson 跳过
+        if (restoreLocalRound(src)) {
+            a.showScreen(MainActivity.S_WORD_STUDY);
+            nextCard();
+            return;
+        }
+        buildBrushQueue(ids);
+        a.wQueuePos = 0;
+        a.wCurIdx = -1;
+        a.wFlipped = false;
+        a.showScreen(MainActivity.S_WORD_STUDY);
+        nextCard();
+    }
+
+    /** 按清单组刷词队列：不排序、不截断、不计复习计划。 */
+    private void buildBrushQueue(int[] ids) {
+        ReviewQueue.Plan plan = ReviewQueue.fromIds(a.wProg, a.wWords.size(), ids);
+        int[] due = plan.due;
+        a.wMainQueue = due;
+        a.wDueCount = due.length;
+        a.wStage = 0;
+        a.wQueue = (due.length == 0) ? null : due;
+        int cap = (a.wQueue == null) ? 8 : a.wQueue.length;
+        a.wRetry = new int[Math.max(8, cap + 8)];
+        a.wRetryN = 0;
+        a.wRound = 1;
+        a.wStatDue = due.length;
+        a.wStatFresh = 0;
+        a.wStatNewDone = 0;
+        a.wStatReviewDone = 0;
+        a.wStatHard = 0;
+        a.wCounted.clear();
+        a.wMissed.clear();
+    }
+
     // ---- 本地轮状态：退出再进接着这一轮，不重新抽词 ----
 
     void saveLocalRound() {
+        // 刷词轮本地也存一份（只作备份），但云端不推；重进时不接这份状态，从第一个开始
         if (a.wQueue == null || a.wQueue.length == 0 || a.wQueuePos >= a.wQueue.length) {
             clearLocalRound();
             return;
@@ -71,6 +112,7 @@ final class WordStudyScreen {
             JSONObject o = new JSONObject();
             o.put("day", a.todayDay());
             o.put("mode", a.wMode);
+            o.put("brush", a.wBrush == null ? "" : a.wBrush);
             o.put("pos", a.wQueuePos);
             o.put("stage", a.wStage);
             o.put("round", a.wRound);
@@ -92,7 +134,7 @@ final class WordStudyScreen {
         } catch (Throwable ignored) { }
     }
 
-    private boolean restoreLocalRound(int requested) {
+    private boolean restoreLocalRound(String brushReq) {
         String raw = a.prefs.getString("word_round_state", "");
         if (raw.length() == 0) return false;
         try {
@@ -116,10 +158,20 @@ final class WordStudyScreen {
             a.wStatReviewDone = o.optInt("statReviewDone", 0);
             a.wStatHard = o.optInt("statHard", 0);
             int saved = o.optInt("mode", 0);
-            // 刷词入口（错词本 / 今天不认识的）不接别的模式的未完成轮：
-            // 否则点「刷今天」会接着背上次没背完的混合轮，用户看不懂。
-            if (requested >= 2 && saved != requested) return false;
+            String savedBrush = o.optString("brush", "");
+            // 刷词轮只在刷同一来源时接着刷；普通轮不接刷词轮（反之亦然）。
+            // 旧版本没有 brush 字段、用 mode 2/4/5/6 记刷词：这类状态直接丢弃。
+            if (savedBrush.length() == 0 && (saved == 2 || saved == 4 || saved == 5 || saved == 6)) {
+                clearLocalRound();
+                return false;
+            }
+            if (brushReq != null) {
+                if (!brushReq.equals(savedBrush)) return false;
+            } else if (savedBrush.length() > 0) {
+                return false;
+            }
             a.wMode = saved;
+            a.wBrush = savedBrush.length() == 0 ? null : savedBrush;
             RoundState.toSet(o.optJSONArray("counted"), a.wCounted);
             RoundState.toSet(o.optJSONArray("missed"), a.wMissed);
             if (o.optJSONArray("counted") == null) {
@@ -153,14 +205,8 @@ final class WordStudyScreen {
     /** 组今日队列：到期复习在前，再补每日新词（规则见 ReviewQueue）。 */
     private void buildWordQueue(int mode) {
         int n = a.wWords.size(), today = a.todayDay();
-        int[] miss = null;
-        if (mode == 4) {
-            ArrayList<Integer> m = a.reviewMissList();
-            miss = new int[m.size()];
-            for (int k = 0; k < miss.length; k++) miss[k] = m.get(k);
-        }
         ReviewQueue.Plan plan = ReviewQueue.build(a.wProg, n, today, mode,
-                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday(), miss);
+                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday());
 
         // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
         if (mode == 0) a.bumpReviewTotal(plan.reviewTotal);
@@ -269,7 +315,7 @@ final class WordStudyScreen {
         // 这一轮背完了：清掉本地轮状态，轮次 +1（第一轮/追加轮都算，每天最多 3 轮）
         int mode = a.wMode;
         clearLocalRound();
-        if (mode == 0 || mode == 3) {
+        if (!a.isBrush() && (mode == 0 || mode == 3)) {
             WordDayStats.bumpRound(a);
             a.prefs.edit().putInt("word_plan_done_day", a.todayDay()).apply();
         }
@@ -300,7 +346,7 @@ final class WordStudyScreen {
         int total = (a.wQueue == null) ? 0 : a.wQueue.length;
         if (finished || total == 0) {
             // 错词本是单独刷词，不算当天任务完成，也不计打卡
-            if (total > 0 && a.wMode != 2 && a.wMode != 4) doCheckin();   // 刷词不计打卡
+            if (total > 0 && !a.isBrush()) doCheckin();   // 刷词不计打卡
             TextView done = new TextView(a);
             done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
             done.setTextSize(a.m.backSize);
@@ -799,7 +845,13 @@ final class WordStudyScreen {
         // 同一个词在重来轮里会再评一次，只按「第一次见到」记一笔
         if (a.wCounted.add(i)) {
             if (wasNew) { a.wStatNewDone++; a.bumpNewToday(); a.markNewLearned(i); }
-            else { a.wStatReviewDone++; if (a.wStage == 0 && a.wMode != 2 && a.wMode != 4) a.bumpReviewDone(); }
+            else {
+                a.wStatReviewDone++;
+                if (!a.isBrush() && a.wStage == 0) {
+                    a.bumpReviewDone();
+                    a.markReviewed(i);   // 记进「今天背了的词 · 今天复习的」
+                }
+            }
         }
         a.wQueuePos++;
         saveLocalRound();

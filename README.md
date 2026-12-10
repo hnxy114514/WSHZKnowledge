@@ -77,7 +77,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（14020 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（14127 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -90,7 +90,8 @@ WSHZKnowledge/
 │   │   │   ├── WordProgress.java        背单词 .prog 进度格式读写与统计（274 行）
 │   │   │   ├── WordDayStats.java        背单词今日统计：计数器/清单/云端 today 协议（450 行）
 │   │   │   ├── WordSession.java         背单词会话判定：进行中/过期/模式（34 行）
-│   │   │   ├── WordVocabScreen.java     背单词错词本页：今天不认识的 + 反复错的词两段（208 行）
+│   │   │   ├── WordVocabScreen.java     背单词错词本页：今天不认识的 + 反复错的词两段（217 行）
+│   │   │   ├── WordDoneScreen.java      背单词「今天背了的词」页：今天新学的 + 今天复习的两段（164 行）
 │   │   │   ├── WordSyncController.java  自动同步/自动推送/会话 JSON（216 行）
 │   │   │   ├── WordSettingsScreen.java  背单词设置页：节奏/发音/词书管理（609 行）
 │   │   │   ├── WordSyncScreen.java      背单词云同步页：账号绑定/手动+自动同步（321 行）
@@ -770,7 +771,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
   它是 `setContentView` 的第一份内容，主界面建好后被 `setContentView(root)` 顶掉。
 - 窗口底色全程是 `C_BG`（纯黑），换内容不会白闪。
 
-### 界面骨架：33 个「屏幕」叠在一个 FrameLayout 里
+### 界面骨架：34 个「屏幕」叠在一个 FrameLayout 里
 
 `buildUi()` 建一个 `root`（FrameLayout），往里 add 33 个 `newScreen()`（LinearLayout，位置 `fp()` 铺满），
 同一时刻只有一个 `VISIBLE`。切页不是跳 Activity，而是在 `showScreen()` 里把目标页先隐藏、渲染 + 定位完成后
@@ -813,8 +814,9 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 | 30 | S_TEST | 快速测试页（仅测试版显示入口） | `TestScreen.build()` → `TestScreen.render()` |
 | 31 | S_DEV_TOOLS | 开发者工具（仅测试版，导出诊断包等） | `DevToolsScreen.build()` → `DevToolsScreen.render()` |
 | 32 | S_LEGAL | 用户协议与隐私政策（首次启动强制全屏页） | `buildLegalScreen()` → `renderLegal()` |
+| 33 | S_WORD_DONE | 今天背了的词（今天新学的 / 今天复习的） | `buildWordDoneScreen()` → `renderWordDone()` |
 
-`SCREEN_COUNT = 33`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
+`SCREEN_COUNT = 34`。下面这些位置必须同步改，**别只数个数，逐条对**（数量随页面是否带列表、是否要记滚动位置而变化）：
 ① 常量与 `SCREEN_COUNT`；② `showScreen()` 里**两个** `View[]` 数组——右滑分支的 `ss` 和正常分支的 `screens`
 （**下标即常量值**，只改一个的话，右滑返回会取到错页甚至越界）；
 ③ `screenView(s)` 的 switch；④ `currentScreenView(s)` 的 switch（右滑预览用）；
@@ -838,7 +840,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 
 ### 加一屏的完整步骤
 
-1. 在常量后面加 `S_XXX = 33`，`SCREEN_COUNT` 改 34；
+1. 在常量后面加 `S_XXX = 34`，`SCREEN_COUNT` 改 35；
 2. `buildUi()` 里 `xxxScreen = newScreen(); ... root.addView(xxxScreen, fp());`；
 3. **两个** `View[]` 数组末尾都加 `xxxScreen`（`showScreen()` 的右滑分支 `ss` 与正常分支 `screens`，顺序必须和常量值一致）；
 4. `screenView()` / `currentScreenView()` 各加一个 `case S_XXX:`；`svOf()` 只有列表页才需要加；`scrollOf()` 凡是有滚动容器的都要加；
@@ -963,13 +965,26 @@ Node {
 
 **错词本（`S_WORD_VOCAB`）**：页面总名「错词本」，里面两段（v5.0.2 拆开、v5.1.0 定名）——
 「今天不认识的」= 当天点过「不认识 / 模糊」的词（prefs `word_review_<bookId>` + `word_review_day`，跨天作废），
-可以「刷这些词」（mode 4）；「反复错的词」= `lapse >= 2` 的长期清单，可以「刷反复错的词」（mode 2）。
+可以「刷这些词」；「反复错的词」= `lapse >= 2` 的长期清单，可以「刷反复错的词」。
 两段刷词都**不会移出**：今天段留到第二天自动清空，反复错的词留到用户点右侧「移出」为止
 （只有按钮、没有长按：手表上用户不会去猜长按）。
 移出 = 整词归零（清 interval / due / reps / lapse）并把词号写进云端清理清单立刻上传，
 否则云同步会按「云端 lapse 更大」把词捞回来。刷词复用学习页，不计打卡、不动每日新词配额。
 两段各用一个卡片框（左侧彩色竖条：蓝=今天不认识的、红=反复错的词），视觉上分开；
 两段允许重叠：今天忘到两次的词两边都会出现。主页入口写作「错词本（今天 X · 反复 Y）」。
+
+**刷词机制（v5.1.1 重构）**：刷词不再用 mode 数字区分（原 mode 2/4/5/6 已合并）。
+入口统一是 `openWordStudyBrush(src, ids)`，src 只作来源标识（relearn / miss / learned / reviewed），
+队列统一走 `ReviewQueue.fromIds()`（去重、滤越界、保持清单顺序，不排序不截断不计复习计划）。
+`mode` 只留给学习流程：0 混合 / 1 只复习 / 3 追加轮。
+刷词轮**本地保存、本地恢复**（同一 src 才接，重进接着刷），**云端不推也不拉**
+（`buildSessionJson` 刷词返回 null）；加新来源只需写页面 + 一个清单函数。
+
+**今天背了的词（`S_WORD_DONE`，v5.1.1 起）**：主页「开始背单词」下方入口，两段卡片与错词本同一套样式——
+「今天新学的」（绿）= 今天第一次学到的词（`word_new_ids_<bookId>`，即 today 的 `newIds`）；
+「今天复习的」（青）= 今天评到的旧词（`word_reviewed_<bookId>`）。
+两段**不重叠**：今天新学的词不进复习段（`markReviewed` 里按 `reviewNewIds()` 排除），
+所以「刷今天的词」不会把新词混进复习清单。
 
 **长按追加轮（v4.4.1 起）**：「开始背单词」按钮蓝色时只能点、长按无反应；一轮背完按钮转灰，**长按**开下一轮。
 一轮 = 固定一批词（追加轮大小跟「每天新背」设置，默认 20 个），混合取词：当天到期的复习词优先（不受「每天复习」上限约束），
@@ -981,9 +996,10 @@ Node {
 （`Eta.daysLeft(未学数, wordDailyNew)` 向上取整）；改「每天背多少新词」的弹窗里，输入框下方实时重算
 （`apiInputDialog` 的 `InputTip` 回调）。
 
-**同步与今日数据（v4.2.10–v4.2.13）**：`manifest.json` 除 `learned` 外还有 `today`（每本当天新学/复习/未记住 + 日期）、
+**同步与今日数据（v4.2.10–v4.2.13）**：`manifest.json` 除 `learned` 外还有 `today`（每本当天新学 / 复习 / 未记住 / **今天复习过的词 reviewed** + 日期）、
 `rhythm`（每日新背/复习上限 + 时间戳）、`clearedAt`（清空记录时间戳）、`cleanup`（预置词清理清单）；
 「今天没记住」按书存 `word_review_<bookId>`，日期键 `word_review_day_<bookId>`（v4.2.13 起按书分开，旧全局键只读兼容）；
+「今天复习过的词」按书存 `word_reviewed_<bookId>`，日期键 `word_reviewed_day_<bookId>`（v5.1.1 起，跨天作废）；
 手动移出错词本时会顺手从这份清单删掉该词，但云端 today 清单按并集合并，展示时再按「进度已归零」滤一层；
 会话恢复前校验 `ts`（超过 2 天忽略）与下标范围，切书 / 删书 / 清空会复位会话，避免上一本书的位置带进新书。
 

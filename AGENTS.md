@@ -106,7 +106,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（39 个 java，MainActivity.java 约 14020 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
+主代码        app/src/main/java/com/lizard/hsknowledge/（39 个 java，MainActivity.java 约 14127 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
 知识点源      tools/subjects/*.py  →  python tools/build_authored.py  →  assets/data/*.json
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

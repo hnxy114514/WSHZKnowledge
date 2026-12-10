@@ -65,10 +65,11 @@ final class WordVocabScreen {
 
         // 两段各用一个卡片框，标题前有彩色竖条：蓝=今天的，红=反复错的，一眼分得开
         if (!missToday.isEmpty()) {
-            LinearLayout day = sectionBox("今天不认识的", missToday.size(), MainActivity.C_PRIMARY);
+            LinearLayout day = a.sectionBox("今天不认识的", missToday.size(), MainActivity.C_PRIMARY);
             day.addView(a.grayTip("当天点过「不认识 / 模糊」的词。可以刷，刷完仍留在这里，明天自动清空。"),
                     a.wrapGap(6));
-            day.addView(brushBtn("刷这些词（" + missToday.size() + " 个）", 4), a.wrapGap(8));
+            day.addView(brushBtn("刷这些词（" + missToday.size() + " 个）", "miss",
+                    MainActivity.toInts(missToday)), a.wrapGap(8));
             for (int i = 0; i < missToday.size(); i++) {
                 day.addView(vocabRow(missToday.get(i), false), a.wrapGap(6));
             }
@@ -78,10 +79,11 @@ final class WordVocabScreen {
         }
 
         if (!list.isEmpty()) {
-            LinearLayout again = sectionBox("反复错的词", list.size(), 0xFFFF8A80);
+            LinearLayout again = a.sectionBox("反复错的词", list.size(), 0xFFFF8A80);
             again.addView(a.grayTip("累计忘过两次以上的词。可以刷，刷完仍留在这里；"
                     + "点右侧「移出」可以把它拿掉，该词进度会清零。"), a.wrapGap(6));
-            again.addView(brushBtn("刷反复错的词（" + list.size() + " 个）", 2), a.wrapGap(8));
+            again.addView(brushBtn("刷反复错的词（" + list.size() + " 个）", "relearn",
+                    MainActivity.toInts(list)), a.wrapGap(8));
             for (int i = 0; i < list.size(); i++) {
                 again.addView(vocabRow(list.get(i), true), a.wrapGap(6));
             }
@@ -92,57 +94,13 @@ final class WordVocabScreen {
         a.padInner(a.wordVocabInner);
     }
 
-    /** 一段的外框：深色卡片 + 左侧彩色竖条 + 段名和数量。两段靠这个分界。 */
-    private LinearLayout sectionBox(String title, int count, int accent) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(MainActivity.C_CARD);
-        bg.setCornerRadius(a.dp(16));
-        bg.setStroke(a.dp(1), (accent & 0x00FFFFFF) | 0x33000000);
-        box.setBackgroundDrawable(bg);
-        box.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10));
-
-        LinearLayout head = new LinearLayout(a);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-
-        View bar = new View(a);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(accent);
-        barBg.setCornerRadius(a.dp(2));
-        bar.setBackgroundDrawable(barBg);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(a.dp(4), a.dp(16));
-        blp.rightMargin = a.dp(7);
-        head.addView(bar, blp);
-
-        TextView name = new TextView(a);
-        name.setText(title);
-        name.setTextSize(a.m.subtitleSize + 1f);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setTextColor(accent);
-        head.addView(name);
-
-        TextView cnt = new TextView(a);
-        cnt.setText(count + " 个");
-        cnt.setTextSize(a.m.subtitleSize - 2f);
-        cnt.setTextColor(MainActivity.C_SUB);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = a.dp(6);
-        head.addView(cnt, clp);
-
-        box.addView(head, a.wrap());
-        return box;
-    }
-
-    /** 一键刷词按钮：mode 2 = 错词本，mode 4 = 今天不认识的。 */
-    private TextView brushBtn(String text, final int mode) {
+    /** 一键刷词按钮：src = relearn（反复错的词）/ miss（今天不认识的）。 */
+    private TextView brushBtn(String text, final String src, final int[] ids) {
         TextView b = a.wordBtn(text, true);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 a.vibrate();
-                a.openWordStudy(mode);
+                a.openWordStudyBrush(src, ids);
             }
         });
         return b;

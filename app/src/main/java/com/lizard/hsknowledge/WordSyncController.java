@@ -18,6 +18,8 @@ final class WordSyncController {
     // ---------------- 会话 JSON ----------------
 
     String buildSessionJson() {
+        // 刷词轮不保留进度、也不做会话同步：退出重进从第一个开始
+        if (a.isBrush()) return null;
         try {
             JSONObject o = new JSONObject();
             o.put("book", a.curBook == null ? "" : a.curBook.id);

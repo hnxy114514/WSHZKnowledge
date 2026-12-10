@@ -263,8 +263,9 @@ public class MainActivity extends Activity {
             S_WORD_SYNC = 29,    // 云端同步
             S_TEST = 30,         // 快速测试（仅测试版入口）
             S_DEV_TOOLS = 31,    // 开发者工具（仅测试版入口）
-            S_LEGAL = 32;       // 用户协议与隐私政策（首次启动强制全屏页）
-    private static final int SCREEN_COUNT = 33;
+            S_LEGAL = 32,        // 用户协议与隐私政策（首次启动强制全屏页）
+            S_WORD_DONE = 33;    // 今天背了的词（今天新学的 / 今天复习的）
+    private static final int SCREEN_COUNT = 34;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -2705,6 +2706,9 @@ public class MainActivity extends Activity {
         wordSyncScreen = newScreen();
         root.addView(wordSyncScreen, fp());
 
+        wordDoneScreen = newScreen();
+        root.addView(wordDoneScreen, fp());
+
         testScreen = newScreen();
         root.addView(testScreen, fp());
 
@@ -5105,6 +5109,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: return wordSyncScroll;
             case S_WORD_SETTINGS: return wordSettingScroll;
             case S_WORD_VOCAB: return wordVocabScroll;
+            case S_WORD_DONE: return wordDoneScroll;
             default: return null;
         }
     }
@@ -8426,6 +8431,51 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** 一段的外框：深色卡片 + 左侧彩色竖条 + 段名和数量。
+     *  错词本与「今天背了的词」共用，两段靠它分界。 */
+    LinearLayout sectionBox(String title, int count, int accent) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(C_CARD);
+        bg.setCornerRadius(dp(16));
+        bg.setStroke(dp(1), (accent & 0x00FFFFFF) | 0x33000000);
+        box.setBackgroundDrawable(bg);
+        box.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        View bar = new View(this);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(accent);
+        barBg.setCornerRadius(dp(2));
+        bar.setBackgroundDrawable(barBg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(4), dp(16));
+        blp.rightMargin = dp(7);
+        head.addView(bar, blp);
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(m.subtitleSize + 1f);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextColor(accent);
+        head.addView(name);
+
+        TextView cnt = new TextView(this);
+        cnt.setText(count + " 个");
+        cnt.setTextSize(m.subtitleSize - 2f);
+        cnt.setTextColor(C_SUB);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = dp(6);
+        head.addView(cnt, clp);
+
+        box.addView(head, wrap());
+        return box;
+    }
+
     private View orderRow(final int idx) {
         final String key = orderKeys.get(idx);
         final String name = subjectMap.get(key).name;
@@ -8621,6 +8671,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: buildWordSyncScreen(); break;
             case S_WORD_SETTINGS: buildWordSettingsScreen(); break;
             case S_WORD_VOCAB: buildWordVocabScreen(); break;
+            case S_WORD_DONE: buildWordDoneScreen(); break;
             case S_TEST: testScreenObj().build(); break;
             case S_DEV_TOOLS: devToolsScreenObj().build(); break;
             case S_LEGAL: buildLegalScreen(); break;
@@ -8642,7 +8693,8 @@ public class MainActivity extends Activity {
                     displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen};
+                    wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
+                    wordDoneScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -8685,7 +8737,8 @@ public class MainActivity extends Activity {
                 displayScreen, todayScreen, extraScreen, favScreen, histScreen, favSubScreen,
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
-                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen};
+                wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
+                wordDoneScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
@@ -9025,6 +9078,7 @@ public class MainActivity extends Activity {
         if (screen == S_WORD_SYNC) return wordSyncBack;
         if (screen == S_WORD_SETTINGS) return wordSettingBack;
         if (screen == S_WORD_VOCAB) return S_WORD_HOME;
+        if (screen == S_WORD_DONE) return S_WORD_HOME;
         if (screen == S_TEST || screen == S_DEV_TOOLS) return S_SETTINGS;
         if (screen == S_AI_HUB) return S_SETTINGS;
         if (screen == S_AI_API_CFG || screen == S_AI_WEB_CFG) return aiCfgBack;
@@ -9064,6 +9118,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: return wordSyncScreen;
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
+            case S_WORD_DONE: return wordDoneScreen;
             case S_TEST: return testScreen;
             case S_DEV_TOOLS: return devToolsScreen;
             default: return null;
@@ -9216,6 +9271,7 @@ public class MainActivity extends Activity {
             case S_WORD_SYNC: return wordSyncScreen;
             case S_WORD_SETTINGS: return wordSettingsScreen;
             case S_WORD_VOCAB: return wordVocabScreen;
+            case S_WORD_DONE: return wordDoneScreen;
             case S_TEST: return testScreen;
             case S_DEV_TOOLS: return devToolsScreen;
             default: return subjectScreen;
@@ -10401,7 +10457,11 @@ public class MainActivity extends Activity {
     boolean wSessionRestored;  // 云端拉回的会话，下一次「开始背单词」直接接上
     int wStatDue, wStatFresh;  // 本次开始时的到期数 / 新词数
     int wStatNewDone, wStatReviewDone, wStatHard;   // 本次新学 / 复习 / 没记住
-    int wMode;                                      // 0 混合 / 1 只复习 / 2 反复错的词 / 3 长按继续 / 4 今天不认识的
+    int wMode;                                      // 0 混合 / 1 只复习 / 3 长按继续（刷词不走 mode）
+    /** 刷词来源：null = 普通学习轮；relearn / miss / learned / reviewed = 四种刷词。 */
+    String wBrush;
+
+    boolean isBrush() { return wBrush != null; }
     final java.util.HashSet<Integer> wCounted = new java.util.HashSet<Integer>();
     Bitmap wPicBm;             // 当前词的助记图（翻面复用，避免每次重解码）
     String wPicUrl;
@@ -11124,6 +11184,37 @@ public class MainActivity extends Activity {
         return wordSyncScreenObj;
     }
 
+    // 今天背了的词：今天新学的 / 今天复习的（两段，跟错词本同一套卡片样式）
+    OverScrollScrollView wordDoneScroll;
+    LinearLayout wordDoneScreen;
+    LinearLayout wordDoneInner;
+    private WordDoneScreen wordDoneScreenObj;
+    private WordDoneScreen wordDoneScreenObj() {
+        if (wordDoneScreenObj == null) wordDoneScreenObj = new WordDoneScreen(this);
+        return wordDoneScreenObj;
+    }
+
+    private void buildWordDoneScreen() { wordDoneScreenObj().build(); }
+    void renderWordDone() { wordDoneScreenObj().render(); }
+
+    /** 今天新学过的词号（「今天背了的词」第一段）。 */
+    ArrayList<Integer> reviewNewIds() {
+        return WordDayStats.newIds(this, curBook == null ? "" : curBook.id);
+    }
+
+    /** 今天复习过的词号（「今天背了的词」第二段）。 */
+    ArrayList<Integer> reviewReviewedIds() {
+        return WordDayStats.reviewedList(this, curBook == null ? "" : curBook.id);
+    }
+
+    /** 记一个今天复习过的词（普通会话评到旧词时调用，刷词不记）。
+     *  今天新学的词不进「复习」段：两段不重叠。 */
+    void markReviewed(int idx) {
+        if (curBook == null) return;
+        if (reviewNewIds().contains(Integer.valueOf(idx))) return;
+        WordDayStats.markReviewed(this, curBook.id, idx);
+    }
+
     LinearLayout testScreen;
     private TestScreen testScreenObj;
     TestScreen testScreenObj() {
@@ -11329,12 +11420,28 @@ public class MainActivity extends Activity {
         wStatHard = 0;
     }
 
-    /** mode：0 复习+新词 / 1 只复习 / 2 错词本 / 3 长按继续。 */
+    /** mode：0 复习+新词 / 1 只复习 / 3 长按继续。刷词走 openWordStudyBrush。 */
     void openWordStudy(int mode) {
         wMode = mode;
+        wBrush = null;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
         // 此刻推本地旧进度会把别的设备刚背的覆盖掉。退出/背完时 autoPush 会推。
         wordStudyScreenObj().startWordSession(mode);
+    }
+
+    /** 刷词入口：src 是来源（relearn / miss / learned / reviewed），ids 是本次要刷的词号。
+     *  刷词不再用 mode 区分，来源字符串只用于「上次没刷完接着刷」的比对。 */
+    void openWordStudyBrush(String src, int[] ids) {
+        wMode = 0;
+        wBrush = src;
+        wordStudyScreenObj().startBrush(src, ids);
+    }
+
+    /** 今日清单转数组（刷词入口用）。 */
+    static int[] toInts(java.util.ArrayList<Integer> list) {
+        int[] out = new int[list.size()];
+        for (int i = 0; i < out.length; i++) out[i] = list.get(i);
+        return out;
     }
 
 

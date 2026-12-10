@@ -30,6 +30,8 @@ final class WordDayStats {
     static final String K_NEW_IDS = "word_new_ids_";          // + 词书 id
     static final String K_NEW_IDS_DAY = "word_new_ids_day_";  // + 词书 id
     static final String K_REVIEW = "word_review_";            // + 词书 id，错词清单
+    static final String K_REVIEWED = "word_reviewed_";        // + 词书 id，今天复习过的词
+    static final String K_REVIEWED_DAY = "word_reviewed_day_"; // + 词书 id
     static final String K_REVIEW_DAY = "word_review_day";     // 旧版全局日期，兼容用
     static final String K_REVIEW_DAY_BOOK = "word_review_day_"; // + 词书 id
     static final String K_REVIEW_DONE_DAY = "word_review_done_day";
@@ -229,6 +231,39 @@ final class WordDayStats {
         prefs(c).edit().remove(K_REVIEW + bookId).apply();
     }
 
+    // ---- 今天复习过的词号 ----
+
+    /** 今天复习过的词号（指定词书）。清单自带日期，跨天作废。 */
+    static ArrayList<Integer> reviewedList(Context c, String bookId) {
+        ArrayList<Integer> out = new ArrayList<Integer>();
+        if (bookId == null || bookId.length() == 0) return out;
+        SharedPreferences p = prefs(c);
+        if (p.getInt(K_REVIEWED_DAY + bookId, 0) != today()) return out;
+        String raw = p.getString(K_REVIEWED + bookId, "");
+        if (raw.length() == 0) return out;
+        try {
+            JSONArray a = new JSONArray(raw);
+            for (int i = 0; i < a.length(); i++) {
+                int idx = a.optInt(i, -1);
+                if (idx >= 0 && !out.contains(idx)) out.add(idx);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** 记一个今天复习过的词；重复调用只记一次。 */
+    static void markReviewed(Context c, String bookId, int idx) {
+        if (bookId == null || bookId.length() == 0 || idx < 0) return;
+        ArrayList<Integer> list = reviewedList(c, bookId);
+        if (list.contains(idx)) return;
+        list.add(idx);
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < list.size(); i++) a.put(list.get(i));
+        prefs(c).edit()
+                .putInt(K_REVIEWED_DAY + bookId, today())
+                .putString(K_REVIEWED + bookId, a.toString()).apply();
+    }
+
     // ---- 云端 today 块（sync / push 共用） ----
 
     /** 把本地今天的记录读成 JSON；没有今天的记录就返回空对象。 */
@@ -249,6 +284,7 @@ final class WordDayStats {
             t.put("rounds", rnd == day ? p.getInt("word_round_cnt", 0) : 0);
             JSONObject newIds = new JSONObject();
             JSONObject miss = new JSONObject();
+            JSONObject reviewed = new JSONObject();
             for (Map.Entry<String, ?> en : p.getAll().entrySet()) {
                 String k = en.getKey();
                 if (!(en.getValue() instanceof String)) continue;
@@ -264,10 +300,16 @@ final class WordDayStats {
                     if (p.getInt(K_REVIEW_DAY_BOOK + book, 0) != day) continue;
                     JSONArray a = safeArr((String) en.getValue());
                     if (a != null && a.length() > 0) miss.put(book, a);
+                } else if (k.startsWith(K_REVIEWED) && !k.startsWith(K_REVIEWED_DAY)) {
+                    String book = k.substring(K_REVIEWED.length());
+                    if (p.getInt(K_REVIEWED_DAY + book, 0) != day) continue;
+                    JSONArray a = safeArr((String) en.getValue());
+                    if (a != null && a.length() > 0) reviewed.put(book, a);
                 }
             }
             t.put("newIds", newIds);
             t.put("miss", miss);
+            t.put("reviewed", reviewed);
             t.put("fv", FV);
         } catch (Throwable ignored) { }
         return t;
@@ -299,6 +341,8 @@ final class WordDayStats {
             JSONObject bIds = b.optInt("fv", 0) >= FV ? b.optJSONObject("newIds") : null;
             JSONObject aMiss = a.optInt("fv", 0) >= FV ? a.optJSONObject("miss") : null;
             JSONObject bMiss = b.optInt("fv", 0) >= FV ? b.optJSONObject("miss") : null;
+            JSONObject aRev = a.optInt("fv", 0) >= FV ? a.optJSONObject("reviewed") : null;
+            JSONObject bRev = b.optInt("fv", 0) >= FV ? b.optJSONObject("reviewed") : null;
             JSONObject newIds = unionMap(aIds, bIds);
             int unionNew = countIds(newIds);
             // 清单是事实来源：清空某本书时云端旧计数还在，取 max 会把已清空的词算回来
@@ -311,6 +355,7 @@ final class WordDayStats {
             out.put("rounds", Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0)));
             out.put("newIds", newIds);
             out.put("miss", unionMap(aMiss, bMiss));
+            out.put("reviewed", unionMap(aRev, bRev));
             out.put("fv", FV);
             return out;
         } catch (Throwable t) {
@@ -402,11 +447,27 @@ final class WordDayStats {
                     }
                 }
             }
+            JSONObject reviewed = (fv >= FV) ? t.optJSONObject("reviewed") : null;
+            if (reviewed != null) {
+                Iterator<?> it = reviewed.keys();
+                while (it.hasNext()) {
+                    String book = String.valueOf(it.next());
+                    JSONArray a = reviewed.optJSONArray(book);
+                    if (a != null) {
+                        ed.putString(K_REVIEWED + book, a.toString());
+                        ed.putInt(K_REVIEWED_DAY + book, day);
+                    }
+                }
+            }
             // 今天清单里没有的书：清掉「今天」的旧残留，别把昨天的清单串到明天
             for (Map.Entry<String, ?> en : p.getAll().entrySet()) {
                 String k = en.getKey();
                 if (k.startsWith(K_REVIEW_DAY_BOOK)) {
                     if (miss == null || !miss.has(k.substring(K_REVIEW_DAY_BOOK.length()))) ed.remove(k);
+                    continue;
+                }
+                if (k.startsWith(K_REVIEWED_DAY)) {
+                    if (reviewed == null || !reviewed.has(k.substring(K_REVIEWED_DAY.length()))) ed.remove(k);
                     continue;
                 }
                 if (!(en.getValue() instanceof String)) continue;
@@ -415,6 +476,9 @@ final class WordDayStats {
                 }
                 if (k.startsWith(K_REVIEW) && !isTodayScalar(k)
                         && (miss == null || !miss.has(k.substring(K_REVIEW.length())))) {
+                    ed.remove(k);
+                }
+                if (k.startsWith(K_REVIEWED) && (reviewed == null || !reviewed.has(k.substring(K_REVIEWED.length())))) {
                     ed.remove(k);
                 }
             }

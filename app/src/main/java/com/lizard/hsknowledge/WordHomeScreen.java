@@ -208,6 +208,24 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+
+        // 今天背了的词：今天新学的 / 今天复习的，两段都能刷，第二天自动清空
+        final int learnedNow = ready ? a.reviewNewIds().size() : 0;
+        final int reviewedNow = ready ? a.reviewReviewedIds().size() : 0;
+        TextView done = a.wordBtn("今天背了的词（新学 " + learnedNow + " · 复习 " + reviewedNow + "）", false);
+        if (learnedNow == 0 && reviewedNow == 0) {
+            done.setTextColor(0xFF4A4A4A);
+            done.setBackground(a.pill(0xFF141414));
+        }
+        done.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                if (a.curBook == null || !a.bookDownloaded(a.curBook)) { a.toast("先选一本单词书"); return; }
+                a.showScreen(MainActivity.S_WORD_DONE);
+            }
+        });
+        a.wordHomeInner.addView(done, a.wrapGap(6));
+
         // 第一轮背完后才出现的小字：长按能再来一轮（放按钮下面，不塞进按钮里）
         if (allDone) {
             String tip = noMore

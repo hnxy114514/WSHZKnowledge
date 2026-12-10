@@ -94,6 +94,7 @@ final class TestScreen {
         checks.add(new Check("E021", "AI 关键词"));
         checks.add(new Check("E022", "AI 聊天页"));
         checks.add(new Check("E023", "问 AI 场景"));
+        checks.add(new Check("E024", "今天背了的词"));
 
         flows.add(new Flow("E101", "背单词",
                 "打开学习页 → 翻面 → 点「认识/模糊/不认识」→ 返回；主页进度应 +1。",
@@ -524,6 +525,22 @@ final class TestScreen {
                 if (!ref.contains("1.3 等比数列") || !ref.contains("正文")) return "失败：引用没有展开";
                 if (a.curSubject == null) return "失败：当前科目为空";
                 return "通过：" + ok + " 个场景模板可用，引用展开正常";
+            } else if ("E024".equals(code)) {
+                if (a.curBook == null) return "跳过：没有选词书";
+                java.util.ArrayList<Integer> learned = a.reviewNewIds();
+                java.util.ArrayList<Integer> reviewed = a.reviewReviewedIds();
+                for (int i = 0; i < learned.size(); i++) {
+                    int idx = learned.get(i);
+                    if (idx < 0 || idx >= a.wWords.size()) return "失败：新学清单越界 " + idx;
+                }
+                for (int i = 0; i < reviewed.size(); i++) {
+                    int idx = reviewed.get(i);
+                    if (idx < 0 || idx >= a.wWords.size()) return "失败：复习清单越界 " + idx;
+                    if (learned.contains(Integer.valueOf(idx))) {
+                        return "失败：词 " + idx + " 同时出现在新学和复习清单";
+                    }
+                }
+                return "通过：新学 " + learned.size() + " 个 · 复习 " + reviewed.size() + " 个";
             }
         } catch (Throwable e) {
             return "失败：" + e.getClass().getSimpleName() + "：" + e.getMessage();
