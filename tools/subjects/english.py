@@ -7,6 +7,8 @@
 由 tools/migrate_tree.py 从 subjects_legacy/ 一次性转换而来。
 """
 NAME = '英语'
+# 科目级功能开关：wordbook = 科目页显示「背单词 / 搜单词」入口（App 读 subject.features）
+FEATURES = ["wordbook"]
 
 TREE = [
     {"name": '第一板块 词汇', "children": [

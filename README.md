@@ -54,6 +54,8 @@
 > 不占每日新词配额、不计打卡，主页和完成页都有入口；图片全屏的返回按钮与提示改贴顶/贴底；
 > MainActivity.java 18446 行，知识库数据未变）
 > 复核时间：2026-12-07（文档债清理：发版入口统一改为 `publish.py`；行数 / 条数 / 目录树按现查更新；未改代码）
+> 复核时间：2026-12-10（v5.1.3：物理 13.3 光学修好折射定律里 sinθ 的角标，补「光的频率、波长与速度」「折射中的视深与视高」「激光的特性与应用」三条；
+> 13.4 修好氢原子能级 E₁ 的角标；数据 342 分组 / 1576 叶子 / 1918 编号，MainActivity.java 14253 行；`check_data.py` 新增「疑似下标漏写」检查）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -64,9 +66,10 @@ v4.1.0 起英语科目里多了「背单词」：词书按需下载（81 本、1
 
 ## 科目按钮与每日一句入口（v4.3.4pre10）
 
-- 科目页的入口按钮由科目文件 `features` 声明：`wordbook` = 背单词/搜单词（英语已声明），页面只读声明，不再写死科目 id。
+- 科目页的入口按钮由科目文件 `features` 声明：`wordbook` = 背单词/搜单词（英语 `tools/subjects/english.py` 里 `FEATURES = ["wordbook"]`，构建时写进 `subject.features`），页面只读声明，不再写死科目 id。
 - 每日一句入口是**语文知识点树里的原位节点**：`CH-04-03-03`（每日一句）下 `261105-CH-04-03-03-001/002`，
   节点带 `action:"daily"` + `daily:"phil"/"poem"` 声明，渲染到「4.3 古诗文背诵」那一级页面时在原位置显示；
+  源文件只写 `daily`，`action:"daily"` 由 `build_authored.py` 补（重建时不会丢）；
   不再单独放 `daily.json`，入口不占新编号、不进搜索和收藏，点按钮进每日一句界面。
 - `action` 字段是通用声明：哪个层级的哪个位置是特殊按钮，由节点在树里的位置决定（当前支持 `daily`，后续扩展 `wordbook` 等）。
 
@@ -77,7 +80,7 @@ WSHZKnowledge/
 ├── app/                              Android 工程
 │   ├── src/main/
 │   │   ├── java/com/lizard/hsknowledge/
-│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（14127 行）
+│   │   │   ├── MainActivity.java        UI + 数学排版引擎 + 更新 + 反馈（14253 行）
 │   │   │   ├── Http.java                一次性 HTTP 请求/下载小文件（157 行）
 │   │   │   ├── DailySentence.java       每日一句取句（44 行）
 │   │   │   ├── DictDownloader.java      词书下载/解压/建索引（148 行）
@@ -209,7 +212,8 @@ App 启动时在子线程用 parseSubject 递归解析，主线程先显示开�
 
 改完 `subjects/*.py` 或 `build_authored.py`，跑 `python tools/check_data.py` 做一次体检：
 查编号重复 / 标题重复 / 空正文 / 加粗与花括号配对 / 未被排版引擎支持的 LaTeX 命令 /
-`\frac` 参数完整性 / 上下标写法，并核对编号里的科目码与日期。
+`\frac` 参数完整性 / 上下标写法（含「希腊字母后直接跟数字」这种漏写 `_{}` 的角标），
+并核对编号里的科目码与日期。
 只改了「译文」块时，再跑一次 `python tools/check_notes.py`：查 ①②③ 的编号体系
 （组内从 ① 起还是整篇连排，不许混用）、词条在不在对应原文句里、词条先后顺序与编号是否一致。
 `build_authored.py` 分数化（`fracify`）时分子分母的边界扫描对 `()`、`[]`、`{}` 三种括号都要做
@@ -715,7 +719,7 @@ python scripts/publish.py --dry-run --pre --note "试算"            # 只算版
 ## App 端实现地图（不读代码先看这一节）
 
 Android 端 **一个 Activity、多个 Java 文件**（v4.3.3 起背单词各页拆成独立文件）：
-`MainActivity.java`（14020 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
+`MainActivity.java`（14253 行，界面骨架、数学排版引擎、更新、反馈、科目浏览、本地存储）、
 `WordCloud.java`（背单词进度与「背到哪了」的云同步：坚果云 WebDAV，只用 GET / PUT / DELETE——
 Android 的 HttpURLConnection 不支持 MKCOL / PROPFIND；文件必须落在用户指定的已有文件夹里
 （PUT 到 /dav/ 根目录返回 404），默认「我的坚果云」；账号与应用密码只存本机设置，网络操作全在后台线程）、
@@ -751,7 +755,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
           → 700ms 后问候语 → 1600ms 后每日一句自动刷新
 ```
 
-- **主线程不干重活**：九科 JSON（1915 节点）全在子线程解析；`loadData` / `loadMarks` / `loadOrderKeys`
+- **主线程不干重活**：九科 JSON（1918 节点）全在子线程解析；`loadData` / `loadMarks` / `loadOrderKeys`
   只写内存字段、不碰任何 View，所以可以安全地放在子线程。
 - **启动读预编译缓存**（v3.12.8）：`tools/gen_cache.py` 在构建时把 `assets/data/*.json` 预编译成
   `assets/kb_cache.bin`（1.35 MB，固定顺序的 int/str，格式见脚本头部注释），App 启动先读它、直接建 Node，
@@ -764,7 +768,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 - **启动耗时打点**：`bootLoad` 与 `enterApp` 会往日志里写四行 `[BOOT]`（cleanup / loadData / 各科解析 /
   buildUi / 首屏），开启「记录日志」后反馈里就能带出来。看这里判断卡在哪一步：
   例如 `loadData 2608ms` 说明瓶颈在解析，`buildUi 100ms` 说明界面构建已经不成问题。
-  每科解析耗时后面还会跟一行 `解析统计：科目 9 · 分组 342 · 叶子 1573`——
+  每科解析耗时后面还会跟一行 `解析统计：科目 9 · 分组 342 · 叶子 1576`——
   **这三个数必须和构建日志一致**，不一致就是解析器读漏了。
 - 子线程不能直接碰 View：加载异常记到 `loadError`，进主界面后再提示（`toast()` 内部会切主线程，但别依赖）。
 - 开屏是纯 View（ImageView + ProgressBar + 一行字），创建只要几毫秒，能立刻上屏；

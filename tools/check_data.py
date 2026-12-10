@@ -113,6 +113,10 @@ def check_text(where, s):
         add('行尾多余反斜杠', '%s：%s' % (where, s[-40:]))
     if '\n\n\n' in s:
         add('连续空行', '%s' % where)
+    # 8) 希腊字母后直接跟数字：多半是漏了 _{}，渲染出来角标不会下降（issue #73）
+    for m in re.finditer(r'[α-ωΑ-Ω][0-9]', s):
+        add('疑似下标漏写', '%s：%s' % (where, s[max(0, m.start() - 20):m.end() + 10]))
+        break
 
 def norm(t):
     """标题归一化：去空格/标点/LaTeX，用来找近似重复"""

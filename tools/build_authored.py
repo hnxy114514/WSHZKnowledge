@@ -128,7 +128,10 @@ def walk_all(nodes, path=None):
 
 
 def to_subject(key, data):
-    return {"s": key, "name": data["name"], "nodes": [to_node(x) for x in data["nodes"]]}
+    out = {"s": key, "name": data["name"], "nodes": [to_node(x) for x in data["nodes"]]}
+    if data.get("features"):
+        out["features"] = data["features"]
+    return out
 
 
 def load_subject(key):
@@ -136,7 +139,8 @@ def load_subject(key):
     mod = load_module("subjects/" + key + ".py")
     name = getattr(mod, "NAME", key)
     tree = getattr(mod, "TREE", [])
-    return {"name": name, "nodes": tree}
+    feats = list(getattr(mod, "FEATURES", []))
+    return {"name": name, "nodes": tree, "features": feats}
 
 
 subjects = []
@@ -1088,12 +1092,17 @@ def to_output_node(n):
         out["img"] = n["img"]
     if n.get("daily"):
         out["daily"] = n["daily"]
+        # 每日一句是知识点树里的原位入口，App 靠 action 认它（源文件只写 daily，这里补 action）
+        out["action"] = "daily"
     return out
 
 
 def to_output_subject(s):
-    return {"s": s["s"], "name": s["name"],
-            "nodes": [to_output_node(x) for x in s["nodes"]]}
+    out = {"s": s["s"], "name": s["name"],
+           "nodes": [to_output_node(x) for x in s["nodes"]]}
+    if s.get("features"):
+        out["features"] = s["features"]
+    return out
 
 
 img_total = apply_images(ordered)
