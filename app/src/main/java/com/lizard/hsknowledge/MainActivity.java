@@ -8997,7 +8997,7 @@ public class MainActivity extends Activity {
     void goBack(int t) {
         if (screen == S_AI_CHAT) aiPendingContext = null;   // 退出聊天页清掉未发送的引用，主入口进来不残留
         if (t < 0 || t == screen) return;   // 目标就是当前屏：不动，避免原地循环
-        if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPush();
+        if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPushFromStudy();
         restoreNext[t] = true;
         showScreen(t);
     }
@@ -11237,6 +11237,11 @@ public class MainActivity extends Activity {
 
     void autoPush() {
         syncCtl().autoPush();
+    }
+
+    /** 退出学习页时推一次并提示结果（复用「已同步云端的进度」）。 */
+    void autoPushFromStudy() {
+        syncCtl().autoPushFromStudy();
     }
 
     /** 一轮背完后清掉云端会话（后台，失败静默）。刷词轮不调。 */

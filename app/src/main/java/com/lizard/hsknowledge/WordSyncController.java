@@ -203,6 +203,38 @@ final class WordSyncController {
         }).start();
     }
 
+    /**
+     * 退出学习页时用：和 autoPush 一样推一次，但把结果提示出来。
+     * 提示复用自动同步那句「已同步云端的进度」；8 秒内刚推过（背完那一刻 finishSession 已经推了）
+     * 就直接报成功，不重复打网络。没绑定坚果云不提示——没开同步的人不需要每次退出都被弹一句。
+     */
+    void autoPushFromStudy() {
+        if (!WordCloud.bound(a)) return;
+        long now = System.currentTimeMillis();
+        if (now - a.lastPushAt < 8000) {
+            a.toast("已同步云端的进度");
+            return;
+        }
+        a.lastPushAt = now;
+        final String session = buildSessionJson();
+        new Thread(new Runnable() {
+            public void run() {
+                final String err = WordCloud.push(a, a.dictDir(), session);
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (!a.alive()) return;
+                        if (err == null) {
+                            a.toast("已同步云端的进度");
+                        } else {
+                            a.lastPushAt = 0;   // 失败别吃 8 秒节流，下次立刻重试
+                            a.toast("同步失败：" + err);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
     // ---------------- 小工具 ----------------
 
     private static JSONArray intArrayJson(int[] x) {
