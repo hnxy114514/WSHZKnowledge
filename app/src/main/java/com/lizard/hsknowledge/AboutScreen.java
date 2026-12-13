@@ -19,9 +19,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
-import java.io.FileOutputStream;
-
 /**
  * 「关于」页：版本卡、作者卡（头像/简介/链接）、分享卡（链接 + 二维码）、
  * 用户协议/隐私政策入口、更新日志、感谢名单。
@@ -167,7 +164,7 @@ final class AboutScreen {
         qlp.gravity = Gravity.CENTER;
         qlp.topMargin = A.dp(9);
         share.addView(qr, qlp);
-        final TextView qrHint = sub("二维码需要联网生成，可以先复制链接");
+        final TextView qrHint = sub("二维码图片缺失，可以先复制链接");
         qrHint.setVisibility(View.GONE);
         share.addView(qrHint, A.wrap());
         loadQr(qr, qrHint);
@@ -285,49 +282,20 @@ final class AboutScreen {
 
     // ---------- 二维码 ----------
 
+    /** 分享二维码是打包在 APK 里的静态图（内容固定为 Release 链接），不联网、不缓存、打开即显示。 */
     private void loadQr(final ImageView iv, final TextView hint) {
-        File cache = new File(a.getFilesDir(), "share_qr.png");
-        if (cache.exists() && cache.length() > 1000) {
-            Bitmap bm = BitmapFactory.decodeFile(cache.getAbsolutePath());
-            if (bm != null) { iv.setImageBitmap(bm); return; }
-        }
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    byte[] b = a.httpGetBytesQuiet(AboutInfo.QR_URL);
-                    if (b == null || b.length < 200) {
-                        a.runOnUiThread(new Runnable() {
-                            public void run() {
-                                hint.setText("二维码需要联网生成，可以先复制链接");
-                                hint.setVisibility(View.VISIBLE);
-                            }
-                        });
-                        return;
-                    }
-                    final Bitmap src = BitmapFactory.decodeByteArray(b, 0, b.length);
-                    if (src == null) return;
-                    File cache = new File(a.getFilesDir(), "share_qr.png");
-                    try {
-                        FileOutputStream fos = new FileOutputStream(cache);
-                        src.compress(Bitmap.CompressFormat.PNG, 100, fos);
-                        fos.close();
-                    } catch (Exception ignored) { }
-                    a.runOnUiThread(new Runnable() {
-                        public void run() {
-                            iv.setImageBitmap(src);
-                            hint.setVisibility(View.GONE);
-                        }
-                    });
-                } catch (Throwable t) {
-                    a.runOnUiThread(new Runnable() {
-                        public void run() {
-                            hint.setText("二维码需要联网生成，可以先复制链接");
-                            hint.setVisibility(View.VISIBLE);
-                        }
-                    });
-                }
+        try {
+            java.io.InputStream in = a.getAssets().open("qr_share.png");
+            Bitmap bm = BitmapFactory.decodeStream(in);
+            in.close();
+            if (bm != null) {
+                iv.setImageBitmap(bm);
+                hint.setVisibility(View.GONE);
+                return;
             }
-        }).start();
+        } catch (Throwable ignored) { }
+        hint.setText("二维码图片缺失，可以先复制链接");
+        hint.setVisibility(View.VISIBLE);
     }
 
     // ---------- 链接 ----------

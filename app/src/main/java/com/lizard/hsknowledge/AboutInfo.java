@@ -13,15 +13,6 @@ public final class AboutInfo {
     public static final String REPO_URL = "https://github.com/hnxy114514/WSHZKnowledge";
     public static final String RELEASE_URL = REPO_URL + "/releases/latest";
     public static final String AVATAR_URL = "https://github.com/hnxy114514.png?size=200";
-    public static final String QR_URL;
-
-    static {
-        String q = RELEASE_URL;
-        try {
-            q = java.net.URLEncoder.encode(q, "UTF-8");
-        } catch (Exception ignored) { }
-        QR_URL = "https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=" + q;
-    }
 
     private AboutInfo() { }
 

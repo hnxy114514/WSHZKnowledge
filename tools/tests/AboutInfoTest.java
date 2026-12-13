@@ -17,8 +17,10 @@ public class AboutInfoTest {
         T.ok(links.get(0)[1].equals(AboutInfo.REPO_URL), "第一条是 GitHub");
         T.ok(links.get(1)[1].equals(AboutInfo.EMAIL), "第二条是邮箱");
         T.o("二维码");
-        T.ok(AboutInfo.QR_URL.contains("qrserver.com"), "二维码走 qrserver");
-        T.ok(AboutInfo.QR_URL.contains("https%3A%2F%2Fgithub.com"), "二维码内容是编码后的链接");
+        // v5.2.0 起分享二维码是打包的静态图 assets/qr_share.png，不再走 qrserver API；
+        // 这里只校验链接本身（图的生成在 build 前离线做一次）。
+        T.ok(AboutInfo.RELEASE_URL.equals(AboutInfo.REPO_URL + "/releases/latest"), "二维码内容是发布页");
+        T.ok(AboutInfo.RELEASE_URL.startsWith("https://github.com/"), "二维码内容是 GitHub 链接");
         T.done("AboutInfoTest");
     }
 }
