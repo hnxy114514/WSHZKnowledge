@@ -22,6 +22,11 @@ public final class WordDayStatsTest {
         return o;
     }
 
+    /** 复刻 WordHomeScreen 的颜色判断：有进行中的轮，或一轮都还没背完 → 蓝。 */
+    private static boolean blue(int rounds, int active) {
+        return active == 1 || rounds == 0;
+    }
+
     public static void main(String[] args) {
         try {
             // 不同天：取 at 新的那份
@@ -167,6 +172,45 @@ public final class WordDayStatsTest {
             rv2.put("reviewed", rvMap);
             T.ok(!WordDayStats.canonToday(rv1).equals(WordDayStats.canonToday(rv2)),
                     "canon differs when reviewed differs");
+
+            // 10) 进行中的轮（active）：颜色判断的核心，跨设备不能粘住
+            JSONObject aNo = today(100, 0, 0, 1L);
+            aNo.put("rounds", 1);
+            aNo.put("planDone", 1);
+            aNo.put("active", 0);
+            JSONObject aYes = today(100, 0, 0, 2L);
+            aYes.put("rounds", 1);
+            aYes.put("active", 1);
+            // 同轮数：一边进行中 → 进行中（两台设备都可能开着同一轮）
+            T.eq(WordDayStats.mergeToday(aNo, aYes).optInt("active", 0), 1, "active: same rounds -> or");
+            // 轮数不同：以完成更多轮的设备为准。背完一轮后 active 必须是 0，不能被旧设备粘住
+            JSONObject staleActive = today(100, 0, 0, 3L);
+            staleActive.put("rounds", 0);
+            staleActive.put("active", 1);
+            T.eq(WordDayStats.mergeToday(aNo, staleActive).optInt("active", 0), 0,
+                    "active: finished round wins over stale active");
+            // 跨天：昨天的进行中不能带到今天
+            JSONObject yActive = today(99, 0, 0, 4L);
+            yActive.put("rounds", 1);
+            yActive.put("active", 1);
+            T.eq(WordDayStats.mergeToday(yActive, aNo).optInt("active", 0), 0,
+                    "active: yesterday's active not carried");
+            // canon 必须能看出 active 变化，否则同步后按钮不重绘
+            T.ok(!WordDayStats.canonToday(aNo).equals(WordDayStats.canonToday(aYes)),
+                    "canon differs when active differs");
+            // roundActiveAction：null / 缺字段 = 别动；1 = 置位；0 = 清掉
+            T.ok(WordDayStats.roundActiveAction(null) == null, "activeAction: null -> null");
+            T.ok(WordDayStats.roundActiveAction(pdOld) == null, "activeAction: missing -> null");
+            T.ok(WordDayStats.roundActiveAction(aYes).intValue() == 1, "activeAction: 1 -> 1");
+            T.ok(WordDayStats.roundActiveAction(aNo).intValue() == 0, "activeAction: 0 -> 0");
+
+            // 11) 颜色推导（与 WordHomeScreen 同一套条件）：蓝 = 有进行中的轮，或一轮都没背完
+            T.ok(blue(0, 0), "color: 第一轮没开始 blue");
+            T.ok(!blue(1, 0), "color: 第一轮背完 gray");
+            T.ok(blue(1, 1), "color: 第二轮进行中 blue");
+            T.ok(!blue(2, 0), "color: 第二轮背完 gray");
+            T.ok(blue(2, 1), "color: 第三轮进行中 blue");
+            T.ok(!blue(3, 0), "color: 第三轮背完 gray");
 
             // countIds
             JSONObject cnt = new JSONObject();

@@ -168,11 +168,11 @@ final class WordHomeScreen {
         }
 
         // 开始背单词（没选词书时禁用态）
-        // 一轮背完按钮转灰：长按开下一轮（每天最多 3 轮，含默认第一轮；只复习/错词本不算轮）
+        // 颜色只看「今天背完几轮 + 有没有一轮正在进行」，两者都跨设备同步：
+        //   第一轮没背 / 有进行中的轮 → 蓝；轮都背完、没有进行中的轮 → 灰。
         final int rounds = WordDayStats.rounds(a);
-        final boolean planDone = WordDayStats.isPlanDone(a);
-        final boolean pending = a.hasPendingRound();   // 只算今天的轮，跨天不算
-        final boolean allDone = planDone && !pending;
+        final boolean active = WordDayStats.isRoundActive(a) || a.hasPendingRound();   // 本地轮或云端同步来的进行中轮
+        final boolean allDone = !active && rounds >= 1;
         final boolean noMore = allDone && rounds >= 3;
         TextView start = a.wordBtn("开始背单词", true);
         if (!ready || allDone) {
@@ -187,7 +187,7 @@ final class WordHomeScreen {
                     a.toast("先选一本单词书");
                     return;
                 }
-                if (pending) { a.openWordStudy(0); return; }   // 接着没背完的这一轮
+                if (active) { a.openWordStudy(0); return; }   // 接着没背完的这一轮
                 if (allDone) {
                     a.toast(noMore ? "今天 3 轮背完了，明天继续" : "长按按钮继续背下一轮");
                     return;
@@ -199,7 +199,7 @@ final class WordHomeScreen {
             public boolean onLongClick(View v) {
                 if (a.curBook == null || !a.bookDownloaded(a.curBook)) return false;
                 a.vibrate();
-                if (pending) { a.openWordStudy(0); return true; }   // 先接着背完这一轮
+                if (active) { a.openWordStudy(0); return true; }   // 先接着背完这一轮
                 if (!allDone) { a.toast("先背完这一轮"); return true; }
                 if (noMore) { a.toast("今天 3 轮背完了，明天继续"); return true; }
                 a.toast("继续背 " + a.wordDailyNew + " 个（先轮到期的）");

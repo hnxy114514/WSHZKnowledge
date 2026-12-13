@@ -11453,6 +11453,8 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject(raw);
             if (o.optString("brush", "").length() > 0) return false;
             if (o.optInt("day", 0) != todayDay()) return false;
+            // 一个词都没背的轮（误触长按后马上退出）不算，老数据里 pos=0 也按没开始处理
+            if (o.optInt("pos", 0) <= 0) return false;
             String book = o.optString("book", "");
             return curBook != null && book.equals(curBook.id);
         } catch (Throwable t) {
@@ -11467,6 +11469,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject o = new JSONObject(raw);
             if (o.optString("brush", "").length() > 0) return false;
+            if (o.optInt("pos", 0) <= 0) return false;   // 一个词没背的轮不算（误触）
             String book = o.optString("book", "");
             if (curBook == null || !book.equals(curBook.id)) return false;
             return o.optInt("day", 0) != todayDay();

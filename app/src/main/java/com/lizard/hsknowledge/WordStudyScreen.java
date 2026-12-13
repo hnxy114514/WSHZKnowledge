@@ -107,7 +107,10 @@ final class WordStudyScreen {
 
     void saveLocalRound() {
         // 刷词轮本地也存一份（只作备份），但云端不推；重进时不接这份状态，从第一个开始
-        if (a.wQueue == null || a.wQueue.length == 0 || a.wQueuePos >= a.wQueue.length) {
+        // 一个词都没背就退出（刚点进来 / 长按开轮后误触）：不算开启这一轮，别留轮状态，
+        // 否则主页会以为有进行中的轮、按钮一直蓝（v5.1.6）
+        if (a.wQueue == null || a.wQueue.length == 0 || a.wQueuePos <= 0
+                || a.wQueuePos >= a.wQueue.length) {
             clearLocalRound();
             return;
         }
@@ -204,6 +207,8 @@ final class WordStudyScreen {
 
     void clearLocalRound() {
         a.prefs.edit().remove("word_round_state").apply();
+        // 轮结束/清空：进行中标记一起清掉，主页按钮才会转灰（跨设备也同步这个字段）
+        WordDayStats.setRoundActive(a, false);
     }
 
     private static JSONArray intArray(int[] v) {
@@ -392,6 +397,12 @@ final class WordStudyScreen {
         }), a.wrapM());
 
         int total = (a.wQueue == null) ? 0 : a.wQueue.length;
+        // 今天这一轮「进行中」标记：至少背过一个词、且还有词没走完才算。
+        // 误触长按开轮后一个词没背就退出，不算开启这一轮（v5.1.6）。
+        if (!a.isBrush()) {
+            boolean shouldActive = !finished && total > 0 && a.wQueuePos > 0;
+            if (WordDayStats.isRoundActive(a) != shouldActive) WordDayStats.setRoundActive(a, shouldActive);
+        }
         if (finished || total == 0) {
             // 错词本是单独刷词，不算当天任务完成，也不计打卡
             if (total > 0 && !a.isBrush()) doCheckin();   // 刷词不计打卡

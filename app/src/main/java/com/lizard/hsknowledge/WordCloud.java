@@ -160,7 +160,9 @@ final class WordCloud {
     static synchronized String sync(Context c, File dictDir, String localSession) {
         lastPulled = null;
         lastPulledBooks = 0;
-        lastTodayChanged = false;
+        // 注意：这里不能把 lastTodayChanged 清零。回到前台和进背单词页会各触发一次同步，
+        // 两次并发（synchronized 只是排队）时，后一次清零会把前一次「今日数据变了」的标记吃掉，
+        // 表现就是数据同步成功、主页按钮却没刷新（v5.1.6 修）。
         if (!bound(c)) return "还没绑定坚果云";
         String e = account(c), p = prefs(c).getString(K_PASS, "");
         String base = dirUrl(c);
@@ -205,7 +207,7 @@ final class WordCloud {
         // 记下有没有真的变——变了但没拉词书时，UI 也要重绘，否则用户看到的是旧数字。
         JSONObject localToday = readToday(c);
         JSONObject today = mergeToday(localToday, remote.optJSONObject("today"));
-        lastTodayChanged = !canonToday(localToday).equals(canonToday(today));
+        lastTodayChanged = lastTodayChanged || !canonToday(localToday).equals(canonToday(today));
         applyToday(c, today);
 
         // 逐本统一合并：不再按「已学数大小」分叉。拉云端 → 逐词合并 → 写本地 → 必要时回写。

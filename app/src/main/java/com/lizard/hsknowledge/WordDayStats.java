@@ -39,6 +39,7 @@ final class WordDayStats {
     static final String K_REVIEW_TOTAL_DAY = "word_review_total_day";
     static final String K_REVIEW_TOTAL = "word_review_total";
     static final String K_PLAN_DONE_DAY = "word_plan_done_day";
+    static final String K_ROUND_ACTIVE_DAY = "word_round_active_day";   // 今天有一轮正在进行（进了学习页还没背完）
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("settings", Context.MODE_PRIVATE);
@@ -98,6 +99,18 @@ final class WordDayStats {
 
     static void setPlanDone(Context c) {
         prefs(c).edit().putInt(K_PLAN_DONE_DAY, today()).apply();
+    }
+
+    /** 今天有没有一轮正在进行（已进学习页、还没背完）。跨设备同步，决定按钮是不是蓝的。 */
+    static boolean isRoundActive(Context c) {
+        return prefs(c).getInt(K_ROUND_ACTIVE_DAY, 0) == today();
+    }
+
+    static void setRoundActive(Context c, boolean active) {
+        SharedPreferences.Editor ed = prefs(c).edit();
+        if (active) ed.putInt(K_ROUND_ACTIVE_DAY, today());
+        else ed.remove(K_ROUND_ACTIVE_DAY);
+        ed.apply();
     }
 
     // ---- 今天背完几轮（默认第一轮 + 长按追加，每天最多 3 轮）----
@@ -200,7 +213,7 @@ final class WordDayStats {
         SharedPreferences p = prefs(c);
         SharedPreferences.Editor ed = p.edit()
                 .remove(K_NEW_DAY).remove(K_NEW_CNT).remove(K_REVIEW_DAY)
-                .remove(K_PLAN_DONE_DAY);
+                .remove(K_PLAN_DONE_DAY).remove(K_ROUND_ACTIVE_DAY);
         for (Map.Entry<String, ?> en : p.getAll().entrySet()) {
             String k = en.getKey();
             if (k.startsWith(K_NEW_IDS) || k.startsWith(K_REVIEW)) ed.remove(k);
@@ -302,13 +315,15 @@ final class WordDayStats {
             int rtd = p.getInt(K_REVIEW_TOTAL_DAY, 0);
             int rnd = p.getInt("word_round_day", 0);
             int pd = p.getInt(K_PLAN_DONE_DAY, 0);
-            if (nd != day && rd != day && rtd != day && rnd != day && pd != day) return t;
+            int act = p.getInt(K_ROUND_ACTIVE_DAY, 0) == day ? 1 : 0;
+            if (nd != day && rd != day && rtd != day && rnd != day && pd != day && act == 0) return t;
             t.put("day", day);
             t.put("new", nd == day ? p.getInt(K_NEW_CNT, 0) : 0);
             t.put("review", rd == day ? p.getInt(K_REVIEW_DONE_CNT, 0) : 0);
             t.put("reviewTotal", rtd == day ? p.getInt(K_REVIEW_TOTAL, 0) : 0);
             t.put("rounds", rnd == day ? p.getInt("word_round_cnt", 0) : 0);
             t.put("planDone", pd == day ? 1 : 0);
+            t.put("active", act);
             JSONObject newIds = new JSONObject();
             JSONObject miss = new JSONObject();
             JSONObject reviewed = new JSONObject();
@@ -382,6 +397,14 @@ final class WordDayStats {
             out.put("rounds", Math.min(3, Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0))));
             // 今天背完过就是完成，两边取或（1 优先）
             out.put("planDone", Math.max(a.optInt("planDone", 0), b.optInt("planDone", 0)));
+            // 进行中的轮不能简单取或：背完一轮后 active 会变 0，取或会让「进行中」永远粘住。
+            // 以轮数大的一方为准（完成更多轮的设备才知道现在到底有没有进行中的轮），轮数相同才取或。
+            int ra = a.optInt("rounds", 0), rb = b.optInt("rounds", 0);
+            int active;
+            if (ra > rb) active = a.optInt("active", 0);
+            else if (rb > ra) active = b.optInt("active", 0);
+            else active = Math.max(a.optInt("active", 0), b.optInt("active", 0));
+            out.put("active", active);
             out.put("newIds", newIds);
             out.put("miss", unionMap(aMiss, bMiss));
             out.put("reviewed", unionMap(aRev, bRev));
@@ -442,6 +465,12 @@ final class WordDayStats {
         return t.optInt("planDone", 0) == 1 ? Integer.valueOf(1) : Integer.valueOf(0);
     }
 
+    /** 同 planDoneAction：1 = 今天有进行中的轮，0 = 没有，null = 旧客户端没这字段、别动。 */
+    static Integer roundActiveAction(JSONObject t) {
+        if (t == null || !t.has("active")) return null;
+        return t.optInt("active", 0) == 1 ? Integer.valueOf(1) : Integer.valueOf(0);
+    }
+
     /** 把合并好的 today 写回本地 prefs（只应用今天的；跨天直接丢弃）。 */
     static void applyToday(Context c, JSONObject t) {
         if (t == null) return;
@@ -465,6 +494,13 @@ final class WordDayStats {
             if (pa != null) {
                 if (pa.intValue() == 1) ed.putInt(K_PLAN_DONE_DAY, day);
                 else ed.remove(K_PLAN_DONE_DAY);
+            }
+            if (t.has("active")) {
+                Integer aa = roundActiveAction(t);
+                if (aa != null) {
+                    if (aa.intValue() == 1) ed.putInt(K_ROUND_ACTIVE_DAY, day);
+                    else ed.remove(K_ROUND_ACTIVE_DAY);
+                }
             }
             JSONObject newIds = (fv >= FV) ? t.optJSONObject("newIds") : null;
             if (newIds != null) {
@@ -538,7 +574,8 @@ final class WordDayStats {
                 .append(t.optInt("review", 0)).append('|')
                 .append(t.optInt("reviewTotal", 0)).append('|')
                 .append(t.optInt("planDone", 0)).append('|')
-                .append(t.optInt("rounds", 0));
+                .append(t.optInt("rounds", 0)).append('|')
+                .append(t.optInt("active", 0));
         appendMap(sb, t.optJSONObject("newIds"));
         appendMap(sb, t.optJSONObject("miss"));
         appendMap(sb, t.optJSONObject("reviewed"));
