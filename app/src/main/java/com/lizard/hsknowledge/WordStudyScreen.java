@@ -364,7 +364,7 @@ final class WordStudyScreen {
         clearLocalRound();
         if (!a.isBrush() && (mode == 0 || mode == 3)) {
             WordDayStats.bumpRound(a);
-            a.prefs.edit().putInt("word_plan_done_day", a.todayDay()).apply();
+            WordDayStats.setPlanDone(a);
         }
         if (a.wMainQueue != null) {
             int today = a.todayDay();

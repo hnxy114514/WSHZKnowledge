@@ -38,6 +38,7 @@ final class WordDayStats {
     static final String K_REVIEW_DONE_CNT = "word_review_done_cnt";
     static final String K_REVIEW_TOTAL_DAY = "word_review_total_day";
     static final String K_REVIEW_TOTAL = "word_review_total";
+    static final String K_PLAN_DONE_DAY = "word_plan_done_day";
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("settings", Context.MODE_PRIVATE);
@@ -87,6 +88,16 @@ final class WordDayStats {
     static void bumpReviewTotal(Context c, int plan) {
         if (plan <= reviewTotal(c)) return;
         prefs(c).edit().putInt(K_REVIEW_TOTAL_DAY, today()).putInt(K_REVIEW_TOTAL, plan).apply();
+    }
+
+    // ---- 今天这一轮计划背完了没（「开始背单词」按钮灰化的依据，要跨设备一致）----
+
+    static boolean isPlanDone(Context c) {
+        return prefs(c).getInt(K_PLAN_DONE_DAY, 0) == today();
+    }
+
+    static void setPlanDone(Context c) {
+        prefs(c).edit().putInt(K_PLAN_DONE_DAY, today()).apply();
     }
 
     // ---- 今天背完几轮（默认第一轮 + 长按追加，每天最多 3 轮）----
@@ -188,7 +199,8 @@ final class WordDayStats {
     static void clearToday(Context c) {
         SharedPreferences p = prefs(c);
         SharedPreferences.Editor ed = p.edit()
-                .remove(K_NEW_DAY).remove(K_NEW_CNT).remove(K_REVIEW_DAY);
+                .remove(K_NEW_DAY).remove(K_NEW_CNT).remove(K_REVIEW_DAY)
+                .remove(K_PLAN_DONE_DAY);
         for (Map.Entry<String, ?> en : p.getAll().entrySet()) {
             String k = en.getKey();
             if (k.startsWith(K_NEW_IDS) || k.startsWith(K_REVIEW)) ed.remove(k);
@@ -289,12 +301,14 @@ final class WordDayStats {
             int rd = p.getInt(K_REVIEW_DONE_DAY, 0);
             int rtd = p.getInt(K_REVIEW_TOTAL_DAY, 0);
             int rnd = p.getInt("word_round_day", 0);
-            if (nd != day && rd != day && rtd != day && rnd != day) return t;
+            int pd = p.getInt(K_PLAN_DONE_DAY, 0);
+            if (nd != day && rd != day && rtd != day && rnd != day && pd != day) return t;
             t.put("day", day);
             t.put("new", nd == day ? p.getInt(K_NEW_CNT, 0) : 0);
             t.put("review", rd == day ? p.getInt(K_REVIEW_DONE_CNT, 0) : 0);
             t.put("reviewTotal", rtd == day ? p.getInt(K_REVIEW_TOTAL, 0) : 0);
             t.put("rounds", rnd == day ? p.getInt("word_round_cnt", 0) : 0);
+            t.put("planDone", pd == day ? 1 : 0);
             JSONObject newIds = new JSONObject();
             JSONObject miss = new JSONObject();
             JSONObject reviewed = new JSONObject();
@@ -365,7 +379,9 @@ final class WordDayStats {
             out.put("new", newCnt);
             out.put("review", Math.max(a.optInt("review", 0), b.optInt("review", 0)));
             out.put("reviewTotal", Math.max(a.optInt("reviewTotal", 0), b.optInt("reviewTotal", 0)));
-            out.put("rounds", Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0)));
+            out.put("rounds", Math.min(3, Math.max(a.optInt("rounds", 0), b.optInt("rounds", 0))));
+            // 今天背完过就是完成，两边取或（1 优先）
+            out.put("planDone", Math.max(a.optInt("planDone", 0), b.optInt("planDone", 0)));
             out.put("newIds", newIds);
             out.put("miss", unionMap(aMiss, bMiss));
             out.put("reviewed", unionMap(aRev, bRev));
@@ -419,6 +435,13 @@ final class WordDayStats {
         }
     }
 
+    /** 云端 today 里的 planDone 落到本地该怎么做：1 = 置「今天背完」，0 = 清掉，null = 旧客户端没这字段、别动。
+     *  单独抽出来是为了能脱离 SharedPreferences 做单元测试（applyToday 本身要 Context）。 */
+    static Integer planDoneAction(JSONObject t) {
+        if (t == null || !t.has("planDone")) return null;
+        return t.optInt("planDone", 0) == 1 ? Integer.valueOf(1) : Integer.valueOf(0);
+    }
+
     /** 把合并好的 today 写回本地 prefs（只应用今天的；跨天直接丢弃）。 */
     static void applyToday(Context c, JSONObject t) {
         if (t == null) return;
@@ -436,6 +459,13 @@ final class WordDayStats {
                     .putInt(K_REVIEW_TOTAL, t.optInt("reviewTotal", 0))
                     .putInt("word_round_day", day)
                     .putInt("word_round_cnt", Math.min(3, t.optInt("rounds", 0)));
+            // planDone 是「今天已背完」的唯一标记：云端为 1 才置位，为 0（清空记录）就清掉。
+            // 旧客户端没有这个字段，has() 为假时不动本地，免得旧设备一同步就把今天的状态抹了。
+            Integer pa = planDoneAction(t);
+            if (pa != null) {
+                if (pa.intValue() == 1) ed.putInt(K_PLAN_DONE_DAY, day);
+                else ed.remove(K_PLAN_DONE_DAY);
+            }
             JSONObject newIds = (fv >= FV) ? t.optJSONObject("newIds") : null;
             if (newIds != null) {
                 Iterator<?> it = newIds.keys();
@@ -506,9 +536,12 @@ final class WordDayStats {
         sb.append(t.optInt("day", 0)).append('|')
                 .append(t.optInt("new", 0)).append('|')
                 .append(t.optInt("review", 0)).append('|')
-                .append(t.optInt("reviewTotal", 0));
+                .append(t.optInt("reviewTotal", 0)).append('|')
+                .append(t.optInt("planDone", 0)).append('|')
+                .append(t.optInt("rounds", 0));
         appendMap(sb, t.optJSONObject("newIds"));
         appendMap(sb, t.optJSONObject("miss"));
+        appendMap(sb, t.optJSONObject("reviewed"));
         return sb.toString();
     }
 

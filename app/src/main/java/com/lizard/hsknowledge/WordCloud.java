@@ -137,10 +137,13 @@ final class WordCloud {
         // 今日统计、错词清单当成新账号的。词书 .prog 属于本机学习进度，保留。
         for (String k : prefs(c).getAll().keySet()) {
             if (k.startsWith("word_cleared") || k.startsWith("word_new_ids_")
-                    || k.startsWith("word_review_") || k.equals("word_new_day")
+                    || k.startsWith("word_review_") || k.startsWith("word_reviewed_")
+                    || k.equals("word_new_day")
                     || k.equals("word_new_cnt") || k.equals("word_session")
                     || k.equals("word_sess_ts") || k.equals("word_ci_last")
-                    || k.equals("word_ci_streak") || k.equals("word_ci_hist")) {
+                    || k.equals("word_ci_streak") || k.equals("word_ci_hist")
+                    || k.equals("word_round_day") || k.equals("word_round_cnt")
+                    || k.equals("word_plan_done_day")) {
                 ed.remove(k);
             }
         }
@@ -523,6 +526,8 @@ final class WordCloud {
             if (newIds != null) newIds.remove(id);
             JSONObject miss = t.optJSONObject("miss");
             if (miss != null) miss.remove(id);
+            JSONObject reviewed = t.optJSONObject("reviewed");
+            if (reviewed != null) reviewed.remove(id);
             remote.put("today", t);
         } catch (Throwable ignored) {
         }
@@ -534,7 +539,11 @@ final class WordCloud {
         int removedNew = arrLen(pr.getString("word_new_ids_" + id, ""));
         SharedPreferences.Editor ed = pr.edit()
                 .remove("word_new_ids_" + id)
-                .remove("word_review_" + id);
+                .remove("word_new_ids_day_" + id)
+                .remove("word_review_" + id)
+                .remove("word_review_day_" + id)
+                .remove("word_reviewed_" + id)
+                .remove("word_reviewed_day_" + id);
         if (pr.getInt("word_new_day", 0) == localDay()) {
             ed.putInt("word_new_cnt", Math.max(0, pr.getInt("word_new_cnt", 0) - removedNew));
         }

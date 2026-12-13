@@ -67,6 +67,107 @@ public final class WordDayStatsTest {
             JSONObject c3 = today(100, 7, 0, 999L);
             T.ok(!WordDayStats.canonToday(c1).equals(WordDayStats.canonToday(c3)), "canon differs when new differs");
 
+            // planDone（今天背完了没）：同一天取或，旧客户端缺字段时保留有值的；canon 要能看出差别
+            JSONObject pd0 = today(100, 2, 0, 1L);
+            pd0.put("planDone", 0);
+            JSONObject pd1 = today(100, 2, 0, 2L);
+            pd1.put("planDone", 1);
+            T.eq(WordDayStats.mergeToday(pd0, pd1).optInt("planDone", 0), 1, "planDone merge -> 1");
+            T.eq(WordDayStats.mergeToday(pd1, pd0).optInt("planDone", 0), 1, "planDone merge -> 1 reversed");
+            JSONObject pdOld = today(100, 2, 0, 3L);   // 旧版本传的块，没有 planDone
+            T.eq(WordDayStats.mergeToday(pdOld, pd1).optInt("planDone", 0), 1, "planDone kept when other side old");
+            T.ok(!WordDayStats.canonToday(pd0).equals(WordDayStats.canonToday(pd1)),
+                    "canon differs when planDone differs");
+
+            // ---- 对抗用例：planDone 跨设备同步的边界 ----
+            // 1) 跨天：昨天完成（planDone=1）不能带到今天
+            JSONObject yday = today(99, 50, 0, 100L);
+            yday.put("planDone", 1);
+            JSONObject tday = today(100, 0, 0, 200L);
+            tday.put("planDone", 0);
+            JSONObject mday = WordDayStats.mergeToday(yday, tday);
+            T.eq(mday.optInt("day", 0), 100, "planDone: newer day wins");
+            T.eq(mday.optInt("planDone", 0), 0, "planDone: yesterday's done not carried to today");
+
+            // 2) 旧客户端（有一天的块但没有 planDone 字段）上传：本地今天已完成，不能被抹掉
+            JSONObject newWithDone = today(100, 3, 0, 300L);
+            newWithDone.put("planDone", 1);
+            JSONObject oldNoField = today(100, 9, 0, 400L);   // 没有 planDone
+            T.eq(WordDayStats.mergeToday(newWithDone, oldNoField).optInt("planDone", 0), 1,
+                    "planDone: old client cannot erase done");
+
+            // 3) planDoneAction：null / 缺字段 = 别动；1 = 置位；0 或异常值 = 清掉
+            T.ok(WordDayStats.planDoneAction(null) == null, "planDoneAction: null -> null");
+            T.ok(WordDayStats.planDoneAction(pdOld) == null, "planDoneAction: missing -> null");
+            T.ok(WordDayStats.planDoneAction(pd1).intValue() == 1, "planDoneAction: 1 -> 1");
+            T.ok(WordDayStats.planDoneAction(pd0).intValue() == 0, "planDoneAction: 0 -> 0");
+            JSONObject pdWeird = today(100, 2, 0, 5L);
+            pdWeird.put("planDone", 2);
+            T.ok(WordDayStats.planDoneAction(pdWeird).intValue() == 0, "planDoneAction: non-1 -> 0");
+
+            // 4) 空块与对称性：合并结果不依赖参数顺序
+            JSONObject empty = new JSONObject();
+            T.eq(WordDayStats.mergeToday(empty, pd1).optInt("planDone", 0), 1, "planDone: merge empty+done");
+            T.eq(WordDayStats.canonToday(WordDayStats.mergeToday(pd0, pd1)),
+                    WordDayStats.canonToday(WordDayStats.mergeToday(pd1, pd0)), "planDone: merge symmetric");
+
+            // 5) 端到端推演：手表背完（new=50、rounds=1、planDone=1）→ 手机本地只学了 10 个、没背完
+            JSONObject watch = today(100, 50, 0, 500L);
+            JSONObject watchIds = new JSONObject();
+            watchIds.put("b1", new JSONArray("[1,2,3]"));
+            watch.put("newIds", watchIds);
+            watch.put("rounds", 1);
+            watch.put("planDone", 1);
+            JSONObject phone = today(100, 10, 0, 100L);
+            phone.put("planDone", 0);
+            JSONObject mergedE2e = WordDayStats.mergeToday(phone, watch);
+            T.eq(mergedE2e.optInt("planDone", 0), 1, "e2e: phone shows done after merge");
+            T.eq(mergedE2e.optInt("rounds", 0), 1, "e2e: rounds max");
+            T.eq(mergedE2e.optInt("new", 0), 3, "e2e: new from union list");
+            T.ok(WordDayStats.planDoneAction(mergedE2e).intValue() == 1, "e2e: apply action = set done");
+
+            // 6) 反方向：手机背完，手表今天没有记录（readToday 空）→ 直接拿手机的块
+            JSONObject phoneDone = today(100, 20, 0, 600L);
+            phoneDone.put("planDone", 1);
+            T.eq(WordDayStats.mergeToday(empty, phoneDone).optInt("planDone", 0), 1,
+                    "e2e: watch without today takes phone's done");
+
+            // 7) 一天最多 3 轮：设备分别背完 1 轮和 3 轮取 3；跨天不继承；异常值 clamp 到 3
+            JSONObject r1 = today(100, 0, 0, 1L);
+            r1.put("rounds", 1);
+            r1.put("planDone", 1);
+            JSONObject r3 = today(100, 0, 0, 2L);
+            r3.put("rounds", 3);
+            r3.put("planDone", 1);
+            T.eq(WordDayStats.mergeToday(r1, r3).optInt("rounds", 0), 3, "rounds: 1+3 -> 3");
+            JSONObject ry = today(99, 0, 0, 3L);
+            ry.put("rounds", 3);
+            T.eq(WordDayStats.mergeToday(ry, r1).optInt("rounds", 0), 1, "rounds: yesterday's 3 not carried");
+            JSONObject r9 = today(100, 0, 0, 4L);
+            r9.put("rounds", 9);
+            T.eq(WordDayStats.mergeToday(r9, r1).optInt("rounds", 0), 3, "rounds: weird 9 clamped to 3");
+            // canon 必须能看出轮数变化，否则手机同步到第 2/3 轮后主页不重绘
+            T.ok(!WordDayStats.canonToday(r1).equals(WordDayStats.canonToday(r3)),
+                    "canon differs when rounds differs");
+
+            // 8) 推送清单：buildManifest 必须原样带上 today（含 planDone / rounds），否则手表推上去就丢
+            java.util.Map<String, Integer> learned = new java.util.HashMap<String, Integer>();
+            learned.put("b1", 100);
+            JSONObject mf = SyncPolicy.buildManifest(learned, new JSONArray(), watch, 0, 0, "", 50, 10, 0L, null);
+            JSONObject todayOut = mf.optJSONObject("today");
+            T.ok(todayOut != null, "manifest: today present");
+            T.eq(todayOut == null ? -1 : todayOut.optInt("planDone", 0), 1, "manifest: planDone carried");
+            T.eq(todayOut == null ? -1 : todayOut.optInt("rounds", 0), 1, "manifest: rounds carried");
+
+            // 9) reviewed 清单也要进 canon：否则手机同步到「今天复习的词」后不重绘
+            JSONObject rv1 = today(100, 0, 0, 1L);
+            JSONObject rv2 = today(100, 0, 0, 2L);
+            JSONObject rvMap = new JSONObject();
+            rvMap.put("b1", new JSONArray("[7]"));
+            rv2.put("reviewed", rvMap);
+            T.ok(!WordDayStats.canonToday(rv1).equals(WordDayStats.canonToday(rv2)),
+                    "canon differs when reviewed differs");
+
             // countIds
             JSONObject cnt = new JSONObject();
             JSONObject b1 = new JSONObject();
