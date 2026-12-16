@@ -8003,6 +8003,8 @@ public class MainActivity extends Activity {
         s = s.replaceAll("`([^`\n]*)`", "\uE009$1\uE00A");
         // 分隔线
         s = s.replaceAll("(?m)^[ \t]*([-*_]){3,}[ \t]*$", "────────");
+        // 无序列表符号：行首的 - / * / • 换成小圆点。原来显示成「- 」，和负号分不清（用户反馈 2026-12-16）
+        s = s.replaceAll("(?m)^([ \t]*)[-*•][ \t]+", "$1· ");
         // 表格：只处理「整行以 | 开头并以 | 结尾」的行，把行内竖线换空格。
         // 不能全局替换 |，否则数学里的绝对值 |x| 会变成 " x "。
         java.util.regex.Matcher tm = java.util.regex.Pattern
