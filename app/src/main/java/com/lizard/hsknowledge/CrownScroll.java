@@ -6,10 +6,16 @@ package com.lizard.hsknowledge;
 final class CrownScroll {
     private CrownScroll() { }
 
-    /** 一次事件的滚动像素：轴值 × 可视高度 × 0.35，限幅 ±一屏；无效值返回 0。 */
-    static int delta(float axis, int viewportHeight) {
+    /** 速度档位：慢 / 中 / 快，每格滚动 = 可视高度 × 这个比例。 */
+    static final float[] SPEEDS = {0.10f, 0.18f, 0.30f};
+    static final int SPEED_DEFAULT = 1;
+
+    /** 一次事件的滚动像素：轴值 × 可视高度 × 速度档位比例，限幅 ±一屏；reverse=true 反向；无效值返回 0。 */
+    static int delta(float axis, int viewportHeight, int speedLevel, boolean reverse) {
         if (viewportHeight <= 0 || Float.isNaN(axis) || Float.isInfinite(axis) || axis == 0f) return 0;
-        int d = Math.round(axis * viewportHeight * 0.35f);
+        int lvl = speedLevel < 0 ? 0 : (speedLevel >= SPEEDS.length ? SPEEDS.length - 1 : speedLevel);
+        float a = reverse ? -axis : axis;
+        int d = Math.round(a * viewportHeight * SPEEDS[lvl]);
         if (d > viewportHeight) d = viewportHeight;
         if (d < -viewportHeight) d = -viewportHeight;
         return d;

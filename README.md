@@ -80,6 +80,8 @@
 > 复核时间：2026-12-16（v5.2.1 补充 3：表冠滚动适配——`CrownScroll` 纯逻辑 + `OverScrollScrollView.onGenericMotionEvent`
 > + `MainActivity.dispatchGenericMotionEvent` 兜底 + `onKeyDown` 兼容方向键；AI 网页版不拦；日志 `CROWN` 记录事件类型；
 > MainActivity.java 14335 行，数据未变）
+> 复核时间：2026-12-16（v5.2.1 补充 4：设置 →「表冠调整」新页（表冠开关 / 反方向 / 速度滑条，复用 `toggleRow` 和 `sliderRow`）；
+> 表冠滚动改直接 `scrollBy`、默认中档 18% 屏高，修连续转表冠卡顿；方向可反向；MainActivity.java 14429 行，数据未变）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。

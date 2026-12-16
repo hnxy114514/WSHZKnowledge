@@ -264,8 +264,9 @@ public class MainActivity extends Activity {
             S_TEST = 30,         // 快速测试（仅测试版入口）
             S_DEV_TOOLS = 31,    // 开发者工具（仅测试版入口）
             S_LEGAL = 32,        // 用户协议与隐私政策（首次启动强制全屏页）
-            S_WORD_DONE = 33;    // 今天背了的词（今天新学的 / 今天复习的）
-    private static final int SCREEN_COUNT = 34;
+            S_WORD_DONE = 33,    // 今天背了的词（今天新学的 / 今天复习的）
+            S_CROWN = 34;        // 表冠调整（开关 / 反向 / 速度）
+    private static final int SCREEN_COUNT = 35;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -493,6 +494,9 @@ public class MainActivity extends Activity {
     // 首页科目排序（设置页的子页）
     private LinearLayout orderScreen, orderInner;
     private ScrollView orderScroll;
+    // 表冠调整（设置页的子页）
+    private LinearLayout crownScreen, crownInner;
+    private ScrollView crownScroll;
 
     // ---- 单词功能（四屏共用一套词书数据）----
     LinearLayout wordHomeScreen, wordHomeInner, wordStudyScreen, wordStudyInner,
@@ -2700,6 +2704,10 @@ public class MainActivity extends Activity {
         // 科目排序：从设置页点进来，单独一页放列表，设置页不再被 9 行排序挤长
         orderScreen = newScreen();
         root.addView(orderScreen, fp());
+
+        // 表冠调整：设置页的子页（开关 / 反向 / 速度）
+        crownScreen = newScreen();
+        root.addView(crownScreen, fp());
 
         // 单词四屏：内容都在首次进入时建（见 ensureScreenBuilt），启动时不碰
         wordHomeScreen = newScreen();
@@ -5105,6 +5113,7 @@ public class MainActivity extends Activity {
             case S_EXTRA: return extraScroll;
             case S_SETTINGS: return settingsScroll;
             case S_ORDER: return orderScroll;
+            case S_CROWN: return crownScroll;
             case S_AI_HUB: return aiHubScroll;
             case S_AI_API_CFG: return aiApiScroll;
             case S_AI_WEB_CFG: return aiWebCfgScroll;
@@ -8196,6 +8205,14 @@ public class MainActivity extends Activity {
             }
         }), wrap());
         settingsInner.addView(settingsHint("从左边缘向右滑，返回上一页。", true), wrap());
+        settingsInner.addView(settingsEntry("表冠调整", "ic_settings", C_PRIMARY, false,
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        vibrate();
+                        showScreen(S_CROWN);
+                    }
+                }), topGap(6));
+        settingsInner.addView(settingsHint("表冠开关、方向和速度。", false), wrap());
 
         settingsInner.addView(sectionHeader("学习"), wrap());
         settingsInner.addView(settingsEntry("背单词设置", "ic_assignment", C_PRIMARY, true,
@@ -8672,6 +8689,7 @@ public class MainActivity extends Activity {
             case S_ABOUT: buildAboutScreen(); break;
             case S_DISPLAY: buildDisplayScreen(); break;
             case S_ORDER: buildOrderScreen(); break;
+            case S_CROWN: buildCrownScreen(); break;
             case S_TODAY: buildTodayScreen(); break;
             case S_AI_WEB: buildAiWebScreen(); break;
             case S_AI_HUB: buildAiHubScreen(); break;
@@ -8707,7 +8725,7 @@ public class MainActivity extends Activity {
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
                     wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
-                    wordDoneScreen};
+                    wordDoneScreen, crownScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -8751,7 +8769,7 @@ public class MainActivity extends Activity {
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
                 wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
-                wordDoneScreen};
+                wordDoneScreen, crownScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
@@ -8833,6 +8851,9 @@ public class MainActivity extends Activity {
         } else if (s == S_ORDER) {
             renderOrder();
             scrollToTop(orderScroll);
+        } else if (s == S_CROWN) {
+            renderCrown();
+            scrollToTop(crownScroll);
         } else if (s == S_WORD_HOME) {
             renderWordHome();
             scrollToTop(wordHomeScroll);
@@ -9071,6 +9092,7 @@ public class MainActivity extends Activity {
         if (screen == S_NODE) return S_SUBJECT;   // 栈空时才到这里（有栈已被 nodeBack 处理）
         if (screen == S_SETTINGS) return S_SUBJECT;
         if (screen == S_ORDER) return S_SETTINGS;
+        if (screen == S_CROWN) return S_SETTINGS;
         if (screen == S_SEARCH) return S_SUBJECT;
         if (screen == S_FEEDBACK) return S_SETTINGS;
         if (screen == S_MYFEEDBACK) return S_FEEDBACK;
@@ -9128,6 +9150,7 @@ public class MainActivity extends Activity {
             case S_AI_WEB_CFG: return aiWebCfgScreen;
             case S_AI_CHAT: return aiChatScreen;
             case S_ORDER: return orderScreen;
+            case S_CROWN: return crownScreen;
             case S_WORD_HOME: return wordHomeScreen;
             case S_WORD_STUDY: return wordStudyScreen;
             case S_WORD_SEARCH: return wordSearchScreen;
@@ -9238,20 +9261,24 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
-        // 表冠 / 滚轮：ACTION_SCROLL（AXIS_VSCROLL 优先，没有就 AXIS_SCROLL）→ 当前屏主滚动容器平滑滚动。
-        // 系统 ScrollView 只认 pointer source，表冠多是 SOURCE_ROTARY_ENCODER，所以 Activity 这里兜底；
-        // AI 网页版不拦，交给 WebView 自己滚。
+        // 表冠 / 滚轮：ACTION_SCROLL（AXIS_VSCROLL 优先，没有就 AXIS_SCROLL）→ 当前屏主滚动容器滚动。
+        // 系统 ScrollView 只认 pointer source，表冠多是 SOURCE_ROTARY_ENCODER，所以 Activity 这里统一接；
+        // AI 网页版不拦，交给 WebView 自己滚。方向和速度走设置页「表冠调整」（crown_reverse / crown_speed）。
         if (ev != null && ev.getAction() == MotionEvent.ACTION_SCROLL) {
             float v = CrownScroll.pickAxis(
                     ev.getAxisValue(MotionEvent.AXIS_VSCROLL),
                     ev.getAxisValue(MotionEvent.AXIS_SCROLL));
             log("CROWN", "SCROLL v=" + v + " src=" + ev.getSource());   // 开了记录日志才落盘，真机确认事件类型用
+            if (!crownOn()) return super.dispatchGenericMotionEvent(ev);
             if (screen != S_AI_WEB) {
                 ScrollView sc = currentScrollForCrown();
-                int dy = CrownScroll.delta(v, sc != null ? sc.getHeight() : dp(200));
-                if (sc != null && dy != 0) {
-                    sc.smoothScrollBy(0, dy);
-                    return true;
+                if (sc != null) {
+                    int dy = CrownScroll.delta(v, sc.getHeight(), crownSpeed(), crownReverse());
+                    if (dy != 0) {
+                        // 直接滚：连续转表冠时每次 smoothScrollBy 都会打断上一次动画，反而一卡一卡的（用户反馈）
+                        sc.scrollBy(0, dy);
+                        return true;
+                    }
                 }
             }
         }
@@ -9261,13 +9288,14 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         // 有些手表把表冠映射成方向键：上 / 下键当滚轮用（没有可滚的页面就照常交给系统）
-        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+        if (crownOn() && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
             ScrollView sc = currentScrollForCrown();
             if (sc != null) {
-                int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f, sc.getHeight());
+                int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f,
+                        sc.getHeight(), crownSpeed(), crownReverse());
                 if (dy != 0) {
                     log("CROWN", "KEY " + keyCode);
-                    sc.smoothScrollBy(0, dy);
+                    sc.scrollBy(0, dy);
                     return true;
                 }
             }
@@ -9341,6 +9369,7 @@ public class MainActivity extends Activity {
             case S_AI_WEB_CFG: return aiWebCfgScreen;
             case S_AI_CHAT: return aiChatScreen;
             case S_ORDER: return orderScreen;
+            case S_CROWN: return crownScreen;
             case S_WORD_HOME: return wordHomeScreen;
             case S_WORD_STUDY: return wordStudyScreen;
             case S_WORD_SEARCH: return wordSearchScreen;
@@ -10470,6 +10499,17 @@ public class MainActivity extends Activity {
         orderInner.setOrientation(LinearLayout.VERTICAL);
         orderScroll.addView(orderInner);
         orderScreen.addView(orderScroll, lw());
+    }
+
+    /** 表冠调整页：开关 / 反向 / 速度（速度滑条复用显示调节那套 sliderRow）。 */
+    private void buildCrownScreen() {
+        crownScroll = new OverScrollScrollView(this);
+        crownScroll.setVerticalScrollBarEnabled(false);
+        roundPadScroll(crownScroll);
+        crownInner = new LinearLayout(this);
+        crownInner.setOrientation(LinearLayout.VERTICAL);
+        crownScroll.addView(crownInner);
+        crownScreen.addView(crownScroll, lw());
     }
 
     // ================= 单词：词书 / 索引 / 进度 =================
@@ -12115,6 +12155,60 @@ public class MainActivity extends Activity {
         padInner(orderInner);      // 圆屏上下各留 25% 屏高：不放的话最后一行滑不到屏幕中间，点不着
         if (keepY >= 0) scrollToY(orderScroll, keepY);   // 上下挪动后保住位置，不弹回顶端
         else scrollToTop(orderScroll);
+    }
+
+    /** 表冠调整：开关、反向、速度（速度滑条复用显示调节的 sliderRow）。改完立即生效（表冠事件每次读 prefs）。 */
+    private void renderCrown() {
+        int keepY = (crownInner.getChildCount() > 0) ? crownScroll.getScrollY() : -1;
+        crownInner.removeAllViews();
+        if (overDist() > 0) crownInner.addView(makeScrollSpacer());
+        crownInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
+            public void onClick(View v) { goBack(S_SETTINGS); }
+        }), wrapM());
+        crownInner.addView(pageTitle("表冠调整"), wrap());
+        crownInner.addView(grayTip("旋转表冠滚动页面。"), wrap());
+
+        crownInner.addView(toggleRow("表冠滚动", crownOn(), new View.OnClickListener() {
+            public void onClick(View v) {
+                prefs.edit().putBoolean("crown_on", !crownOn()).apply();
+                renderCrown();
+            }
+        }), wrap());
+        crownInner.addView(settingsHint("关闭后旋转表冠不滚动页面。", false), wrap());
+        crownInner.addView(toggleRow("反方向", crownReverse(), new View.OnClickListener() {
+            public void onClick(View v) {
+                prefs.edit().putBoolean("crown_reverse", !crownReverse()).apply();
+                renderCrown();
+            }
+        }), wrap());
+        crownInner.addView(settingsHint("旋转的方向反了，就把这个打开。", false), wrap());
+
+        crownInner.addView(sliderRow("表冠速度（1 慢 → 3 快）", crownSpeed() + 1, 1, 3, 1, "档",
+                new OnFloatChange() {
+                    public void onChanged(float v) { saveCrownSpeed(Math.round(v) - 1); }
+                }));
+        crownInner.addView(settingsHint("每转一格滚动多少，默认 2 档。", true), wrap());
+        padInner(crownInner);
+        if (keepY >= 0) scrollToY(crownScroll, keepY);
+        else scrollToTop(crownScroll);
+    }
+
+    private boolean crownOn() { return prefs.getBoolean("crown_on", true); }
+
+    private boolean crownReverse() { return prefs.getBoolean("crown_reverse", false); }
+
+    /** 速度档位 0=慢 / 1=中 / 2=快（默认 1）。 */
+    private int crownSpeed() {
+        int v = prefs.getInt("crown_speed", CrownScroll.SPEED_DEFAULT);
+        return v < 0 ? 0 : (v > 2 ? 2 : v);
+    }
+
+    private void saveCrownSpeed(int level) {
+        if (level < 0) level = 0;
+        if (level > 2) level = 2;
+        if (level != prefs.getInt("crown_speed", CrownScroll.SPEED_DEFAULT)) {
+            prefs.edit().putInt("crown_speed", level).apply();
+        }
     }
 
     /** 连排列表里的分隔线：1 像素，左右留缩进，比卡片底色亮一档。 */
