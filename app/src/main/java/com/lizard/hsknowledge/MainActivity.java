@@ -9580,8 +9580,9 @@ public class MainActivity extends Activity {
         showScreen(S_LEGAL);
     }
 
-    /** 关于页的「用户协议 / 隐私政策」入口：打开全屏协议页（查看模式）。 */
-    void showLegalTextDialog(String title, String part) {
+    /** 关于页的「用户协议与隐私政策」入口：打开全屏协议页（查看模式）。
+     *  全文就是一篇（用户协议 + 隐私政策），不再分 user / privacy 两个按钮（issue #74）。 */
+    void showLegalTextDialog() {
         legalAgreeMode = false;
         showScreen(S_LEGAL);
     }

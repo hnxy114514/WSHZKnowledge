@@ -21,7 +21,7 @@ import android.widget.TextView;
 
 /**
  * 「关于」页：版本卡、作者卡（头像/简介/链接）、分享卡（链接 + 二维码）、
- * 用户协议/隐私政策入口、更新日志、感谢名单。
+ * 用户协议与隐私政策入口、更新日志、感谢名单。
  *
  * 感谢名单的加载仍在 MainActivity.loadThanks()（网络 + 缓存兜底），这里只负责建容器。
  */
@@ -172,25 +172,13 @@ final class AboutScreen {
 
         // 协议入口
         A.aboutInner.addView(section("协议"), A.wrap());
-        LinearLayout legal = new LinearLayout(A);
-        legal.setOrientation(LinearLayout.HORIZONTAL);
-        TextView ua = btn("用户协议", MainActivity.C_PILL);
-        ua.setTextColor(MainActivity.C_TEXT);
-        ua.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { A.showLegalTextDialog("用户协议", "user"); }
+        // 协议入口：用户协议和隐私政策在同一篇全文里，只做一个入口，避免两个按钮点开是同一页（issue #74）
+        TextView legalBtn = btn("用户协议与隐私政策", MainActivity.C_PILL);
+        legalBtn.setTextColor(MainActivity.C_TEXT);
+        legalBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { A.showLegalTextDialog(); }
         });
-        TextView pp = btn("隐私政策", MainActivity.C_PILL);
-        pp.setTextColor(MainActivity.C_TEXT);
-        pp.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { A.showLegalTextDialog("隐私政策", "privacy"); }
-        });
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = A.dp(6);
-        legal.addView(ua, lp1);
-        legal.addView(pp, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        A.aboutInner.addView(legal, margin(A.dp(6)));
+        A.aboutInner.addView(legalBtn, margin(A.dp(6)));
 
 
         // 感谢名单（容器 + 旧逻辑 loadThanks 回填）
