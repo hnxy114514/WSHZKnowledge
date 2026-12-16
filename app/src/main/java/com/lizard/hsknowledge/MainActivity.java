@@ -1683,7 +1683,7 @@ public class MainActivity extends Activity {
                         toast("已取消更新");
                         return;
                     }
-                    prefs.edit().putString("downloaded_tag", "v" + tag).apply();
+                    prefs.edit().putString("downloaded_tag", tagWithV(useTag)).apply();
                     toast("下载完成，正在打开安装程序…");
                     runOnUiThread(new Runnable() {
                         public void run() {
@@ -2319,8 +2319,11 @@ public class MainActivity extends Activity {
             String tag = prefs.getString("downloaded_tag", "");
             File f = new File(dir, APK_FILE);
             if (f.exists()) {
-                String cur = "v" + getVersionName();
-                boolean installed = tag.length() > 0 && tag.equals(cur);
+                // 早期版本把 tag 写成 "v"+tag，而 GitHub 的 tag 本身带 v，存成了 "vv5.2.0"，
+                // 用 "v"+versionName 永远匹配不上 → 装完新版 update.apk 一直残留。
+                // 比较前统一去掉前导 v，旧标记也能一次清掉。
+                boolean installed = tag.length() > 0
+                        && stripV(tag).equals(stripV(getVersionName()));
                 // 已经装上了这一版，或者压根没记录，就把文件删掉
                 if (installed || tag.length() == 0) {
                     deleteQuietly(f);
@@ -2342,6 +2345,14 @@ public class MainActivity extends Activity {
 
     private void deleteQuietly(File f) {
         try { if (f != null && f.exists()) f.delete(); } catch (Exception ignored) { }
+    }
+
+    /** 版本号比较前统一去掉前导 v（"v5.2.0"、"vv5.2.0" → "5.2.0"）。 */
+    private static String stripV(String s) {
+        if (s == null) return "";
+        int i = 0;
+        while (i < s.length() && (s.charAt(i) == 'v' || s.charAt(i) == 'V')) i++;
+        return s.substring(i);
     }
 
     private String getVersionName() {
