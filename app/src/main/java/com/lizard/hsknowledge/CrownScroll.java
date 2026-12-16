@@ -9,6 +9,8 @@ final class CrownScroll {
     /** 速度档位：慢 / 中 / 快，每格滚动 = 可视高度 × 这个比例。 */
     static final float[] SPEEDS = {0.10f, 0.18f, 0.30f};
     static final int SPEED_DEFAULT = 1;
+    /** 平滑滚动每帧走剩余距离的比例（帧驱动，见 frameStep）。 */
+    static final float FRAME_FACTOR = 0.30f;
 
     /** 一次事件的滚动像素：轴值 × 可视高度 × 速度档位比例，限幅 ±一屏；reverse=true 反向；无效值返回 0。 */
     static int delta(float axis, int viewportHeight, int speedLevel, boolean reverse) {
@@ -25,5 +27,16 @@ final class CrownScroll {
     static float pickAxis(float vScroll, float scrollAxis) {
         if (vScroll != 0f) return vScroll;
         return scrollAxis;
+    }
+
+    /** 平滑滚动的一帧位移：向目标走剩余量的 FRAME_FACTOR，四舍五入后至少 1 像素、绝不越过目标。
+     *  不在事件里一次跳完，而是每帧挪一部分，解决「一格一跳」的顿挫。 */
+    static int frameStep(int remaining) {
+        if (remaining == 0) return 0;
+        int s = Math.round(remaining * FRAME_FACTOR);
+        if (s == 0) s = remaining > 0 ? 1 : -1;
+        if (remaining > 0 && s > remaining) s = remaining;
+        if (remaining < 0 && s < remaining) s = remaining;
+        return s;
     }
 }

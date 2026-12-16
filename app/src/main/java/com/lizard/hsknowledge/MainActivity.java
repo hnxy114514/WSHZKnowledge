@@ -55,6 +55,7 @@ import android.text.style.UnderlineSpan;
 import android.util.Base64;
 import android.util.TypedValue;
 import android.view.ActionMode;
+import android.view.Choreographer;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -497,6 +498,15 @@ public class MainActivity extends Activity {
     // 表冠调整（设置页的子页）
     private LinearLayout crownScreen, crownInner;
     private ScrollView crownScroll;
+    // 表冠平滑滚动（帧驱动）：事件只累加目标位置，每帧向目标靠拢；连续事件不打断动画，
+    // 解决「一格一跳」和 smoothScrollBy 互相打断造成的卡顿。
+    private ScrollView crownAnimView;
+    private int crownTargetY;
+    private boolean crownAnimating;
+    private long crownLogAt;
+    private final Choreographer.FrameCallback crownFrame = new Choreographer.FrameCallback() {
+        public void doFrame(long frameTimeNanos) { crownFrameTick(); }
+    };
 
     // ---- 单词功能（四屏共用一套词书数据）----
     LinearLayout wordHomeScreen, wordHomeInner, wordStudyScreen, wordStudyInner,
@@ -8713,6 +8723,7 @@ public class MainActivity extends Activity {
     // ================= 页面切换（带动画） =================
     void showScreen(int s) {
         final int old = screen;
+        crownScrollStop();       // 切页时停掉旧页还没滚完的表冠动画
         if (old == S_WORD_STUDY && s != S_WORD_STUDY) stopVoice();   // 离开学习页就闭嘴
         ensureScreenBuilt(s);     // 懒建的页在这里补上内容，后面的渲染分支才不会拿到空容器
         // 右滑返回：preparePrev 已经把「要退回的那一页」渲染好、摆在离开时的滚动位置并露出来了。
@@ -9183,6 +9194,8 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // 手指一碰屏幕就停掉表冠还没滚完的动画，免得和手滑打架
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) crownScrollStop();
         // 问 AI 页的双指手势优先（仅圆屏手表）：从第二指按下到最后一指抬起期间事件全部由这里处理，
         // 不传给网页，避免误触按钮，也避开 WebView 自带的双指缩放。
         if (fullscreenView == null && (aiTwoActive || (screen == S_AI_WEB && aiTwoGestureEnabled()))) {
@@ -9268,15 +9281,21 @@ public class MainActivity extends Activity {
             float v = CrownScroll.pickAxis(
                     ev.getAxisValue(MotionEvent.AXIS_VSCROLL),
                     ev.getAxisValue(MotionEvent.AXIS_SCROLL));
-            log("CROWN", "SCROLL v=" + v + " src=" + ev.getSource());   // 开了记录日志才落盘，真机确认事件类型用
+            // 日志节流：开了记录日志时每个事件同步写文件会把主线程拖卡，最多 300ms 记一条
+            if (logEnabled) {
+                long now = SystemClock.uptimeMillis();
+                if (now - crownLogAt > 300) {
+                    crownLogAt = now;
+                    log("CROWN", "SCROLL v=" + v + " src=" + ev.getSource());
+                }
+            }
             if (!crownOn()) return super.dispatchGenericMotionEvent(ev);
             if (screen != S_AI_WEB) {
                 ScrollView sc = currentScrollForCrown();
                 if (sc != null) {
                     int dy = CrownScroll.delta(v, sc.getHeight(), crownSpeed(), crownReverse());
                     if (dy != 0) {
-                        // 直接滚：连续转表冠时每次 smoothScrollBy 都会打断上一次动画，反而一卡一卡的（用户反馈）
-                        sc.scrollBy(0, dy);
+                        crownScrollBy(sc, dy);
                         return true;
                     }
                 }
@@ -9294,13 +9313,72 @@ public class MainActivity extends Activity {
                 int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f,
                         sc.getHeight(), crownSpeed(), crownReverse());
                 if (dy != 0) {
-                    log("CROWN", "KEY " + keyCode);
-                    sc.scrollBy(0, dy);
+                    if (logEnabled) log("CROWN", "KEY " + keyCode);
+                    crownScrollBy(sc, dy);
                     return true;
                 }
             }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    /** 表冠滚动一步：距离累加进目标位置，由帧动画慢慢追；连续转表冠时目标累加、动画不重启，
+     *  所以不会「一格一跳」，也不会像重复 smoothScrollBy 那样互相打断。到顶 / 到底自动夹住；
+     *  目标确实移动了才给一下触感（受「震动反馈」开关和 60ms 节流控制）。 */
+    private void crownScrollBy(ScrollView sc, int dy) {
+        if (sc == null || dy == 0) return;
+        if (crownAnimView != sc) {
+            crownScrollStop();
+            crownAnimView = sc;
+            crownTargetY = sc.getScrollY();
+        }
+        if (!crownAnimating) crownTargetY = sc.getScrollY();
+        int before = crownTargetY;
+        int t = crownTargetY + dy;
+        int maxY = crownMaxY(sc);
+        if (t < 0) t = 0;
+        if (t > maxY) t = maxY;
+        crownTargetY = t;
+        if (!crownAnimating && crownTargetY != sc.getScrollY()) {
+            crownAnimating = true;
+            Choreographer.getInstance().postFrameCallback(crownFrame);
+        }
+        if (crownTargetY != before) vibrate();   // 每格一下触感
+    }
+
+    /** 帧动画：每帧向目标靠近剩余量的一部分，直到到达或被边界挡住。 */
+    private void crownFrameTick() {
+        if (!crownAnimating) return;
+        final ScrollView sc = crownAnimView;
+        if (sc == null || sc.getParent() == null) { crownAnimating = false; return; }
+        int maxY = crownMaxY(sc);
+        if (crownTargetY > maxY) crownTargetY = maxY;
+        if (crownTargetY < 0) crownTargetY = 0;
+        int cur = sc.getScrollY();
+        int step = CrownScroll.frameStep(crownTargetY - cur);
+        if (step == 0) { crownAnimating = false; return; }
+        sc.scrollBy(0, step);
+        int now = sc.getScrollY();
+        if (now == cur || now == crownTargetY) { crownAnimating = false; return; }
+        Choreographer.getInstance().postFrameCallback(crownFrame);
+    }
+
+    /** 表冠滚动能到的最大位置（内容高 - 可视高）。 */
+    private static int crownMaxY(ScrollView sc) {
+        View child = sc.getChildAt(0);
+        if (child == null) return 0;
+        int viewH = sc.getHeight() - sc.getPaddingTop() - sc.getPaddingBottom();
+        int max = child.getHeight() - viewH;
+        return max < 0 ? 0 : max;
+    }
+
+    /** 停掉表冠帧动画（切页 / 手指碰到屏幕时调用），避免旧动画继续滚。 */
+    private void crownScrollStop() {
+        crownAnimating = false;
+        if (crownAnimView != null) {
+            try { Choreographer.getInstance().removeFrameCallback(crownFrame); } catch (Exception ignored) { }
+        }
+        crownAnimView = null;
     }
 
     /** 当前屏的主滚动容器（给表冠 / 方向键用）：普通滚动页直接取 scrollOf，
