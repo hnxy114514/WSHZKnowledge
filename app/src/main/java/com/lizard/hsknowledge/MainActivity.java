@@ -9236,6 +9236,66 @@ public class MainActivity extends Activity {
         return super.dispatchTouchEvent(ev);
     }
 
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        // 表冠 / 滚轮：ACTION_SCROLL（AXIS_VSCROLL 优先，没有就 AXIS_SCROLL）→ 当前屏主滚动容器平滑滚动。
+        // 系统 ScrollView 只认 pointer source，表冠多是 SOURCE_ROTARY_ENCODER，所以 Activity 这里兜底；
+        // AI 网页版不拦，交给 WebView 自己滚。
+        if (ev != null && ev.getAction() == MotionEvent.ACTION_SCROLL) {
+            float v = CrownScroll.pickAxis(
+                    ev.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                    ev.getAxisValue(MotionEvent.AXIS_SCROLL));
+            log("CROWN", "SCROLL v=" + v + " src=" + ev.getSource());   // 开了记录日志才落盘，真机确认事件类型用
+            if (screen != S_AI_WEB) {
+                ScrollView sc = currentScrollForCrown();
+                int dy = CrownScroll.delta(v, sc != null ? sc.getHeight() : dp(200));
+                if (sc != null && dy != 0) {
+                    sc.smoothScrollBy(0, dy);
+                    return true;
+                }
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // 有些手表把表冠映射成方向键：上 / 下键当滚轮用（没有可滚的页面就照常交给系统）
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            ScrollView sc = currentScrollForCrown();
+            if (sc != null) {
+                int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f, sc.getHeight());
+                if (dy != 0) {
+                    log("CROWN", "KEY " + keyCode);
+                    sc.smoothScrollBy(0, dy);
+                    return true;
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    /** 当前屏的主滚动容器（给表冠 / 方向键用）：普通滚动页直接取 scrollOf，
+     *  列表页（SvList）从当前屏根视图里找第一个可见的 ScrollView。 */
+    private ScrollView currentScrollForCrown() {
+        ScrollView sc = scrollOf(screen);
+        if (sc != null) return sc;
+        return findScroll(currentScreenView(), 0);
+    }
+
+    private static ScrollView findScroll(View v, int depth) {
+        if (v == null || depth > 12 || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof ScrollView) return (ScrollView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                ScrollView s = findScroll(g.getChildAt(i), depth + 1);
+                if (s != null) return s;
+            }
+        }
+        return null;
+    }
+
     /** 起手判定区：屏幕左侧 1/4。 */
     private float swipeZone() {
         int w = (root != null && root.getWidth() > 0)

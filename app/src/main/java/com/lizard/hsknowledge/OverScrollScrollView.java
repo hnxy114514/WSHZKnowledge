@@ -2,6 +2,7 @@ package com.lizard.hsknowledge;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ScrollView;
 
@@ -33,6 +34,23 @@ public class OverScrollScrollView extends ScrollView {
     /** 设置过滚距离（圆屏传 25% 屏高，方屏传 0）。 */
     public void setMaxOver(int v) {
         maxOver = v;
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        // 表冠 / 滚轮：ACTION_SCROLL 的 AXIS_VSCROLL（没有就 AXIS_SCROLL）→ 平滑滚动。
+        // 系统 ScrollView 只处理 pointer source 的事件，表冠多是 SOURCE_ROTARY_ENCODER，所以自己接。
+        if (event != null && event.getAction() == MotionEvent.ACTION_SCROLL) {
+            float v = CrownScroll.pickAxis(
+                    event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                    event.getAxisValue(MotionEvent.AXIS_SCROLL));
+            int dy = CrownScroll.delta(v, getHeight());
+            if (dy != 0) {
+                smoothScrollBy(0, dy);
+                return true;
+            }
+        }
+        return super.onGenericMotionEvent(event);
     }
 
     @Override
