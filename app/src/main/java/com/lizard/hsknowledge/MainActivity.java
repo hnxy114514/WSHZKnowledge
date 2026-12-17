@@ -11141,7 +11141,8 @@ public class MainActivity extends Activity {
                             toast("下载失败：" + fe.getMessage());
                         } else {
                             toast("「" + b.name + "」已下载");
-                            if (curBook == null) {
+                            // 当前书为空、或者指着一本已经不在本机的旧书：下完这本就直接选上
+                            if (curBook == null || !bookDownloaded(curBook)) {
                                 curBook = b;
                                 prefs.edit().putString("word_book", b.id).apply();
                             }
@@ -11527,9 +11528,25 @@ public class MainActivity extends Activity {
 
     /** 「录屏演示」入口（仅测试版设置页显示）：先确认词书，没有也能开始（背单词段自动跳过）。 */
     private void startScreenDemo() {
+        // 词书列表和「当前词书」是进背单词 / 设置页时才懒加载的（loadWordBooks）。
+        // 用户可能开 App 后直接进设置点录屏演示，这里不先加载就会误报「还没下载词书」。
+        loadWordBooks();
+        // 当前词书为空、或指着一本已经不在本机的旧书：自动选一本已下载的（不弹窗）。
+        if (curBook == null || !bookDownloaded(curBook)) {
+            WordBook pick = null;
+            for (WordBook b : wordBooks) {
+                if (bookDownloaded(b)) { pick = b; break; }
+            }
+            if (pick != null) {
+                curBook = pick;
+                prefs.edit().putString("word_book", pick.id).apply();
+                wordIdxReady = false;
+                resetWordSession();
+            }
+        }
         if (curBook == null || !bookDownloaded(curBook)) {
             confirmAction("还没下载词书",
-                    "背单词那段需要先在「英语 → 背单词」里下载一本词书，否则会自动跳过。",
+                    "没有找到已下载的词书：先在「英语 → 背单词 → 我的词书」里下载一本，再回来点录屏演示；现在开始会自动跳过背单词那段。",
                     "仍然开始", C_PRIMARY, new Runnable() {
                         public void run() { demo().start(); }
                     });
