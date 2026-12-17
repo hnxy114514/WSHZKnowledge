@@ -88,18 +88,14 @@
 > MainActivity.java 14507 行，数据未变）
 > 复核时间：2026-12-16（v5.2.1 正式版 / build 396：5.2.1 测试线的全部改动转正——协议入口合并、update.apk 清理、
 > 列表符号「·」、表冠适配与设置页「表冠调整」、帧驱动平滑滚动 + 表冠震动；测试版已清空；数据未变）
-> 复核时间：2026-12-17（v5.2.2pre1：测试版设置新增「录屏演示」——设置滑到底点一下，约 60 秒自动走完
-> 首页 → 数学 / 诱导公式 → 问 AI（内置示例问答）→ 背单词 → 每日一句 → 搜索 → 首页，自动切页 + 模拟点击；
-> `DemoPlayer` 时间线用 Handler + ValueAnimator 滚动 + `performClick`，触摸 / 返回键可停；42 个 java、MainActivity.java 14591 行，数据未变）
-> 复核时间：2026-12-17（v5.2.2pre2：修「录屏演示」明明下载了词书却提示没下载——词书清单 / 当前词书是进背单词页才懒加载的，
-> 开 App 直接进设置点演示时 `curBook` 还是空的；入口先 `loadWordBooks()`，并自动选一本已下载的词书；
-> 下载完成时若当前词书缺失也自动切到新下载的；MainActivity.java 14608 行，数据未变）
 > 复核时间：2026-12-17（v5.2.2pre3：数据目录重构——知识库改成一科一个文件夹
 > `assets/data/<s>/subject.json` + `nodes.json`（`order.json` 仍在 data 根）；`build_authored.py` / `gen_cache.py` /
 > `check_data.py` / `loadData` 非缓存路径 / `CustomSubjects`（兼容旧 `custom/*.json`）/ `TestScreen` / `build.sh` 同步改；
 > 顺带修复 `gen_cache.py` 少写 features / aiTemplate、App 读缓存一直失败退回 JSON 的潜伏 bug；
 > 内容逐项一致（342 分组 / 1576 叶子 / 1918 编号）；发版脚本 `publish.py` 也补上了「删除的文件能同步到远端」和
 > 中文 / 空格路径的提交（`git status -z` + tree `sha=null`）；MainActivity.java 14610 行）
+> 复核时间：2026-12-17（v5.2.2pre4：按要求移除测试版的「录屏演示」（正式版从未包含），删除 `DemoPlayer` 及
+> MainActivity / AiChatScreen 里的演示钩子；回到 41 个 java、MainActivity.java 14510 行，数据和功能不变）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -152,7 +148,6 @@ WSHZKnowledge/
 │   │   │   ├── CustomSubjects.java      自定义科目目录扫描与解析（62 行）
 │   │   │   ├── ContentValidator.java    导入文件格式校验（67 行）
 │   │   │   ├── DevToolsScreen.java      开发者工具（导出诊断包等，199 行，仅测试版）
-│   │   │   ├── DemoPlayer.java          测试版「录屏演示」：约 60 秒自动走宣传流程（237 行，仅测试版入口）
 │   │   │   ├── SyncPolicy.java          同步清单的纯构造（49 行）
 │   │   │   ├── DictFiles.java           词书路径与 .prog 读写（37 行）
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
