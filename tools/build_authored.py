@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 tools/subjects/<科目>.py 的递归节点树合成为 App 用的分科数据（assets/data/*.json）。
+"""把 tools/subjects/<科目>.py 的递归节点树合成为 App 用的分科数据（assets/data/<s>/subject.json + nodes.json）。
 源文件只写内容：分组节点 = name + children，叶子 = name + body；层级可以任意深。
 编号 / 日期 / 星级由本脚本按层级路径自动生成，源文件不写。"""
 import json, os, importlib.util, sys, re, difflib
@@ -1112,18 +1112,28 @@ frac_n = apply_frac(ordered)
 hl_total, hl_miss = apply_highlights(ordered)
 id_g, id_i = assign_ids(ordered)
 
-# 分科输出：每个科目一个 json 文件 + order.json 索引（数据库分文件，UI 只读）
+# 分科输出：每科一个文件夹（subject.json 描述 + nodes.json 知识点树）+ order.json 索引
 data_dir = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data")
 data_dir = os.path.abspath(data_dir)
 if not os.path.isdir(data_dir):
     os.makedirs(data_dir)
 for s in ordered:
-    fp = os.path.join(data_dir, s["s"] + ".json")
-    with open(fp, "w", encoding="utf-8") as f:
-        # 不留任何缩进和空格：这是 App 的产物、没人手改，但每多一个空格都要在手表上多解析一会儿。
-        # 原来 indent=1 让文件里约 12% 是空白，去掉后体积和解析时间一起降。
-        json.dump({"v": DATA_VERSION, "subject": to_output_subject(s)},
+    subj = to_output_subject(s)
+    nodes = subj.pop("nodes")
+    sdir = os.path.join(data_dir, s["s"])
+    os.makedirs(sdir, exist_ok=True)
+    # 不留任何缩进和空格：这是 App 的产物、没人手改，但每多一个空格都要在手表上多解析一会儿。
+    # 原来 indent=1 让文件里约 12% 是空白，去掉后体积和解析时间一起降。
+    with open(os.path.join(sdir, "subject.json"), "w", encoding="utf-8") as f:
+        desc = {"v": DATA_VERSION}
+        desc.update(subj)            # s / name / features（有的话），与格式规范一致
+        json.dump(desc, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(sdir, "nodes.json"), "w", encoding="utf-8") as f:
+        json.dump({"v": DATA_VERSION, "nodes": nodes},
                   f, ensure_ascii=False, separators=(",", ":"))
+    old_fp = os.path.join(data_dir, s["s"] + ".json")
+    if os.path.exists(old_fp):
+        os.remove(old_fp)            # 旧的「每科一个文件」布局：迁移后清掉
 order_fp = os.path.join(data_dir, "order.json")
 with open(order_fp, "w", encoding="utf-8") as f:
     json.dump({"v": DATA_VERSION, "order": [{"s": s["s"], "name": s["name"]} for s in ordered]},
@@ -1136,7 +1146,7 @@ if os.path.exists(old_fp):
 
 n_group = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if not is_leaf(_n))
 n_item = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if is_leaf(_n))
-print("已生成分科数据 assets/data/（每科一文件 + order.json）")
+print("已生成分科数据 assets/data/<科目>/（subject.json + nodes.json）+ order.json")
 print("科目:", [s["name"] for s in ordered])
 print("分组数:", n_group, " 叶子数:", n_item)
 print("配图绑定:", img_total, " 分数化节数:", frac_n, " 人工标重点:", hl_total, "未匹配:", hl_miss)
@@ -1163,7 +1173,10 @@ try:
         _ver = _m.group(1)
 except Exception:
     pass
-if _ver:
+# version.json 是正式通道的兜底，只在正式版（versionName 不带 pre）时写；
+# 测试版写的是 beta.json（publish.py 管）。以前这里连 pre 也写，构建测试版时会把
+# 正式兜底号覆盖成 pre，所以加上这个判断。
+if _ver and "pre" not in _ver:
     with open(os.path.join(cloud_dir, "version.json"), "w", encoding="utf-8") as f:
         json.dump({"version": _ver, "tag": "v" + _ver}, f, ensure_ascii=False)
     print("版本标记:", os.path.join(cloud_dir, "version.json"), "->", _ver)

@@ -191,17 +191,24 @@ def released_at_least(token, base):
 
 
 def git_changed_files():
-    _, out = git("status", "--porcelain", "-uall")
+    # -z：文件名不转义（中文 / 空格路径拿到原样），删除（D）也一起列——远端树要用 sha=null 删掉
+    _, out = git("-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall")
     files = []
-    for ln in out.splitlines():
-        if not ln.strip():
+    toks = out.split("\0")
+    i = 0
+    while i < len(toks):
+        entry = toks[i]
+        i += 1
+        if len(entry) < 3:
             continue
-        path = ln[3:].strip().strip('"')
-        if " -> " in path:  # rename: 取新路径
-            path = path.split(" -> ")[-1]
+        xy = entry[:2]
+        path = entry[3:]
+        if "R" in xy or "C" in xy:
+            i += 1                   # rename/copy 的 -z 格式：目标路径后面还跟着原路径
         if not path or path.startswith(SKIP_PREFIX):
             continue
-        if not os.path.isfile(os.path.join(ROOT, path)):
+        full = os.path.join(ROOT, path)
+        if os.path.exists(full) and not os.path.isfile(full):
             continue
         files.append(path)
     return files
@@ -214,12 +221,18 @@ def api_commit(token, files, message):
     base_tree = commit["tree"]["sha"]
     entries = []
     for f in files:
+        if not os.path.isfile(os.path.join(ROOT, f)):
+            # 删除：Git Data API 里用 sha=null 表示从树里去掉（git_changed_files 会把 D 也列进来）
+            entries.append({"path": f, "mode": "100644", "type": "blob", "sha": None})
+            continue
         raw = io.open(os.path.join(ROOT, f), "rb").read()
         b = api("POST", "/repos/%s/git/blobs" % REPO,
                 {"content": base64.b64encode(raw).decode(), "encoding": "base64"}, token=token)
         entries.append({"path": f, "mode": "100644", "type": "blob", "sha": b["sha"]})
     tree = api("POST", "/repos/%s/git/trees" % REPO,
                {"base_tree": base_tree, "tree": entries}, token=token)
+    if "sha" not in tree:
+        raise Fail("建 tree 失败: %s" % str(tree)[:400])
     cm = api("POST", "/repos/%s/git/commits" % REPO,
              {"message": message, "tree": tree["sha"], "parents": [parent]}, token=token)
     api("PATCH", "/repos/%s/git/refs/heads/main" % REPO,
@@ -380,8 +393,12 @@ def main():
     files = git_changed_files()
     if not files:
         raise Fail("没有需要提交的文件")
-    git("add", "--", *files)
-    git("commit", "-m", "发布 %s" % new_ver)
+    code, out = git("add", "--", *files)
+    if code != 0:
+        raise Fail("git add 失败:\n%s" % out[-800:])
+    code, out = git("commit", "-m", "发布 %s" % new_ver)
+    if code != 0:
+        raise Fail("git commit 失败:\n%s" % out[-800:])
     print("== 提交代码（API）==")
     sha = api_commit(token, files, "发布 %s：%s" % (new_ver, notes[0]))
     print("  commit", sha)

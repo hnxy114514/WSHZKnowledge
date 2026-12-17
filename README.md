@@ -94,6 +94,11 @@
 > 复核时间：2026-12-17（v5.2.2pre2：修「录屏演示」明明下载了词书却提示没下载——词书清单 / 当前词书是进背单词页才懒加载的，
 > 开 App 直接进设置点演示时 `curBook` 还是空的；入口先 `loadWordBooks()`，并自动选一本已下载的词书；
 > 下载完成时若当前词书缺失也自动切到新下载的；MainActivity.java 14608 行，数据未变）
+> 复核时间：2026-12-17（v5.2.2pre3：数据目录重构——知识库改成一科一个文件夹
+> `assets/data/<s>/subject.json` + `nodes.json`（`order.json` 仍在 data 根）；`build_authored.py` / `gen_cache.py` /
+> `check_data.py` / `loadData` 非缓存路径 / `CustomSubjects`（兼容旧 `custom/*.json`）/ `TestScreen` / `build.sh` 同步改；
+> 顺带修复 `gen_cache.py` 少写 features / aiTemplate、App 读缓存一直失败退回 JSON 的潜伏 bug；
+> 内容逐项一致（342 分组 / 1576 叶子 / 1918 编号），MainActivity.java 14610 行）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -153,7 +158,7 @@ WSHZKnowledge/
 │   │   │   ├── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   │   └── EquationParser.java      行内公式/上下标的纯解析（171 行）
 │   │   ├── assets/
-│   │   │   ├── data/                    九科知识库 JSON（构建时自动生成，勿手改）
+│   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改）
 │   │   │   ├── kb_cache.bin             九科知识库的预编译缓存（gen_cache.py 生成，启动优先读它）
 │   │   │   ├── dict_books.json          81 本词书的清单（id / 名称 / 词数 / 大小 / 文件名）
 │   │   │   ├── word_pics.txt            助记图索引（词头 → 图床相对路径，1162 条）
@@ -169,8 +174,8 @@ WSHZKnowledge/
 │   │   ├── physics.py / chem.py / bio.py /
 │   │   ├── politics.py / history.py / geography.py
 │   │   └── （语文的必背 60 篇、作文素材已整块内联在 chinese.py；旧的 ext_*.py 归档在 tools/legacy/）
-│   ├── build_authored.py               构建数据：递归 TREE → assets/data/nodes（含去重、分数化、定稿、编号 v3）
-│   ├── gen_cache.py                    把 assets/data/*.json 预编译成 assets/kb_cache.bin（每次构建必跑）
+│   ├── build_authored.py               构建数据：递归 TREE → assets/data/<s>/subject.json + nodes.json + order.json（含去重、分数化、定稿、编号 v3）
+│   ├── gen_cache.py                    把 assets/data/<s>/subject.json + nodes.json 预编译成 assets/kb_cache.bin（每次构建必跑）
 │   ├── gen_books.py                    由词书清单生成 assets/dict_books.json（书名 / 词数 / 大小）
 │   ├── merge_books.py                  合并 / 重命名词书 zip，统一成 `<id>.zip`
 │   ├── gen_pics.py                     由助记图源数据生成 assets/word_pics.txt（词头 → 相对路径）
@@ -232,7 +237,7 @@ tools/subjects/*.py  （九科递归节点树，人工维护，只写内容不�
     4.3 作文素材（人物 60 / 语段 60 / 每日一句）。v3.12.0 起不再外挂 ext_*.py
         │  build_authored.py（唯一格式；源文件里不写 id / 日期 / star）
         ▼
-app/src/main/assets/data/*.json  （每科一份 nodes 递归树，构建时生成）
+app/src/main/assets/data/<s>/subject.json + nodes.json  （每科一个文件夹：描述 + nodes 递归树，构建时生成）
         │  打包进 APK
         ▼
 App 启动时在子线程用 parseSubject 递归解析，主线程先显示开屏；主界面用「导航栈 + 通用列表页」渲染
@@ -295,7 +300,7 @@ tools/subjects/*.py 的叶子节点带 "extra" 字段（放在 body 同级）：
       ]}]
         │  build_authored.py 的 to_extra_block 逐行过 latexify，文案一个字不改
         ▼
-assets/data/*.json 的叶子带 "extra" 数组
+assets/data/<s>/nodes.json 的叶子带 "extra" 数组
         │  App parseNode 解析进 Node.extras
         ▼
 列表行标题后带「（mark）」短标记（例/译，来自数据；mark 为空就没有）；
@@ -376,7 +381,7 @@ TREE = [
 - 有 `children` = 分组节点，否则 = 叶子知识点；**层级随便套几层**，UI 自动识别，不用改代码。
 - 源文件只写内容：`id` / `d` / `star` / 日期都由 `build_authored.py` 生成，**不要手写编号**。
 - 想加一整块新内容：往 `TREE` 里加一个分组节点即可；想再分一层，给它套一层 `children`。
-- 改完跑 `python tools/build_authored.py` 重新生成 `assets/data/*.json`，再构建 APK。
+- 改完跑 `python tools/build_authored.py` 重新生成 `assets/data/<s>/subject.json + nodes.json`，再构建 APK。
 
 
 ### 2. 修改 / 新增配图
@@ -508,7 +513,7 @@ python gen_all.py                           # 需要全部重生成时跑这个
 第 5 批抽查又删了 3 条（诗歌意象的把握／烃的分类／国际关系与外交政策），目前表里剩 20 条。
 **改正文前先确认标题不在 `BODY_OVERRIDES` 里**；若在，先删表里的条目再改源文件。
 收尾不能只信 `check_data`（它只校验结构，不比对正文），还要从生成的
-`assets/data/*.json`（最好直接从 APK 里读）抽查几条新正文确实在。
+`assets/data/<s>/nodes.json`（最好直接从 APK 里读）抽查几条新正文确实在。
 
 ---
 
@@ -534,11 +539,11 @@ KS_PASS=你的签名密码 bash scripts/build.sh
 
 - **数据源没变就跳过生成**（`build.sh` 第 1 步）：按「9 个科目文件 + `build_authored.py` + `ids.json`」的
   内容哈希做指纹（不看 mtime，git 切分支会改 mtime），与上次成功的比对，相同就跳过，
-  省掉固定 75 秒。产物少于 10 个 JSON 时强制重跑。改 Java、改文档时收益最大。
+  省掉固定 75 秒。产物少于 9 个 subject.json 时强制重跑。改 Java、改文档时收益最大。
 - **去重剪枝**（`build_authored.py` 的 `_sim_cached`）：原来是全库两两跑 `difflib`（16 万次、73 秒）。
   先用 ratio 的严格上界（长度上界 + 字符多重集交集上界，阈值 0.62）剪掉不可能命中的对子，
   判定结果与直接算完全一致（实测 10 个产物文件 md5 逐个相同）。这一步把 75 秒压到 1.5 秒。
-- **产物不写空白**（v3.12.8）：`assets/data/*.json` 改成 `separators=(",", ":")` 输出，一行到底。
+- **产物不写空白**（v3.12.8）：`assets/data/<s>/subject.json + nodes.json` 用 `separators=(",", ":")` 输出，一行到底。
   原来 `indent=1` 让文件里约 27% 是空格和换行，去掉后九个文件 2.02 MB → 1.47 MB，
   手表上的解析时间同比减少。这些文件是产物、没人手改，可读性不重要。
 
@@ -796,7 +801,7 @@ enterApp()：buildUi() 建主界面（setContentView 换掉开屏）→ 定首�
 
 - **主线程不干重活**：九科 JSON（1918 节点）全在子线程解析；`loadData` / `loadMarks` / `loadOrderKeys`
   只写内存字段、不碰任何 View，所以可以安全地放在子线程。
-- **启动读预编译缓存**（v3.12.8）：`tools/gen_cache.py` 在构建时把 `assets/data/*.json` 预编译成
+- **启动读预编译缓存**（v3.12.8）：`tools/gen_cache.py` 在构建时把 `assets/data/<s>/subject.json + nodes.json` 预编译成
   `assets/kb_cache.bin`（1.35 MB，固定顺序的 int/str，格式见脚本头部注释），App 启动先读它、直接建 Node，
   跳过 JSON 词法分析。读失败、versionCode 不匹配都回退 JSON（最坏只是慢，不会崩）——
   解析成功后还会往 `filesDir` 落一份同样的缓存，下次连 assets 都不用开。

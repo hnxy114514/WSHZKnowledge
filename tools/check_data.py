@@ -124,7 +124,11 @@ def norm(t):
     t = re.sub(r'[{}$\\^*\s，。、（）()·:：;；,.\-—－_]', '', t)
     return t.lower()
 
-files = sorted(f for f in os.listdir(DATA) if f.endswith('.json'))
+order_list = []
+try:
+    order_list = json.load(open(os.path.join(DATA, "order.json"), encoding="utf-8")).get("order") or []
+except Exception as e:
+    add('order.json 读不了', str(e))
 all_ids = {}
 all_titles = collections.defaultdict(list)   # 科目|归一化标题 -> [(父路径, 标题)]
 groups = 0
@@ -250,15 +254,37 @@ def walk(nodes, subj, path):
                             pos = k + len(plain)
 
 
-for fn in files:
-    subj = fn[:-5]
-    if subj in ('order', 'daily'):
+if not order_list:
+    add('科目清单为空', 'assets/data/order.json 里没有 order')
+for oe in order_list:
+    subj = (oe or {}).get('s', '')
+    if not subj:
+        add('order.json 条目缺 s', repr(oe))
         continue
-    d = json.load(open(os.path.join(DATA, fn), encoding='utf-8'))
-    d = d.get('subject') or d
-    nodes = d.get('nodes')
+    ddir = os.path.join(DATA, subj)
+    sfp = os.path.join(ddir, 'subject.json')
+    nfp = os.path.join(ddir, 'nodes.json')
+    if not os.path.isfile(sfp):
+        add('缺 subject.json', '%s（%s）' % (subj, sfp))
+        continue
+    if not os.path.isfile(nfp):
+        add('缺 nodes.json', '%s（%s）' % (subj, nfp))
+        continue
+    try:
+        so = json.load(open(sfp, encoding='utf-8'))
+        nd = json.load(open(nfp, encoding='utf-8'))
+    except Exception as e:
+        add('数据不是合法 JSON', '%s：%s' % (subj, e))
+        continue
+    if so.get('s') != subj:
+        add('subject.json 的 s 与目录名不一致', '%s：%s' % (subj, so.get('s')))
+    if not (so.get('name') or '').strip():
+        add('subject.json 缺 name', subj)
+    if oe.get('name') and so.get('name') and oe.get('name') != so.get('name'):
+        add('order.json 与 subject.json 的 name 不一致', '%s：%s / %s' % (subj, oe.get('name'), so.get('name')))
+    nodes = nd.get('nodes')
     if nodes is None:
-        add('数据格式不对', '%s：没有 nodes 字段（是不是还留着旧的三层格式？）' % subj)
+        add('数据格式不对', '%s：nodes.json 没有 nodes 字段' % subj)
         continue
     walk(nodes, subj, [])
 

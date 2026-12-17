@@ -50,8 +50,8 @@ for f in files:
 print(h.hexdigest())
 PY
 )
-DATA_COUNT=$(ls "$PROJ"/app/src/main/assets/data/*.json 2>/dev/null | wc -l)
-if [ -f "$DATA_STAMP" ] && [ "$(cat "$DATA_STAMP")" = "$DATA_SIG" ] && [ "$DATA_COUNT" -ge 10 ]; then
+DATA_COUNT=$(find "$PROJ/app/src/main/assets/data" -mindepth 2 -maxdepth 2 -name 'subject.json' 2>/dev/null | wc -l)
+if [ -f "$DATA_STAMP" ] && [ "$(cat "$DATA_STAMP")" = "$DATA_SIG" ] && [ "$DATA_COUNT" -ge 9 ]; then
     echo "   数据源没变，跳过生成（约省 75 秒）"
 else
     python build_authored.py

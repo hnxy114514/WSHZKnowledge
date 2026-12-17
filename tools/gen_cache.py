@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 assets/data/*.json 预编译成 App 直接读的二进制缓存（assets/kb_cache.bin）。
+"""把 assets/data/<s>/subject.json + nodes.json 预编译成 App 直接读的二进制缓存（assets/kb_cache.bin）。
 
 为什么要有这个：手表上解析 1.47 MB JSON 要 2.6 秒（org.json 是主要开销），
 而建 1914 个 Node 对象只要几百毫秒。把「词法分析」这一步挪到构建期，
@@ -9,7 +9,7 @@ App 启动时直接按固定顺序读二进制、建对象，首次安装也能�
     int32 magic = 0x485a4b32 ("HZK2")
     int32 versionCode          # 与 APK 一致；不一致时 App 自动作废走 JSON
     int32 subjectCount
-    每个科目: str key, str name, int32 rootCount, node*
+    每个科目: str key, str name, int32 featureCount, feature*, str aiTemplate, int32 rootCount, node*
     node: str id, str name, byte flag(1=叶子/0=分组)
         叶子: str body, str daily, int32 star, str img, str d, int32 blockCount, block*
               block: str name, str unit, str mark, int32 itemCount, item*
@@ -112,10 +112,17 @@ def main():
         w_int(out, ver)
         w_int(out, len(order))
         for o in order:
-            sub = json.load(open(os.path.join(DATA, o['s'] + '.json'), encoding='utf-8'))['subject']
+            sdir = os.path.join(DATA, o['s'])
+            sub = json.load(open(os.path.join(sdir, 'subject.json'), encoding='utf-8'))
+            nodes = json.load(open(os.path.join(sdir, 'nodes.json'), encoding='utf-8'))
             w_str(out, o['s'])
-            w_str(out, o.get('name', o['s']))
-            roots = sub.get('nodes', []) or []
+            w_str(out, sub.get('name', o.get('name', o['s'])))
+            feats = sub.get('features') or []
+            w_int(out, len(feats))
+            for ft in feats:
+                w_str(out, ft)
+            w_str(out, sub.get('aiTemplate', '') or '')
+            roots = nodes.get('nodes', []) or []
             w_int(out, len(roots))
             for n in roots:
                 w_node(out, n)

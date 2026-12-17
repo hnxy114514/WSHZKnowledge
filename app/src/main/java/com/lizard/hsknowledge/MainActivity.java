@@ -1030,7 +1030,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("subject_order", TextUtils.join(",", orderKeys)).apply();
     }
 
-    // ================= 数据加载（每科一个文件 + order.json 索引） =================
+    // ================= 数据加载（每科一个文件夹 + order.json 索引） =================
     private JSONObject readJsonAsset(String path) throws Exception {
         InputStream is = getAssets().open(path);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -1427,9 +1427,11 @@ public class MainActivity extends Activity {
                     JSONObject oe = orderArr.getJSONObject(i);
                     String key = oe.optString("s", "");
                     String name = oe.optString("name", key);
-                    JSONObject subjFile = readJsonAsset("data/" + key + ".json");
-                    JSONObject so = subjFile.optJSONObject("subject");
-                    if (so == null) continue;
+                    JSONObject so = readJsonAsset("data/" + key + "/subject.json");
+                    JSONObject nodesFile = readJsonAsset("data/" + key + "/nodes.json");
+                    JSONArray ns = nodesFile.optJSONArray("nodes");
+                    if (ns == null) continue;
+                    so.put("nodes", ns);
                     so.put("s", key);
                     so.put("name", name);
                     Subject s = parseSubject(so, nodeById);

@@ -353,17 +353,17 @@ final class TestScreen {
             if ("E001".equals(code)) {
                 String[] list = a.getAssets().list("data");
                 int ok = 0, total = 0;
-                for (String f : list) {
-                    if (!f.endsWith(".json") || "order.json".equals(f) || "daily.json".equals(f)) continue;
+                if (list != null) for (String f : list) {
+                    if (f.endsWith(".json")) continue;      // order.json
                     total++;
                     try {
-                        JSONObject d = readAssetJson("data/" + f);
-                        JSONObject subj = d.optJSONObject("subject");
-                        if (subj != null && subj.optJSONArray("nodes") != null
-                                && subj.optJSONArray("nodes").length() > 0) ok++;
+                        JSONObject so = readAssetJson("data/" + f + "/subject.json");
+                        JSONObject nd = readAssetJson("data/" + f + "/nodes.json");
+                        JSONArray ns = nd.optJSONArray("nodes");
+                        if (f.equals(so.optString("s", "")) && ns != null && ns.length() > 0) ok++;
                     } catch (Throwable ignored) { }
                 }
-                if (total == 0) return "失败：assets/data 下没有科目 JSON";
+                if (total == 0) return "失败：assets/data 下没有科目目录";
                 if (ok < total) return "失败：只有 " + ok + "/" + total + " 个科目有节点";
                 return "通过：" + ok + " 个科目";
             } else if ("E002".equals(code)) {
@@ -449,20 +449,18 @@ final class TestScreen {
                     return "失败：正式通道应取新版";
                 return "通过：更新选版正确";
             } else if ("E016".equals(code)) {
-                JSONObject en = readAssetJson("data/english.json");
-                JSONObject subj = en.optJSONObject("subject");
-                JSONArray feats = subj == null ? null : subj.optJSONArray("features");
+                JSONObject subj = readAssetJson("data/english/subject.json");
+                JSONArray feats = subj.optJSONArray("features");
                 boolean ok = false;
                 if (feats != null) {
                     for (int i = 0; i < feats.length(); i++)
                         if ("wordbook".equals(feats.optString(i))) ok = true;
                 }
-                if (!ok) return "失败：english.json 没声明 wordbook 按钮";
+                if (!ok) return "失败：english/subject.json 没声明 wordbook 按钮";
                 return "通过：英语按钮已声明";
             } else if ("E017".equals(code)) {
-                JSONObject d = readAssetJson("data/chinese.json");
-                JSONObject subj = d.optJSONObject("subject");
-                JSONObject found = findNode(subj == null ? null : subj.optJSONArray("nodes"), "CH-04-03-03");
+                JSONObject d = readAssetJson("data/chinese/nodes.json");
+                JSONObject found = findNode(d.optJSONArray("nodes"), "CH-04-03-03");
                 if (found == null) return "失败：语文树里没有每日一句节点";
                 JSONArray kids = found.optJSONArray("children");
                 if (kids == null || kids.length() == 0) return "失败：每日一句节点没有入口";

@@ -77,7 +77,7 @@ python tools/legacy/hl_kit.py apply  <科目key> [--write]    # 把标注结果�
 
 **坑（这是归档的真正原因）**：这三份文件长得像数据源，`apply_trans.py` 甚至还能正常跑完并打印
 「已写入 N 篇」，但 `build_authored.py` 只按 9 个科目名取源、`chinese.py` 也不加载它们，
-所以**App 里不会有任何变化**，而 `check_data.py` 读的是 `assets/data/*.json`，同样不会报错。
+所以**App 里不会有任何变化**，而 `check_data.py` 读的是 `assets/data/<s>/nodes.json`，同样不会报错。
 照着旧文档补译文，就是「写完、校验通过、装上一看没变」。
 改语文内容只认 `tools/subjects/chinese.py`。
 
