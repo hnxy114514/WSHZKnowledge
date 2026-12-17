@@ -1350,6 +1350,43 @@ final class AiChatScreen {
         a.toast("已清空");
     }
 
+    /** 录屏演示专用：直接显示一条用户提问（不走网络；把未发送的引用条收掉）。 */
+    void demoInjectQuestion(String q) {
+        if (aiChatInner == null) return;
+        ChatMsg u = new ChatMsg("user");
+        u.content = q == null ? "" : q;
+        u.apiText = u.content;
+        chatMsgs.add(u);
+        a.aiPendingContext = null;
+        chatScrollTopOnRender = true;
+        renderAiChat();
+    }
+
+    /** 录屏演示专用：直接显示一条完整回答（不联网、不写历史）。 */
+    void demoInjectReply(String answer) {
+        if (aiChatInner == null) return;
+        ChatMsg m = new ChatMsg("assistant");
+        m.content = answer == null ? "" : answer;
+        chatMsgs.add(m);
+        chatScrollTopOnRender = true;
+        renderAiChat();
+    }
+
+    /** 录屏演示结束：丢掉演示消息，恢复主对话（之前的主对话在 beginRefSession 时已存盘）。 */
+    void demoCleanup() {
+        chatMsgs.clear();
+        chatRefLabel = "";
+        refCtx = null;
+        a.aiPendingContext = null;
+        chatBusy = false;
+        chatStopFlag = false;
+        chatDirty = false;
+        if (aiChatInner != null) {
+            loadChatHistory();
+            renderAiChat();
+        }
+    }
+
     /** 从引用页进来：先把上一段对话存好，再开一段新会话（不与主对话混在一起）。 */
     void beginRefSession(String label) {
         saveCurrentChat();

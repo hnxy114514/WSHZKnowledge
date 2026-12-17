@@ -498,6 +498,8 @@ public class MainActivity extends Activity {
     // 表冠调整（设置页的子页）
     private LinearLayout crownScreen, crownInner;
     private ScrollView crownScroll;
+    // 测试版：录屏演示（设置页「录屏演示」按钮，自动走一遍宣传脚本）
+    private DemoPlayer demoPlayer;
     // 表冠平滑滚动（帧驱动）：事件只累加目标位置，每帧向目标靠拢；连续事件不打断动画，
     // 解决「一格一跳」和 smoothScrollBy 互相打断造成的卡顿。
     private ScrollView crownAnimView;
@@ -5117,7 +5119,7 @@ public class MainActivity extends Activity {
     }
 
     /** 页面 → 它的滚动容器（只有普通 ScrollView 页；列表页由 SvList 自己管）。 */
-    private ScrollView scrollOf(int s) {
+    ScrollView scrollOf(int s) {
         switch (s) {
             case S_DETAIL: return detailScroll;
             case S_EXTRA: return extraScroll;
@@ -8327,6 +8329,14 @@ public class MainActivity extends Activity {
         refreshRouteHint();
         // 测试版专用：自检入口（正式版不显示）。测试是通用的，不放背单词设置里。
         if (appVersion().indexOf("pre") >= 0) {
+            settingsInner.addView(settingsEntry("录屏演示", "ic_settings", C_PRIMARY, false,
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            vibrate();
+                            startScreenDemo();
+                        }
+                    }), topGap(8));
+            settingsInner.addView(settingsHint("自动演示约 60 秒（九科 / 问 AI / 背单词 / 每日一句 / 搜索），开录屏后点这里；问 AI 用内置示例对话。", true), wrap());
             settingsInner.addView(settingsEntry("快速测试", "ic_settings", C_PRIMARY, false,
                     new View.OnClickListener() {
                         public void onClick(View v) {
@@ -9021,7 +9031,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private SvList svOf(int s) {
+    SvList svOf(int s) {
         switch (s) {
             case S_SUBJECT: return subjectList;
             case S_NODE: return nodeList;
@@ -9049,6 +9059,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (demoPlayer != null) demoPlayer.stopSilently();
         log("APP", "onDestroy");
         dismissCodeDialog();
         dismissUpdateDialog();
@@ -9076,6 +9087,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (demoPlayer != null && demoPlayer.isRunning()) { demoPlayer.stopByUser(); return; }
         if (fullscreenView != null) { closeFullscreen(); return; }
         if (screen == S_SUBJECT) { super.onBackPressed(); return; }
         handleBack();
@@ -9194,6 +9206,12 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // 演示中用户碰屏幕就停下（这一下触摸不再传给界面），避免自动操作和手抢
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN
+                && demoPlayer != null && demoPlayer.isRunning()) {
+            demoPlayer.stopByUser();
+            return true;
+        }
         // 手指一碰屏幕就停掉表冠还没滚完的动画，免得和手滑打架
         if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) crownScrollStop();
         // 问 AI 页的双指手势优先（仅圆屏手表）：从第二指按下到最后一指抬起期间事件全部由这里处理，
@@ -9421,7 +9439,7 @@ public class MainActivity extends Activity {
                 && y >= loc[1] && y <= loc[1] + v.getHeight();
     }
 
-    private View currentScreenView() {
+    View currentScreenView() {
         switch (screen) {
             case S_NODE: return nodeScreen;
             case S_DETAIL: return detailScreen;
@@ -11505,6 +11523,72 @@ public class MainActivity extends Activity {
         WordDayStats.markReviewed(this, curBook.id, idx);
     }
 
+    // ================= 测试版：录屏演示 =================
+
+    /** 「录屏演示」入口（仅测试版设置页显示）：先确认词书，没有也能开始（背单词段自动跳过）。 */
+    private void startScreenDemo() {
+        if (curBook == null || !bookDownloaded(curBook)) {
+            confirmAction("还没下载词书",
+                    "背单词那段需要先在「英语 → 背单词」里下载一本词书，否则会自动跳过。",
+                    "仍然开始", C_PRIMARY, new Runnable() {
+                        public void run() { demo().start(); }
+                    });
+            return;
+        }
+        demo().start();
+    }
+
+    private DemoPlayer demo() {
+        if (demoPlayer == null) demoPlayer = new DemoPlayer(this);
+        return demoPlayer;
+    }
+
+    /** 演示用：按科目 key 打开顶层列表（如 math）。 */
+    boolean demoOpenSubjectByKey(String key) {
+        Subject su = subjectMap.get(key);
+        if (su == null) return false;
+        openSubject(su);
+        return true;
+    }
+
+    /** 演示用：在当前节点列表里按标题打开节点（分组 / 叶子都走真实 openNode）。 */
+    boolean demoOpenChild(String name) {
+        if (name == null) return false;
+        for (Node n : currentNodes()) {
+            if (name.equals(n.name)) {
+                openNode(n);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 演示用：直接进每日一句的某类（phil 哲思美句 / poem 古诗文）。 */
+    void demoOpenDailyKind(String kind, String name) {
+        Node n = new Node();
+        n.name = name == null ? "" : name;
+        n.daily = kind;
+        openDaily(n, S_SUBJECT);
+    }
+
+    /** 演示用：设置全局搜索关键词（触发搜索）。 */
+    void demoSetSearchText(String q) {
+        if (gSearchBox == null) return;
+        gSearchBox.setText(q == null ? "" : q);
+        gSearchBox.setSelection(gSearchBox.getText().length());
+    }
+
+    /** 演示用：首页阶段就把每日一句预取起来，到点有句子。 */
+    void demoPrefetchDaily() {
+        checkDailyForToday();
+    }
+
+    /** 演示结束 / 被用户打断：清掉演示用的临时状态（AI 示例对话、搜索框）。 */
+    void demoCleanupState() {
+        aiChatScreenObj().demoCleanup();
+        if (gSearchBox != null && gSearchBox.getText().length() > 0) demoSetSearchText("");
+    }
+
     LinearLayout testScreen;
     private TestScreen testScreenObj;
     TestScreen testScreenObj() {
@@ -11617,7 +11701,7 @@ public class MainActivity extends Activity {
 
     private AiChatScreen aiChatObj;
 
-    private AiChatScreen aiChatScreenObj() {
+    AiChatScreen aiChatScreenObj() {
         if (aiChatObj == null) aiChatObj = new AiChatScreen(this);
         return aiChatObj;
     }
