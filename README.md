@@ -98,7 +98,8 @@
 > `assets/data/<s>/subject.json` + `nodes.json`（`order.json` 仍在 data 根）；`build_authored.py` / `gen_cache.py` /
 > `check_data.py` / `loadData` 非缓存路径 / `CustomSubjects`（兼容旧 `custom/*.json`）/ `TestScreen` / `build.sh` 同步改；
 > 顺带修复 `gen_cache.py` 少写 features / aiTemplate、App 读缓存一直失败退回 JSON 的潜伏 bug；
-> 内容逐项一致（342 分组 / 1576 叶子 / 1918 编号），MainActivity.java 14610 行）
+> 内容逐项一致（342 分组 / 1576 叶子 / 1918 编号）；发版脚本 `publish.py` 也补上了「删除的文件能同步到远端」和
+> 中文 / 空格路径的提交（`git status -z` + tree `sha=null`）；MainActivity.java 14610 行）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -563,7 +564,8 @@ python scripts/publish.py --dry-run --pre --note "试算"            # 只算版
 2. 写回 manifest，并在 `changelog.json` 顶部插入本版条目；
 3. 跑 `scripts/build.sh` 构建；
 4. `aapt2 dump badging` 核对本地包的 versionName / versionCode；
-5. 用 GitHub Git Data API 提交代码（不走 git 传输，避开代理；只提交改动过的文件，**不是** `git add -A`）；
+5. 用 GitHub Git Data API 提交代码（不走 git 传输，避开代理；只提交改动过的文件，**不是** `git add -A`；
+   删除的文件也会从远端树里删掉，中文 / 空格路径也能提交）；
 6. 建 tag → 建 Release → 上传 APK；
 7. 写 `cloud/beta.json`（测试版）/ 额外写 `cloud/version.json`（正式版）；
 8. 清理旧预发布：测试版删同线旧 `preN`，正式版删全部预发布（**只删 Release，tag 保留**）；
