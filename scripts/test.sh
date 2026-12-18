@@ -34,7 +34,7 @@ echo "== 编译 =="
   "$SRC/WordProgress.java" "$SRC/WordDayStats.java" "$SRC/WordSession.java" \
   "$SRC/Semver.java" "$SRC/ReviewQueue.java" "$SRC/Rhythm.java" "$SRC/UpdatePolicy.java" \
   "$SRC/SyncPolicy.java" "$SRC/DictFiles.java" "$SRC/ContentValidator.java" \
-  "$SRC/EquationParser.java" "$SRC/Eta.java" "$SRC/RoundState.java" \
+  "$SRC/EquationParser.java" "$SRC/LatexNorm.java" "$SRC/Eta.java" "$SRC/RoundState.java" \
   "$SRC/AiClient.java" "$SRC/AiContext.java" "$SRC/AiScene.java" \
   "$SRC/LegalGate.java" "$SRC/AboutInfo.java" "$SRC/CrownScroll.java" \
   tools/tests/*.java
@@ -45,7 +45,7 @@ fi
 
 FAIL=0
 ABSOUT="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
-for t in SemverTest ReviewQueueTest RhythmTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest AboutInfoTest CrownScrollTest; do
+for t in SemverTest ReviewQueueTest RhythmTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest LatexNormTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest AboutInfoTest CrownScrollTest; do
   echo "== $t =="
   "$JAVA" -cp "$ABSOUT;$JAR;$AND" "com.lizard.hsknowledge.$t"
   if [ $? -ne 0 ]; then FAIL=1; fi

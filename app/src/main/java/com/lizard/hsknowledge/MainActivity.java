@@ -230,6 +230,19 @@ public class MainActivity extends Activity {
             pathCache = TextUtils.join(" › ", seg);
             return pathCache;
         }
+
+        private String searchNameCache, searchBodyCache;
+
+        /** 搜索用的归一化标题/正文（P2-C）：命令→符号、去格式并转小写；第一次用时算，之后复用。 */
+        String searchName() {
+            if (searchNameCache == null) searchNameCache = LatexNorm.norm(name);
+            return searchNameCache;
+        }
+
+        String searchBody() {
+            if (searchBodyCache == null) searchBodyCache = LatexNorm.norm(body());
+            return searchBodyCache;
+        }
     }
     static class Subject {
         String key, name;
@@ -6566,15 +6579,16 @@ public class MainActivity extends Activity {
     /** 真正把当前层的节点绑到列表；renderNodes 与 refreshNodes 共用。 */
     private void bindNodes() {
         String q = itemSearchBox.getText().toString().trim();
+        String qn = LatexNorm.norm(q);
         shownNodes.clear();
         for (Node n : currentNodes()) {
-            if (q.length() == 0) { shownNodes.add(n); continue; }
-            if (n.name.contains(q)) { shownNodes.add(n); continue; }
+            if (q.length() == 0 || qn.length() == 0) { shownNodes.add(n); continue; }
+            if (n.searchName().contains(qn)) { shownNodes.add(n); continue; }
             if (n.isLeaf()) {
-                if (n.body().contains(q)) shownNodes.add(n);
+                if (n.searchBody().contains(qn)) shownNodes.add(n);
             } else {
                 // 分组：名字没命中时，若它的后代有命中的也列出来
-                if (subtreeMatches(n, q)) shownNodes.add(n);
+                if (subtreeMatches(n, qn)) shownNodes.add(n);
             }
         }
         nodeList.bind(currentPath() + "|" + q, new RowSource() {
@@ -6583,12 +6597,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    private boolean subtreeMatches(Node n, String q) {
+    private boolean subtreeMatches(Node n, String qn) {
         for (Node c : n.children) {
-            if (c.name.contains(q)) return true;
+            if (c.searchName().contains(qn)) return true;
             if (c.isLeaf()) {
-                if (c.body().contains(q)) return true;
-            } else if (subtreeMatches(c, q)) return true;
+                if (c.searchBody().contains(qn)) return true;
+            } else if (subtreeMatches(c, qn)) return true;
         }
         return false;
     }
@@ -6606,18 +6620,18 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        String ql = q.toLowerCase();
+        String ql = LatexNorm.norm(q);
+        if (ql.length() == 0) ql = "\u0000";      // 只有格式符的查询，当作搜不到
         // 先扫分组：章节标题本身也要能搜到（以前索引里只有叶子，分组永远搜不出来）。
         // 分组只列它自己，不把它下面的知识点一起铺出来——不然搜「古诗文」会刷出上百条。
         for (Node n : allGroups) {
-            if (!n.name.toLowerCase().contains(ql)) continue;
+            if (!n.searchName().contains(ql)) continue;
             groupTotal++;
             if (searchHits.size() < HIT_LIMIT) searchHits.add(n);
         }
         int leafTotal = 0;
         for (Node n : allHits) {
-            String blob = (n.name + " " + n.body()).toLowerCase();
-            if (!blob.contains(ql)) continue;
+            if (!n.searchName().contains(ql) && !n.searchBody().contains(ql)) continue;
             leafTotal++;
             if (searchHits.size() < HIT_LIMIT) searchHits.add(n);
         }
@@ -7237,6 +7251,7 @@ public class MainActivity extends Activity {
     private static final HashMap<String, String> LX_ACC = new HashMap<String, String>();
     private static final HashMap<String, String> LX_WRAP = new HashMap<String, String>();
     static {
+        // 符号 / 函数映射；LatexNorm.SYM 是搜索用的同一份（P2-C），加命令时两处一起补。
         String[] pairs = {
             "alpha","α","beta","β","gamma","γ","Gamma","Γ","delta","δ","Delta","Δ",
             "epsilon","ε","varepsilon","ε","zeta","ζ","eta","η","theta","θ","Theta","Θ",
