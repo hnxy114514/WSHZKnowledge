@@ -44,7 +44,8 @@ GREEK_CHARS = set("αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖ�
 UNI_OPERATORS = "×÷≤≥≠±∓"
 BARE_FUNC_RE = re.compile(
     r"(?<![\\A-Za-z])(arcsin|arccos|arctan|sin|cos|tan|cot|sec|csc|log|ln|lg|lim|exp|max|min|sup|inf|det|gcd)(?![A-Za-z])")
-STRICT_LATEX = False
+# P2-B 数据迁移已完成（Unicode 希腊字母 / ×÷≤≥≠±∓ / 裸函数名 → LaTeX 命令），转严格检查
+STRICT_LATEX = True
 latex_stats = collections.OrderedDict()
 def note_latex(kind, where, snip):
     ent = latex_stats.setdefault(kind, [0, []])

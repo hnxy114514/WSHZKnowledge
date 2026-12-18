@@ -7418,7 +7418,13 @@ public class MainActivity extends Activity {
                 continue;
             }
             String sym = LX.get(cmd);
-            if (sym != null) { out.append(sym); i = k; continue; }
+            if (sym != null) {
+                out.append(sym);
+                i = k;
+                // 数据里的空组 {} 只当命令分隔符用（\Delta{}x），不显示花括号
+                if (i + 1 < n && s.charAt(i) == '{' && s.charAt(i + 1) == '}') i += 2;
+                continue;
+            }
             // 不认识的命令：把参数内容留下、命令名丢掉（\textbf{x} → x）。
             // 这样最多丢样式，不会把 LaTeX 源码当正文显示出来。
             if (k < n && s.charAt(k) == '{') {

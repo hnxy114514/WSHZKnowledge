@@ -21,7 +21,7 @@
 
 1. `README.md` — 项目全貌（约 1530 行，先看目录再挑章节）
 2. `local/项目规则.md` — 硬规则 A～F，**与其它文档冲突时以它为准**
-3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 257 条踩坑记录，改代码前扫一遍相关章节
+3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 258 条踩坑记录，改代码前扫一遍相关章节
 4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
 
 `local/` 被 `.gitignore` 排除，不在仓库里。它包含项目规则、操作手册、踩坑记录和发版凭据，换机器必须连 `local/` 一起拷贝。
@@ -92,6 +92,8 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 - 间距不要只在一侧设，否则卡片贴边
 - 字号不许裸 `setTextSize`，走 `m.titleSize / fsSp() / lsSp()`
 - `BODY_OVERRIDES` 会盖掉源文件正文；改标题 = 新节点 = 重编号 = 老收藏失效
+- 知识点里的公式写 LaTeX 命令（Python 源文件里写 `\\alpha`）；命令后紧跟字母/汉字要加空组 `{}`（`\Delta{}x`），
+  渲染器只吞命令后的空组（`R_{}总` 这种上下标空组不动）；数据别再写 Unicode 希腊字母 / `×÷≤≥≠±∓` / 裸函数名
 - 坚果云 WebDAV：禁用 MKCOL / PROPFIND，`PUT` 到根目录必 404
 - 网络：`git push` 常失败（代理 502），GitHub API 一律 `curl -sk --noproxy "*" --resolve api.github.com:443:20.205.243.168`
 
@@ -106,7 +108,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（41 个 java，MainActivity.java 约 14510 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
+主代码        app/src/main/java/com/lizard/hsknowledge/（41 个 java，MainActivity.java 约 14516 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
 知识点源      tools/subjects/*.py  →  python tools/build_authored.py  →  assets/data/<s>/subject.json + nodes.json（+ order.json）
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

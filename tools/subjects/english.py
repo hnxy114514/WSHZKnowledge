@@ -82,7 +82,7 @@ TREE = [
 标志词：already、yet、ever、never、since、for、so far、recently。
 **瞬间动词不能与一段时间连用**：用 have had 而不是 have bought，用 have been in 而不是 have come。
 过去完成时：**had + 过去分词**，表示「过去的过去」，常与 by、before、when 从句搭配。
-**现在完成时不能与明确的过去时间连用**（× I have seen him yesterday），这是最高频的错。"""},
+**现在完成时不能与明确的过去时间连用**（\\times I have seen him yesterday），这是最高频的错。"""},
             {"name": '一般过去时与现在完成时的区别',
              "body": '一般过去时只强调动作发生在过去，与现在没有联系。\n现在完成时强调过去的动作对现在造成的影响或结果。\n**有明确过去时间状语（yesterday、last year、ago）用一般过去时**。\njust、already、yet、so far 等常用现在完成时。\nSince 引导时间状语从句时，主句用现在完成时。'},
             {"name": '将来时的表达方式',
@@ -150,7 +150,7 @@ would 还可表过去习惯（He would sit for hours），要看语境区分。"
             {"name": '分词',
              "body": """现在分词 doing 表主动或进行；过去分词 done 表被动或完成。
 - 作定语：单个分词前置（a sleeping baby），分词短语后置（the boy standing there）。
-- 作状语：**逻辑主语必须与句子主语一致**（× Walking home, the rain started）。
+- 作状语：**逻辑主语必须与句子主语一致**（\\times Walking home, the rain started）。
 - 作宾补：see sb doing（正在进行）vs see sb do（全过程）；have sth done（让别人做）。
 - 表感受与特征：**interesting（事物特征）vs interested（人的感受）**，同类还有 exciting/excited、tiring/tired。
 **判断用 doing 还是 done：看逻辑主语与该动词是主动还是被动关系**。"""},
@@ -201,7 +201,7 @@ allow/advise/permit + doing，但 + sb to do（allow doing / allow sb to do）�
 **先行词不同**：同位语从句常跟 news、fact、idea、hope、belief、promise 等抽象名词。
 **判断方法：把先行词与从句单独拿出来——能说「先行词就是从句的内容」的是同位语从句**。
 同位语从句的 that **不能省略**；定语从句作宾语时 that 可省。
-**which 不能引导同位语从句**（× the news which he won），这是常设的错项。"""},
+**which 不能引导同位语从句**（\\times the news which he won），这是常设的错项。"""},
             {"name": '状语从句的类型与连词',
              "body": """九类，按功能记：
 - **时间**：when、while、as、before、after、until、as soon as。
@@ -317,12 +317,12 @@ Let 型祈使句：Let's + 动词原形（含对方）；Let us / Let him + 动�
 **选择标准只有一条：What 修饰名词，How 修饰形容词或副词**。
 不可数名词与复数名词前不加 a/an：What fine weather! / What beautiful flowers!
 常见省略：What a pity! / How nice!
-**易错：How 后面不能直接跟名词**（× How a beautiful flower）。"""},
+**易错：How 后面不能直接跟名词**（\\times How a beautiful flower）。"""},
             {"name": 'there be 与省略句',
              "body": """there be 表「存在」，be 与后面第一个名词一致（就近原则）：There is a book and two pens.
 可与情态动词、seem、happen、used to 连用：there seems to be / there must be / there used to be。
 there be 的时态、疑问、否定都由 be 承担：There isn't any water. / Is there…?
-**there be 与 have 的分界：there be 表存在，have 表所属**，不能混用（× There has a book.）。
+**there be 与 have 的分界：there be 表存在，have 表所属**，不能混用（\\times There has a book.）。
 **there be + 主语 + doing / to do / done** 作后置定语，注意主动被动。
 省略句：When (he was) asked, he kept silent. / I like it better than she (does).
 **so do I / neither (nor) do I 表「也 / 也不」，助动词与前句保持一致**。"""},
@@ -429,7 +429,7 @@ there be 的时态、疑问、否定都由 be 承担：There isn't any water. / 
 - 学校：lecture /ˈlektʃə(r)/、assignment /əˈsaɪnmənt/、deadline /ˈdedlaɪn/、scholarship /ˈskɒləʃɪp/。
 - 购物：discount /ˈdɪskaʊnt/、refund /ˈriːfʌnd/、try on、**out of stock** /ˌaʊt əv ˈstɒk/。
 **听力不是逐词听懂，而是抓场景词预判下文**：听到 refund，后面多半接「为什么不能退」。
-数字题注意 **-teen 与 -ty 的重音差别**（thirteen /ˌθɜːˈtiːn/ 重音在后，thirty /ˈθɜːti/ 重音在前）。"""},
+数字题注意 **-teen 与 -ty 的重音差别**（thirteen /ˌ\\theta{}ɜːˈtiːn/ 重音在后，thirty /ˈ\\theta{}ɜːti/ 重音在前）。"""},
             {"name": '卷面与书写规范要点',
              "body": '字母大小写规范：句首、专有名词、标题实词首字母大写。\n字迹清晰、间距均匀，避免涂改与大段划掉。\n书面表达分段清晰，一般三段：开头点题、主体展开、结尾总结。\n标点用英文标点：句号用实心点，逗号后空一格。\n**控制词数，写在答题区域内，超出部分无效**。'},
             {"name": '听力的人物关系判断',

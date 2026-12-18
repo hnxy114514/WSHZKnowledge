@@ -8,6 +8,7 @@ from collections import Counter
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 DATA_VERSION = 16
 sys.path.insert(0, TOOLS)
+import latex_migrate as LM
 
 # ---------- LaTeX 标准化（数据层，UI 只负责渲染，二者解耦） ----------
 SUP_MAP = {'⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
@@ -67,7 +68,7 @@ def to_extra_block(b):
     for it in b.get("items", []):
         lines = []
         for ln in it.get("lines", []):
-            text = latexify(ln.get("text", ""))
+            text = latexify(LM.normalize_text(ln.get("text", "")))
             if not text:
                 continue
             lines.append({"tag": ln.get("tag", ""), "text": text,
@@ -84,13 +85,13 @@ def to_node(n):
     注意：构建期内部仍用 t / sec 这套字段喂给下面那些旧处理函数（去重、定稿、分数化等），
     输出前再由 to_output_node 转成 App 用的干净格式。"""
     if not is_leaf(n):
-        return {"name": latexify(n["name"]),
+        return {"name": latexify(LM.normalize_text(n["name"])),
                 "children": [to_node(x) for x in n["children"]]}
     star = n.get("lvl", None)
     if star is None:
         star = importance(n["name"])
-    out = {"t": latexify(n["name"]), "star": star,
-           "sec": [{"h": "", "c": "K", "body": latexify(n.get("body", ""))}]}
+    out = {"t": latexify(LM.normalize_text(n["name"])), "star": star,
+           "sec": [{"h": "", "c": "K", "body": latexify(LM.normalize_text(n.get("body", "")))}]}
     # 附加内容块（例题、译文…）：只有一种写法 extra；再出现旧的 ex 说明漏了迁移
     if n.get("ex"):
         print("! 仍有旧写法 ex（应改成 extra）：", n.get("name"))
@@ -584,7 +585,7 @@ def apply_overrides(ordered):
         hit = False
         for node, _container, _path, _depth in walk_nodes(subj["nodes"]):
             if node["t"] == title:
-                node["sec"][0]["body"] = body
+                node["sec"][0]["body"] = LM.normalize_text(body)
                 hit = True
                 n += 1
         if not hit:
@@ -1105,12 +1106,34 @@ def to_output_subject(s):
     return out
 
 
+def migrate_ordered(ordered):
+    """输出前统一把标题 / 正文 / 例题译文里的 Unicode 写法迁成 LaTeX 命令（P2-B）。
+    必须在 assign_ids 之后做：编号用的路径名和收藏匹配仍按老写法，命中后再迁移显示文本。"""
+    total = 0
+    for subj in ordered:
+        subj["name"] = LM.migrate_text(subj.get("name", ""))
+        for node, _path, _depth in walk_all(subj["nodes"]):
+            if is_leaf(node):
+                node["t"] = LM.migrate_text(node["t"])
+                for sec in node.get("sec", []):
+                    sec["body"] = LM.migrate_text(sec["body"])
+                for block in node.get("extra", []):
+                    for item in block.get("items", []):
+                        for line in item.get("lines", []):
+                            line["text"] = LM.migrate_text(line["text"])
+            else:
+                node["name"] = LM.migrate_text(node["name"])
+            total += 1
+    return total
+
+
 img_total = apply_images(ordered)
 dedupe_n, dedupe_reports, dedupe_warns = dedupe_items(ordered)
 ov_n = apply_overrides(ordered)
 frac_n = apply_frac(ordered)
 hl_total, hl_miss = apply_highlights(ordered)
 id_g, id_i = assign_ids(ordered)
+latex_n = migrate_ordered(ordered)
 
 # 分科输出：每科一个文件夹（subject.json 描述 + nodes.json 知识点树）+ order.json 索引
 data_dir = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data")

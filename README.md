@@ -100,6 +100,12 @@
 > `check_data.py` 新增非规范写法统计（当前 Unicode 希腊字母 1119 处、`×÷≤≥≠±∓` 303 处、裸函数名 335 处，先只统计）；
 > 渲染器与体检白名单补齐并同步（`\Gamma` `\Xi` `\Upsilon`、长箭头、化学可逆箭头、`\mathbb` / `\ce` 等包装命令、`\binom` 等）；
 > 数据未改；MainActivity.java 14510 行）
+> 复核时间：2026-12-18（v5.2.2pre6：LaTeX 数据规范化（P2-B）——九科源文件里的 Unicode 希腊字母、
+> `×÷≤≥≠±∓`、裸函数名（sin/cos 等）全部迁成 LaTeX 命令（`tools/latex_migrate.py`，可重入），
+> 生成数据的非规范写法体检已转严格并归零；`build_authored` 内部先还原成旧写法喂 `latexify` / `fracify`、
+> 输出前再迁回命令，显示内容不变；渲染器支持命令后的空组 `{}` 分隔（`\Delta{}x`），
+> 顺手修正 2 处旧数据 `\sin` 后直接跟希腊字母被吞掉的问题；342 分组 / 1576 叶子 / 1918 编号；
+> MainActivity.java 14516 行）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -175,6 +181,7 @@ WSHZKnowledge/
 │   │   ├── politics.py / history.py / geography.py
 │   │   └── （语文的必背 60 篇、作文素材已整块内联在 chinese.py；旧的 ext_*.py 归档在 tools/legacy/）
 │   ├── build_authored.py               构建数据：递归 TREE → assets/data/<s>/subject.json + nodes.json + order.json（含去重、分数化、定稿、编号 v3）
+│   ├── latex_migrate.py                把源文件里的 Unicode 数学写法迁成 LaTeX 命令（P2-B；build_authored 也导入其 normalize/migrate）
 │   ├── gen_cache.py                    把 assets/data/<s>/subject.json + nodes.json 预编译成 assets/kb_cache.bin（每次构建必跑）
 │   ├── gen_books.py                    由词书清单生成 assets/dict_books.json（书名 / 词数 / 大小）
 │   ├── merge_books.py                  合并 / 重命名词书 zip，统一成 `<id>.zip`
@@ -262,6 +269,13 @@ App 启动时在子线程用 parseSubject 递归解析，主线程先显示开�
 （组内从 ① 起还是整篇连排，不许混用）、词条在不在对应原文句里、词条先后顺序与编号是否一致。
 `build_authored.py` 分数化（`fracify`）时分子分母的边界扫描对 `()`、`[]`、`{}` 三种括号都要做
 深度保护，否则带下标的分式会被拆坏（历史坑，见《工作技巧》踩坑 23）。
+`check_data.py` 的「非规范 LaTeX 写法」自 P2-B 起是严格检查：源文件不写 Unicode 希腊字母、
+`×÷≤≥≠±∓` 或裸函数名（sin/cos/...）；仓库里已有内容可用 `python tools/latex_migrate.py --apply` 批量迁移（幂等）。
+源文件是 Python 字符串，命令要写成转义 `\\alpha`；命令后紧跟字母或汉字时加空组隔开（`\\Delta{}x`），
+渲染器只吞命令后的空组 `{}`（`R_{}总` 这类上下标空组仍保留）。
+`build_authored.py` 的 `to_node` / `to_extra_block` 会先用 `latex_migrate.normalize_text` 还原成旧写法，
+让 `latexify` / `fracify` / 去重 / 编号走原来的逻辑，`assign_ids` 之后再迁回命令输出。
+搜索里的符号归一化（P2-C，待做）还没接：当前在搜索框输入「θ」暂时搜不到正文里的 `\theta`，下一步补。
 
 配图走另一条独立的链：
 
@@ -380,6 +394,8 @@ TREE = [
 
 - 有 `children` = 分组节点，否则 = 叶子知识点；**层级随便套几层**，UI 自动识别，不用改代码。
 - 源文件只写内容：`id` / `d` / `star` / 日期都由 `build_authored.py` 生成，**不要手写编号**。
+- 公式按 LaTeX 子集写（`\frac`、`\sqrt`、`\alpha`、`\sin` 等）；源文件是 Python 字符串，命令要写 `\\`；
+  命令后紧跟字母或汉字用空组隔开（`\\Delta{}x`）。不要写 Unicode 希腊字母、`×÷≤≥≠±∓` 或裸函数名（sin/cos/...）。
 - 想加一整块新内容：往 `TREE` 里加一个分组节点即可；想再分一层，给它套一层 `children`。
 - 改完跑 `python tools/build_authored.py` 重新生成 `assets/data/<s>/subject.json + nodes.json`，再构建 APK。
 
@@ -537,7 +553,7 @@ KS_PASS=你的签名密码 bash scripts/build.sh
 
 提速靠两处，改动都在构建链上，别随手删：
 
-- **数据源没变就跳过生成**（`build.sh` 第 1 步）：按「9 个科目文件 + `build_authored.py` + `ids.json`」的
+- **数据源没变就跳过生成**（`build.sh` 第 1 步）：按「9 个科目文件 + `build_authored.py` + `latex_migrate.py` + `ids.json`」的
   内容哈希做指纹（不看 mtime，git 切分支会改 mtime），与上次成功的比对，相同就跳过，
   省掉固定 75 秒。产物少于 9 个 subject.json 时强制重跑。改 Java、改文档时收益最大。
 - **去重剪枝**（`build_authored.py` 的 `_sim_cached`）：原来是全库两两跑 `difflib`（16 万次、73 秒）。
