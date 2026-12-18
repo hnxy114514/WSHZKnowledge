@@ -7238,10 +7238,10 @@ public class MainActivity extends Activity {
     private static final HashMap<String, String> LX_WRAP = new HashMap<String, String>();
     static {
         String[] pairs = {
-            "alpha","α","beta","β","gamma","γ","delta","δ","Delta","Δ",
+            "alpha","α","beta","β","gamma","γ","Gamma","Γ","delta","δ","Delta","Δ",
             "epsilon","ε","varepsilon","ε","zeta","ζ","eta","η","theta","θ","Theta","Θ",
-            "iota","ι","kappa","κ","lambda","λ","Lambda","Λ","mu","μ","nu","ν","xi","ξ",
-            "pi","π","Pi","Π","rho","ρ","sigma","σ","Sigma","Σ","tau","τ","upsilon","υ",
+            "iota","ι","kappa","κ","lambda","λ","Lambda","Λ","mu","μ","nu","ν","xi","ξ","Xi","Ξ",
+            "pi","π","Pi","Π","rho","ρ","sigma","σ","Sigma","Σ","tau","τ","upsilon","υ","Upsilon","Υ",
             "phi","φ","varphi","φ","Phi","Φ","chi","χ","psi","ψ","Psi","Ψ",
             "omega","ω","Omega","Ω",
             "times","×","cdot","·","div","÷","pm","±","mp","∓","ast","*","star","⋆",
@@ -7256,7 +7256,7 @@ public class MainActivity extends Activity {
             // 化学平衡用得多：可逆箭头 ⇌ 这类字体经常缺字，先映射成符号，后面再按字形兜底
             "rightleftharpoons","⇌","leftrightharpoons","⇌","rightleftarrows","⇄",
             "leftrightarrows","⇄","rightleftharpoonup","↼","updownarrow","↕",
-            "longrightarrow","⟶","longleftarrow","⟵","Longrightarrow","⟹","Longleftarrow","⟸",
+            "longlongrightarrow","⟶","longrightarrow","⟶","longleftarrow","⟵","Longrightarrow","⟹","Longleftarrow","⟸",
             "Rightarrow","⇒","Leftarrow","⇐","Leftrightarrow","⇔","implies","⇒","iff","⇔",
             "longrightarrow","⟶","longrightarrow","⟶","uparrow","↑","downarrow","↓",
             "nearrow","↗","searrow","↘","mapsto","↦",

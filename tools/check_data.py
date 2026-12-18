@@ -3,23 +3,31 @@
 只读，不改数据。用法（在仓库根跑）：python tools/check_data.py"""
 import json, os, re, sys, collections
 
+try:                                  # Windows 控制台默认 GBK，样例里出现 › 等字符会直接抛编码错误
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # tools/check_data.py -> 仓库根
 DATA = os.path.join(ROOT, "app", "src", "main", "assets", "data")
 
 # ---- 渲染器认识的 LaTeX 命令（与 MainActivity 的 LX / LX_ACC / LX_WRAP 保持一致）----
-LX = """alpha beta gamma delta Delta epsilon varepsilon zeta eta theta Theta iota kappa lambda Lambda
-mu nu xi pi Pi rho sigma Sigma tau upsilon phi varphi Phi chi psi Psi omega Omega times cdot div pm mp
-ast star circ bullet oplus otimes sum prod int oint partial nabla hbar ell infty le leq ge geq ne neq
-approx equiv sim simeq propto ll gg in notin ni subset subseteq subsetneqq supset supseteq cup cap
-emptyset varnothing complement forall exists nexists neg land lor to rightarrow leftarrow leftrightarrow
-Rightarrow Leftarrow Leftrightarrow implies iff longlongrightarrow longleftarrow uparrow downarrow
+LX = """alpha beta gamma Gamma delta Delta epsilon varepsilon zeta eta theta Theta iota kappa lambda Lambda
+mu nu xi Xi pi Pi rho sigma Sigma tau upsilon Upsilon phi varphi Phi chi psi Psi omega Omega
+times cdot div pm mp ast star circ bullet oplus otimes sum prod int oint partial nabla hbar ell infty
+le leq leqslant ge geq geqslant ne neq approx equiv sim simeq propto ll gg in notin ni subset subseteq
+subsetneqq supset supseteq cup cap emptyset varnothing complement forall exists nexists neg land lor
+to rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow implies iff
+longlongrightarrow longrightarrow longleftarrow Longleftarrow Longrightarrow uparrow downarrow updownarrow
 nearrow searrow mapsto angle perp parallel therefore because degree prime ldots dots cdots vdots ddots
+rightleftharpoons leftrightharpoons rightleftarrows leftrightarrows rightleftharpoonup
+triangle odot square bigcirc arc backslash mid nmid
 sin cos tan cot sec csc arcsin arccos arctan log ln lg lim exp max min sup inf det gcd quad qquad""".split()
 
 LX_ACC = "overline bar hat widehat tilde widetilde dot ddot underline".split()
-LX_WRAP = "text textrm mathrm mathbf mathit operatorname mbox".split()
+LX_WRAP = "text textrm mathrm mathbf mathit operatorname mbox mathbb mathcal mathfrak mathsf mathtt ce chem".split()
 NOARG = ("left right displaystyle textstyle limits nolimits big Big bigl bigr Bigl Bigr "
-         "begin end frac dfrac tfrac sqrt vec overrightarrow").split()
+         "begin end frac dfrac tfrac binom dbinom tbinom sqrt vec overrightarrow").split()
 KNOWN = set(LX) | set(LX_ACC) | set(LX_WRAP) | set(NOARG)
 
 SUBJ_CODE = {"chinese":"CH","math":"MA","english":"EN","physics":"PH","chem":"CM",
@@ -30,6 +38,21 @@ SUP_MAP = {'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','�
 problems = collections.OrderedDict()
 def add(kind, msg):
     problems.setdefault(kind, []).append(msg)
+
+# ---- 非规范写法（P2-A 先统计；P2-B 数据迁移完成后把 STRICT_LATEX 改 True 转严格）----
+GREEK_CHARS = set("αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩϑϕϖϱς")
+UNI_OPERATORS = "×÷≤≥≠±∓"
+BARE_FUNC_RE = re.compile(
+    r"(?<![\\A-Za-z])(arcsin|arccos|arctan|sin|cos|tan|cot|sec|csc|log|ln|lg|lim|exp|max|min|sup|inf|det|gcd)(?![A-Za-z])")
+STRICT_LATEX = False
+latex_stats = collections.OrderedDict()
+def note_latex(kind, where, snip):
+    ent = latex_stats.setdefault(kind, [0, []])
+    ent[0] += 1
+    if len(ent[1]) < 6:
+        ent[1].append('%s：%s' % (where, (snip or '').replace('\n', '\\n')))
+    if STRICT_LATEX:
+        add(kind, '%s：%s' % (where, (snip or '').replace('\n', '\\n')))
 
 def braces_ok(s):
     """忽略 \\{ \\} 后的花括号配平"""
@@ -117,6 +140,14 @@ def check_text(where, s):
     for m in re.finditer(r'[α-ωΑ-Ω][0-9]', s):
         add('疑似下标漏写', '%s：%s' % (where, s[max(0, m.start() - 20):m.end() + 10]))
         break
+    # 9) 非规范 LaTeX 写法（P2-A 统计；P2-B 迁移后 STRICT_LATEX=True 转严格）
+    for idx, ch in enumerate(s):
+        if ch in GREEK_CHARS:
+            note_latex('Unicode 希腊字母', where, s[max(0, idx - 15):idx + 15])
+        if ch in UNI_OPERATORS:
+            note_latex('Unicode 运算符', where, s[max(0, idx - 15):idx + 15])
+    for m in BARE_FUNC_RE.finditer(s):
+        note_latex('裸函数名', where, s[max(0, m.start() - 15):m.end() + 15])
 
 def norm(t):
     """标题归一化：去空格/标点/LaTeX，用来找近似重复"""
@@ -300,6 +331,15 @@ for key, lst in all_titles.items():
 print('分组节点：%d' % groups)
 print('叶子节点：%d' % leaves)
 print('编号总数：%d' % len(all_ids))
+if latex_stats:
+    print('\n非规范 LaTeX 写法统计（%s）：' % (
+        '严格检查' if STRICT_LATEX else 'P2-B 迁移前只统计，不计入问题'))
+    for k, ent in latex_stats.items():
+        print('【%s】%d 处' % (k, ent[0]))
+        for x in ent[1]:
+            print('  - ' + x)
+else:
+    print('\n非规范 LaTeX 写法统计：无。')
 if not problems:
     print('\n未发现问题。')
 else:
