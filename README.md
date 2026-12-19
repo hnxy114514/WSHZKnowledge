@@ -160,6 +160,17 @@
 > 复核时间：2026-12-19（v5.3.0 正式版 / build 412：5.2.2 测试线的全部改动转正——数据目录重构、
 > LaTeX 规范化与搜索归一化、数学 / 物理 / 化学 / 生物四科公式汇总（45 组 510 条）；测试版已清空；
 > 公式共 45 组 510 条，MainActivity.java 14663 行）
+> 复核时间：2026-12-19（v5.3.1pre1：化学方程式汇总上线（P4）——`chem/equations.py` 14 组 / 187 条
+> （钠、铝、铁、铜、氯、硫、氮、硅及其化合物、化学反应与能量、电化学、烃、烃的衍生物、
+> 生物大分子与合成高分子、化学实验），化学科目页顶部新增「化学方程式」入口；新增 `tools/equations.py`
+> 校验并写 `data/chem/equations.json`；纯类 `ChemEqData`（142 行）+ `ChemEqScreen`（324 行）；
+> MainActivity.java 14743 行、47 个 java；测试 23 组 406 项）
+> 复核时间：2026-12-19（v5.3.1pre2：化学元素周期表上线（P5）——`chem/ptable.py` 118 种元素
+> （z/sym/zh/mass/group/period/category/config/valences），化学科目页顶部新增「元素周期表」入口；
+> 18 列 × 7 周期 + 镧系 / 锕系两行的自绘网格（`PtableScreen` 372 行），点元素弹详情；
+> 电子排布用教材简化式（`[Ar] 3d^{6} 4s^{2}`）；表格自己接管触摸，斜着 / 横着 / 竖着都能拖，原地轻点才弹详情；
+> 只用触摸、表冠不接管，周期表页关掉右滑返回；`tools/ptable.py` 校验并写 `data/chem/ptable.json`；
+> 纯类 `PtableData`（158 行）；MainActivity.java 14777 行、49 个 java；测试 24 组 427 项）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -220,10 +231,14 @@ WSHZKnowledge/
 │   │   │   ├── LatexNorm.java           搜索用 LaTeX 归一化（P2-C：命令→符号、去格式、转小写；104 行）
 │   │   │   ├── FormulaData.java         公式汇总纯逻辑（P3-3：解析 / 按科缓存 / 归一化搜索；134 行）
 │   │   │   ├── SubjectEntryPolicy.java  科目页入口策略（P3-4：features → 按钮规格；54 行）
-│   │   │   └── FormulaScreen.java       公式汇总页（P3-5：SvList 分页 + 章节列表 / 章内公式两层；315 行）
+│   │   │   ├── FormulaScreen.java       公式汇总页（P3-5：SvList 分页 + 章节列表 / 章内公式两层；315 行）
+│   │   │   ├── ChemEqData.java          化学方程式纯逻辑（P4：解析 / 按科缓存 / 归一化搜索；142 行）
+│   │   │   ├── ChemEqScreen.java        化学方程式页（P4：SvList 分页 + 分组列表 / 组内方程式两层；324 行）
+│   │   │   ├── PtableData.java          元素周期表纯逻辑（P5：解析 / 按 z 排序 / 搜索 / 网格行列；158 行）
+│   │   │   └── PtableScreen.java        元素周期表页（P5：自绘 18 列网格 + 二维拖动 + 点元素弹详情；372 行）
 │   │   ├── assets/
 │   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改；
-│   │   │   │                            有公式的科目还多一个 formulas.json）
+│   │   │   │                            有公式的科目还多一个 formulas.json；化学还有 equations.json、ptable.json）
 │   │   │   ├── kb_cache.bin             九科知识库的预编译缓存（gen_cache.py 生成，启动优先读它）
 │   │   │   ├── dict_books.json          81 本词书的清单（id / 名称 / 词数 / 大小 / 文件名）
 │   │   │   ├── word_pics.txt            助记图索引（词头 → 图床相对路径，1162 条）
@@ -237,12 +252,16 @@ WSHZKnowledge/
 │   ├── subjects/                       九科源文件（唯一需要手改内容的地方）
 │   │   ├── <科目>/                    每科一个目录：__init__.py（NAME / FEATURES）
 │   │   │   ├── tree.py               知识点树 TREE（递归节点）
-│   │   │   └── formulas.py           公式汇总 FORMULAS（有公式的科目才有：数学 / 物理 / 化学 / 生物）
+│   │   │   ├── formulas.py           公式汇总 FORMULAS（有公式的科目才有：数学 / 物理 / 化学 / 生物）
+│   │   │   └── equations.py          化学方程式 EQUATIONS（目前只有化学）
+│   │   │   └── ptable.py             元素周期表 PTABLE（目前只有化学）
 │   │   ├── chinese/ math/ english/ physics/ chem/ bio/ politics/ history/ geography/
 │   │   └── （语文的必背 60 篇、作文素材已整块内联在 chinese/tree.py；旧的 ext_*.py 归档在 tools/legacy/）
 │   ├── build_authored.py               构建数据：递归 TREE → assets/data/<s>/subject.json + nodes.json + order.json（含去重、分数化、定稿、编号 v3）
 │   ├── latex_migrate.py                把源文件里的 Unicode 数学写法迁成 LaTeX 命令（P2-B；build_authored 也导入其 normalize/migrate）
 │   ├── formulas.py                     公式汇总（P3）：读各科 FORMULAS、校验、输出 data/<s>/formulas.json（build_authored 调用）
+│   ├── equations.py                    化学方程式（P4）：读各科 EQUATIONS、校验、输出 data/<s>/equations.json（build_authored 调用）
+│   ├── ptable.py                       元素周期表（P5）：读 PTABLE、校验、输出 data/chem/ptable.json（build_authored 调用）
 │   ├── latex_spec.py                   LaTeX 白名单与文本体检（P3 抽出，check_data.py / formulas.py 共用）
 │   ├── gen_cache.py                    把 assets/data/<s>/subject.json + nodes.json 预编译成 assets/kb_cache.bin（每次构建必跑）
 │   ├── gen_books.py                    由词书清单生成 assets/dict_books.json（书名 / 词数 / 大小）
@@ -338,7 +357,12 @@ App 启动时在子线程用 parseSubject 递归解析，主线程先显示开�
 公式汇总的源在 `tools/subjects/<s>/formulas.py` 的 `FORMULAS`；`build_authored.py` 调
 `tools/formulas.py` 校验并写 `data/<s>/formulas.json`，`check_data.py` 复用同一套校验；
 独立检查可跑 `python tools/formulas.py --check`。化学的公式汇总只收计算公式（物质的量、浓度、pH、
-平衡常数、电化学、热化学等），化学方程式是 P4 的独立数据（`EQUATIONS` / `equations.json`）。
+平衡常数、电化学、热化学等），化学方程式是 P4 的独立数据（`chem/equations.py` 的 `EQUATIONS` →
+`tools/equations.py` → `data/chem/equations.json`，独立检查 `python tools/equations.py --check`；
+`eq` 字段不用 `\ce`，条件 / 现象都写在 `note` 里）。
+元素周期表的源在 `tools/subjects/chem/ptable.py` 的 `PTABLE`（118 条）；`build_authored.py` 调
+`tools/ptable.py` 校验并写 `data/chem/ptable.json`，独立检查 `python tools/ptable.py --check`；
+页面是自绘网格，只用触摸，表冠在周期表页不接管滚动。
 `build_authored.py` 的 `to_node` / `to_extra_block` 会先用 `latex_migrate.normalize_text` 还原成旧写法，
 让 `latexify` / `fracify` / 去重 / 编号走原来的逻辑，`assign_ids` 之后再迁回命令输出。
 搜索已接入 `LatexNorm` 归一化（P2-C）：全局搜索与列表内搜索都先把查询和文本归一化
