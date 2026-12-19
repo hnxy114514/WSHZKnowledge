@@ -167,7 +167,7 @@
 > MainActivity.java 14743 行、47 个 java；测试 23 组 406 项）
 > 复核时间：2026-12-19（v5.3.1pre2：化学元素周期表上线（P5）——`chem/ptable.py` 118 种元素
 > （z/sym/zh/mass/group/period/category/config/valences），化学科目页顶部新增「元素周期表」入口；
-> 18 列 × 7 周期 + 镧系 / 锕系两行的自绘网格（`PtableScreen` 372 行），点元素弹详情；
+> 18 列 × 7 周期 + 镧系 / 锕系两行的自绘网格（`PtableScreen` 437 行），点元素弹详情；
 > 电子排布用教材简化式（`[Ar] 3d^{6} 4s^{2}`）；表格自己接管触摸，斜着 / 横着 / 竖着都能拖，原地轻点才弹详情；
 > 只用触摸、表冠不接管，周期表页关掉右滑返回；`tools/ptable.py` 校验并写 `data/chem/ptable.json`；
 > 纯类 `PtableData`（158 行）；MainActivity.java 14777 行、49 个 java；测试 24 组 427 项）
@@ -235,7 +235,7 @@ WSHZKnowledge/
 │   │   │   ├── ChemEqData.java          化学方程式纯逻辑（P4：解析 / 按科缓存 / 归一化搜索；142 行）
 │   │   │   ├── ChemEqScreen.java        化学方程式页（P4：SvList 分页 + 分组列表 / 组内方程式两层；324 行）
 │   │   │   ├── PtableData.java          元素周期表纯逻辑（P5：解析 / 按 z 排序 / 搜索 / 网格行列；158 行）
-│   │   │   └── PtableScreen.java        元素周期表页（P5：自绘 18 列网格 + 二维拖动 + 点元素弹详情；372 行）
+│   │   │   └── PtableScreen.java        元素周期表页（P5：全屏自绘网格 + 二维拖动 + 浮现返回键 + 点元素弹详情；437 行）
 │   │   ├── assets/
 │   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改；
 │   │   │   │                            有公式的科目还多一个 formulas.json；化学还有 equations.json、ptable.json）

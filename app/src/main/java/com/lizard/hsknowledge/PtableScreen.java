@@ -5,10 +5,13 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -35,20 +38,21 @@ final class PtableScreen {
         this.a = activity;
     }
 
-    private LinearLayout root;
+    private FrameLayout root;
     private PtableGrid grid;
+    private TextView back;
+    private Handler chromeHandler;
+    private Runnable chromeHide;
     private List<PtableData.Element> all = new ArrayList<PtableData.Element>();
     private boolean loaded = false;
 
     void build() {
         if (root != null) return;
-        root = new LinearLayout(a);
-        root.setOrientation(LinearLayout.VERTICAL);
+        root = new FrameLayout(a);
         root.setBackgroundColor(0xFF000000);
-        root.setPadding(a.m.sidePad, 0, a.m.sidePad, 0);
-        a.ptableScreen.addView(root, new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        a.ptableScreen.addView(root, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
     void render() {
@@ -58,25 +62,53 @@ final class PtableScreen {
             all = PtableData.get(loadJson());
         }
         root.removeAllViews();
-        TextView back = a.makeBack("\u2039 返回", new View.OnClickListener() {
-            public void onClick(View v) { a.goBack(a.ptableBackTarget()); }
+        if (chromeHandler != null && chromeHide != null) chromeHandler.removeCallbacks(chromeHide);
+
+        if (grid == null) grid = new PtableGrid(a, all);
+        else grid.setElements(all);
+        grid.resetPan();                     // 每次进入都从左上角开始（H 在左上）
+        root.addView(grid, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 浮现式返回键：与看图页同一套观感，手指一碰才出来，停手 2 秒淡出
+        back = new TextView(a);
+        back.setText("\u2039 返回");
+        back.setTextSize(a.m.backSize);
+        back.setTypeface(Typeface.DEFAULT_BOLD);
+        back.setTextColor(a.C_PRIMARY);
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9));
+        back.setBackgroundDrawable(a.pill(0xCC1C1C1C));
+        back.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                a.vibrate();
+                a.goBack(a.ptableBackTarget());
+            }
         });
-        root.addView(back, a.wrapM());
-        root.addView(a.pageTitle("元素周期表 · 化学"), a.wrap());
-        TextView tip = new TextView(a);
-        tip.setText(all.isEmpty() ? "周期表数据还没有加载出来"
-                : "共 " + all.size() + " 种元素。拖动表格看全表（斜着也能拖），点元素看详情");
-        tip.setTextSize(a.m.subtitleSize);
-        tip.setTextColor(a.C_SUB);
-        tip.setGravity(Gravity.CENTER);
-        tip.setPadding(a.dp(6), a.dp(4), a.dp(6), a.dp(6));
-        root.addView(tip, a.wrap());
-        if (!all.isEmpty()) {
-            if (grid == null) grid = new PtableGrid(a, all);
-            else grid.setElements(all);
-            root.addView(grid, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        clp.topMargin = a.m.topPad + a.dp(2);
+        root.addView(back, clp);
+        back.setAlpha(0f);
+        back.setVisibility(View.INVISIBLE);
+
+        chromeHandler = new Handler(Looper.getMainLooper());
+        chromeHide = new Runnable() {
+            public void run() {
+                if (back != null) fadeChrome(back);
+            }
+        };
+        grid.setChrome(back, chromeHandler, chromeHide);
+        chromeHandler.postDelayed(chromeHide, 2000);
+    }
+
+    /** 淡出浮动层（看图页 fadeOutChrome 同款，本地实现避免动 MainActivity 的私有方法）。 */
+    private void fadeChrome(final View v) {
+        v.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
+            public void run() { v.setVisibility(View.INVISIBLE); }
+        }).start();
     }
 
     private String loadJson() {
@@ -112,6 +144,9 @@ final class PtableScreen {
         private float lastX, lastY;          // 上一次移动位置
         private boolean dragging;
         private final int touchSlop;
+        private View chrome;
+        private Handler chromeHandler;
+        private Runnable chromeHide;
 
         PtableGrid(MainActivity activity, List<PtableData.Element> elements) {
             super(activity);
@@ -127,10 +162,23 @@ final class PtableScreen {
             setElements(elements);
         }
 
+        void setChrome(View v, Handler h, Runnable hide) {
+            chrome = v;
+            chromeHandler = h;
+            chromeHide = hide;
+        }
+
+        /** 回到左上角（每次进页面都从 H 开始）。 */
+        void resetPan() {
+            panX = 0;
+            panY = 0;
+            invalidate();
+        }
+
         void setElements(List<PtableData.Element> elements) {
             els = elements == null ? new ArrayList<PtableData.Element>() : elements;
-            cw = a.dp(50);
-            ch = a.dp(58);
+            cw = a.dp(52);
+            ch = a.dp(60);
             tableW = Math.round(cw * PtableData.COLS) + a.dp(2);
             tableH = Math.round(ch * 10) + a.dp(2);
             requestLayout();
@@ -163,9 +211,14 @@ final class PtableScreen {
         protected void onDraw(Canvas c) {
             super.onDraw(c);
             if (els == null) return;
-            txt.setTextSize(a.fsSp() + 3f);              // 元素符号 ≈16sp，跟随显示调节
-            small.setTextSize(a.m.subtitleSize - 1f);    // 原子序数 ≈10sp
-            placeholder.setTextSize(a.m.subtitleSize - 1f);
+            // 字号按格子高度取比例（px 基准）：格子多大，字就多大。
+            // 之前用 fsSp()（正文字号 ≈13sp）再 +3，格子放大后字没跟上，真机上显得非常小。
+            float symSize = ch * 0.36f;
+            float numSize = ch * 0.19f;
+            float phSize = ch * 0.17f;
+            txt.setTextSize(symSize);
+            small.setTextSize(numSize);
+            placeholder.setTextSize(phSize);
             txt.setTypeface(Typeface.DEFAULT_BOLD);
             c.save();
             c.translate(panX, panY);
@@ -228,6 +281,7 @@ final class PtableScreen {
                     lastX = downX;
                     lastY = downY;
                     dragging = false;
+                    showChrome();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dx = ev.getX() - lastX;
@@ -238,6 +292,7 @@ final class PtableScreen {
                         if (tx * tx + ty * ty > (float) touchSlop * touchSlop) dragging = true;
                     }
                     if (dragging) {
+                        showChrome();
                         panX += dx;
                         panY += dy;
                         clampPan();
@@ -255,25 +310,35 @@ final class PtableScreen {
                         if (tx * tx + ty * ty <= (float) touchSlop * touchSlop) {
                             hitTest(ev.getX(), ev.getY());
                         }
-                    } else {
-                        snapPan();       // 松手吸附到格子边界，避免停在半列 / 半行
                     }
                     dragging = false;
+                    scheduleChromeHide();
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
+                    scheduleChromeHide();
                     return true;
                 default:
                     return true;
             }
         }
 
-        /** 松手把表格吸到最近的格子边界，避免露出半列 / 半行像显示残缺。 */
-        private void snapPan() {
-            panX = Math.round(panX / cw) * cw;
-            panY = Math.round(panY / ch) * ch;
-            clampPan();
-            invalidate();
+        /** 手指一碰就浮出返回键，并重新计时 2 秒后淡出。 */
+        private void showChrome() {
+            if (chrome == null) return;
+            chrome.setVisibility(View.VISIBLE);
+            chrome.animate().alpha(1f).setDuration(150).start();
+            if (chromeHandler != null && chromeHide != null) {
+                chromeHandler.removeCallbacks(chromeHide);
+                chromeHandler.postDelayed(chromeHide, 2000);
+            }
+        }
+
+        private void scheduleChromeHide() {
+            if (chromeHandler != null && chromeHide != null) {
+                chromeHandler.removeCallbacks(chromeHide);
+                chromeHandler.postDelayed(chromeHide, 2000);
+            }
         }
 
         /** 点中格子就弹详情；只用按下时的表格位置换算。 */
