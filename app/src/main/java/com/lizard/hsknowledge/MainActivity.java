@@ -7809,9 +7809,9 @@ public class MainActivity extends Activity {
             return new float[]{in[0], in[1] + size * 0.30f, in[2]};
         }
         if (grp.type == 7) {
-            // 等号宽度自适应：至少一个汉字宽；条件比它宽时按条件宽度撑开（左右各留 0.18em）
+            // 等号宽度自适应：至少两个汉字宽；条件比它宽时按条件宽度撑开（左右各留 0.18em）
             p.setTextSize(size);
-            float eqW = Math.max(p.measureText("="), size * 1.0f);
+            float eqW = Math.max(p.measureText("="), size * 2.0f);
             Inl cond = grp.kids.get(0);
             float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
             float w = Math.max(eqW, cm[0] + size * 0.36f);
@@ -7947,7 +7947,7 @@ public class MainActivity extends Activity {
             Inl cond = t.kids.get(0);
             float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
             p.setTextSize(size);
-            float eqW = Math.max(p.measureText("="), size * 1.0f);
+            float eqW = Math.max(p.measureText("="), size * 2.0f);
             float w = Math.max(eqW, cm[0] + size * 0.36f);
             float cx = x + w / 2f;
             // 等号两横，位置按正文字号的常规高度取
