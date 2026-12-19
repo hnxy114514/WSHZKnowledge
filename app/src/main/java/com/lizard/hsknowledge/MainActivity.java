@@ -47,6 +47,7 @@ import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ReplacementSpan;
 import android.text.style.RelativeSizeSpan;
+import android.text.style.LineHeightSpan;
 import android.text.style.StyleSpan;
 import android.text.style.SubscriptSpan;
 import android.text.style.SuperscriptSpan;
@@ -128,7 +129,7 @@ public class MainActivity extends Activity {
     static final int C_CARD = 0xFF151515;    // 卡片
     static final int C_PILL = 0xFF1C1C1C;    // 按钮/列表项
     static final int C_PRIMARY = 0xFF4FC3F7; // 主色（青蓝）
-    private static final int C_HI = 0xFFFFC107;      // 重点高亮（琥珀金）
+    static final int C_HI = 0xFFFFC107;              // 重点高亮（琥珀金）
 
     private static final String REPO = "hnxy114514/WSHZKnowledge";
     private static final String RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases/latest";
@@ -279,8 +280,11 @@ public class MainActivity extends Activity {
             S_DEV_TOOLS = 31,    // 开发者工具（仅测试版入口）
             S_LEGAL = 32,        // 用户协议与隐私政策（首次启动强制全屏页）
             S_WORD_DONE = 33,    // 今天背了的词（今天新学的 / 今天复习的）
-            S_CROWN = 34;        // 表冠调整（开关 / 反向 / 速度）
-    private static final int SCREEN_COUNT = 35;
+            S_CROWN = 34,        // 表冠调整（开关 / 反向 / 速度）
+            S_FORMULA = 35,      // 公式汇总（P3-5）
+            S_EQUATIONS = 36,    // 化学方程式汇总（P4）
+            S_PTABLE = 37;       // 化学元素周期表（P5）
+    private static final int SCREEN_COUNT = 38;
     int screen = S_SUBJECT;
     Subject curSubject;
     /** 从科目根走到当前所在的分组节点；空 = 正在看某科目的顶层节点。 */
@@ -490,6 +494,8 @@ public class MainActivity extends Activity {
     private boolean subjectDirty = true;
     private String lastQuery = null;
     private final boolean[] restoreNext = new boolean[SCREEN_COUNT];
+    /** 给子屏幕类判断「这次进入是不是返回恢复」：是的话别自己贴顶。 */
+    boolean willRestore(int s) { return s >= 0 && s < SCREEN_COUNT && restoreNext[s]; }
     /** 普通滚动页（非 SvList）离开时的位置：返回时用它复位。 */
     private final int[] savedScrollY = new int[SCREEN_COUNT];
     private LinearLayout bootSplash;      // 启动开屏（数据就绪后淡出移除）
@@ -511,6 +517,12 @@ public class MainActivity extends Activity {
     // 表冠调整（设置页的子页）
     private LinearLayout crownScreen, crownInner;
     private ScrollView crownScroll;
+    // 公式汇总（科目页顶部入口进入）
+    LinearLayout formulaScreen;
+    // 化学方程式汇总（化学科目页顶部入口进入，P4）
+    LinearLayout equationsScreen;
+    // 化学元素周期表（化学科目页顶部入口进入，P5；只用触摸）
+    LinearLayout ptableScreen;
     // 表冠平滑滚动（帧驱动）：事件只累加目标位置，每帧向目标靠拢；连续事件不打断动画，
     // 解决「一格一跳」和 smoothScrollBy 互相打断造成的卡顿。
     private ScrollView crownAnimView;
@@ -666,6 +678,8 @@ public class MainActivity extends Activity {
     private View swipeGhost;                 // 同页换层时顶在上面的快照（跟着手指走）
     private boolean swipeSame = false;       // 本次拖动是「同一页内退一层」（分组回退）
     private Node swipePopped = null;         // 已弹出的分组节点（没滑够要放回去）
+    private FormulaData.Group swipeFormulaPopped = null;   // 已弹出的公式页章节（没滑够要放回去）
+    private ChemEqData.Group swipeEquationsPopped = null;  // 已弹出的方程式页分组（没滑够要放回去）
     private int swipeOldY = -1;              // 拖动前列表的滚动位置
     private String swipeQuery = null;        // 拖动前「本级搜索」的关键词（取消时还原）
     private float swipeX, swipeY;
@@ -701,10 +715,10 @@ public class MainActivity extends Activity {
     Metrics m;
 
     /** 正文字号（含整体缩放）。 */
-    private float fsSp() { return fontSizeSp * uiScale; }
+    float fsSp() { return fontSizeSp * uiScale; }
 
     /** 列表字号（含整体缩放）。 */
-    private float lsSp() { return listSizeSp * uiScale; }
+    float lsSp() { return listSizeSp * uiScale; }
 
     /** 问 AI 对话页专用字号：绑「正文字号 / 列表字号」而不是「说明小字」，
      *  下限也要跟着 uiScale 走，不能写死 9f（写死会把小档位全钳成一样大，看着像没生效）。
@@ -2752,6 +2766,15 @@ public class MainActivity extends Activity {
 
         wordDoneScreen = newScreen();
         root.addView(wordDoneScreen, fp());
+
+        formulaScreen = newScreen();
+        root.addView(formulaScreen, fp());
+
+        equationsScreen = newScreen();
+        root.addView(equationsScreen, fp());
+
+        ptableScreen = newScreen();
+        root.addView(ptableScreen, fp());
 
         testScreen = newScreen();
         root.addView(testScreen, fp());
@@ -5127,7 +5150,7 @@ public class MainActivity extends Activity {
     }
 
     /** 正文页进入时定位：跳过顶部占位，让第一个内容贴最顶端。 */
-    private void scrollToTop(final ScrollView sc) {
+    void scrollToTop(final ScrollView sc) {
         scrollToY(sc, overDist());
     }
 
@@ -5182,7 +5205,7 @@ public class MainActivity extends Activity {
     }
 
     /** 行数据源：只告诉列表「一共几行、第几行长什么样」，行由列表按需造，不一次全建。 */
-    private interface RowSource {
+    interface RowSource {
         int size();
         View make(int index);
     }
@@ -5208,8 +5231,9 @@ public class MainActivity extends Activity {
         /** 待定位的位置：行是分帧加的，内容高度一变就要再定一次，直到用户自己滑。 */
         private int pendingY = -1;
         private boolean selfScroll;
-        /** 右滑预览换层时置 true：这一批首屏行同步渲染完再露出预览，避免空列表再分帧加载闪一下。 */
-        private boolean syncFirstRender = false;
+        /** 右滑预览换层时置 true：这一批首屏行同步渲染完再露出预览，避免空列表再分帧加载闪一下。
+         *  公式页换层也用它（同屏换层不走 showScreen 的 onReady，得先铺好首屏再定位，否则先空后跳）。 */
+        boolean syncFirstRender = false;
         /** 续载时先让外部把下一批数据补进来（数据全集不是一次就有的列表用，如「今日新增」）。 */
         Runnable fill;
         /** 首屏渲染完 + 定位到位后回调一次（showScreen 用它来显示，做到「渲染完成后再打开」）。 */
@@ -6528,46 +6552,62 @@ public class MainActivity extends Activity {
         nodeRefreshLocked = false;
         setPath(listTitle, currentPath());
         if (englishEntryBar != null) {
-            boolean top = navStack.isEmpty() && curSubject != null && curSubject.features.contains("wordbook");
+            boolean top = navStack.isEmpty() && curSubject != null
+                    && SubjectEntryPolicy.hasAny(curSubject.features);
             englishEntryBar.setVisibility(top ? View.VISIBLE : View.GONE);
+            renderEntryBar();
         }
         bindNodes();
     }
 
     private LinearLayout englishEntryBar;
+    private LinearLayout entryBarBox;
 
-    /** 英语科目页顶部那两个入口：背单词 / 搜单词。只在这一科的顶层显示。 */
+    /** 当前科目顶层入口栏：按 SubjectEntryPolicy 的 feature → 按钮规格重画。 */
+    private void renderEntryBar() {
+        if (entryBarBox == null) return;
+        entryBarBox.removeAllViews();
+        if (curSubject == null) return;
+        for (SubjectEntryPolicy.Entry e : SubjectEntryPolicy.entries(curSubject.features)) {
+            TextView b = wordBtn(e.label, e.primary);
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    vibrate();
+                    openEntry(e.target);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = dp(2);
+            lp.rightMargin = dp(2);
+            entryBarBox.addView(b, lp);
+        }
+    }
+
+    /** 顶部入口按钮点击后的跳转目标（字符串来自 SubjectEntryPolicy）。 */
+    private void openEntry(String target) {
+        if ("word_home".equals(target)) {
+            wordHomeBack = S_NODE;      // 从科目页进的，返回就该回科目页
+            showScreen(S_WORD_HOME);
+        } else if ("word_search".equals(target)) {
+            wordSearchBack = S_NODE;    // 同上：别退到背单词页去
+            showScreen(S_WORD_SEARCH);
+        } else if ("formula".equals(target)) {
+            showScreen(S_FORMULA);
+        } else if ("equations".equals(target)) {
+            showScreen(S_EQUATIONS);
+        } else if ("ptable".equals(target)) {
+            showScreen(S_PTABLE);
+        }
+    }
+
+    /** 科目页顶部入口容器（背单词 / 搜单词 / 公式汇总…）：按钮由 SubjectEntryPolicy 决定。 */
     private LinearLayout buildEnglishEntryBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
         bar.setPadding(0, dp(2), 0, dp(5));
-
-        TextView w = wordBtn("背单词", true);
-        w.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                wordHomeBack = S_NODE;      // 从科目页进的，返回就该回科目页
-                showScreen(S_WORD_HOME);
-            }
-        });
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = dp(4);
-        bar.addView(w, lp1);
-
-        TextView s = wordBtn("搜单词", true);
-        s.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                wordSearchBack = S_NODE;    // 同上：别退到背单词页去
-                showScreen(S_WORD_SEARCH);
-            }
-        });
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp2.leftMargin = dp(4);
-        bar.addView(s, lp2);
+        entryBarBox = bar;
         return bar;
     }
 
@@ -6744,7 +6784,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        clp.topMargin = m.topPad + dp(2);
+        // 直接贴屏幕最上方：圆屏顶部正中本来就没有遮挡，不要按安全区往下推
+        clp.topMargin = dp(4);
         full.addView(close, clp);
 
         // 提示分两行，圆屏两侧才不会被裁掉
@@ -8120,9 +8161,41 @@ public class MainActivity extends Activity {
     SpannableStringBuilder applyMarkup(String src, boolean hl) {
         SpannableStringBuilder ssb = new SpannableStringBuilder();
         renderToks(ssb, EquationParser.parse(latexToText(mdFold(src))), hl);
+        padScriptLines(ssb);
         return ssb;
     }
 
+    /** 整段只挂一次行高补偿（多个上下标 span 同时存在时也不重复叠加）：下标往下扩、上标往上扩。 */
+    private static void padScriptLines(SpannableStringBuilder ssb) {
+        if (ssb.length() == 0) return;
+        boolean hasSub = ssb.getSpans(0, ssb.length(), SubscriptSpan.class).length > 0;
+        boolean hasSup = ssb.getSpans(0, ssb.length(), SuperscriptSpan.class).length > 0;
+        if (hasSub) ssb.setSpan(new ScriptLinePad(true), 0, ssb.length(),
+                Spannable.SPAN_INCLUSIVE_INCLUSIVE);
+        if (hasSup) ssb.setSpan(new ScriptLinePad(false), 0, ssb.length(),
+                Spannable.SPAN_INCLUSIVE_INCLUSIVE);
+    }
+
+    /**
+     * 给带上下标的那一行补行高：系统 SuperscriptSpan/SubscriptSpan 只平移基线不改行高，
+     * 平移量约 0.5 字号，下标底端会落到 TextView 行框外被裁掉（真机反馈 S₁ 的 1 只显示上半截）。
+     * chooseHeight 里把行高扩一点（跟着当前字号缩放，不用写死 px）：下标扩 descent，上标扩 ascent。
+     */
+    private static final class ScriptLinePad implements LineHeightSpan {
+        private final boolean sub;      // true = 下标行（往下扩），false = 上标行（往上扩）
+
+        ScriptLinePad(boolean sub) { this.sub = sub; }
+
+        public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int lineHeight,
+                                 Paint.FontMetricsInt fm) {
+            int h = fm.descent - fm.ascent;
+            int pad = Math.max(1, Math.round(h * 0.30f));
+            if (sub) fm.descent += pad;
+            else fm.ascent -= pad;
+            fm.top = fm.ascent;
+            fm.bottom = fm.descent;
+        }
+    }
     /** 把 EquationParser 的 token 转成 Span；块内容仍交给 parseInl 画分数/根号。 */
     private void renderToks(SpannableStringBuilder ssb, java.util.List<EquationParser.Tok> toks,
                             boolean hl) {
@@ -8723,6 +8796,9 @@ public class MainActivity extends Activity {
             case S_DISPLAY: buildDisplayScreen(); break;
             case S_ORDER: buildOrderScreen(); break;
             case S_CROWN: buildCrownScreen(); break;
+            case S_FORMULA: buildFormulaScreen(); break;
+            case S_EQUATIONS: buildEquationsScreen(); break;
+            case S_PTABLE: buildPtableScreen(); break;
             case S_TODAY: buildTodayScreen(); break;
             case S_AI_WEB: buildAiWebScreen(); break;
             case S_AI_HUB: buildAiHubScreen(); break;
@@ -8759,7 +8835,7 @@ public class MainActivity extends Activity {
                     dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                     aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
                     wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
-                    wordDoneScreen, crownScreen};
+                    wordDoneScreen, crownScreen, formulaScreen, equationsScreen, ptableScreen};
             screen = s;
             for (int i = 0; i < ss.length; i++) {
                 if (i == s) continue;
@@ -8803,7 +8879,7 @@ public class MainActivity extends Activity {
                 dailyScreen, sentScreen, aiWebScreen, aiHubScreen, aiApiScreen, aiWebCfgScreen,
                 aiChatScreen, orderScreen, wordHomeScreen, wordStudyScreen, wordSearchScreen,
                 wordSettingsScreen, wordVocabScreen, wordSyncScreen, testScreen, devToolsScreen, legalScreen,
-                wordDoneScreen, crownScreen};
+                wordDoneScreen, crownScreen, formulaScreen, equationsScreen, ptableScreen};
         View target = screens[s];
         boolean shown = target.getVisibility() == View.VISIBLE && target.getAlpha() > 0.95f
                 && Math.abs(target.getTranslationX()) < dp(4);
@@ -8888,6 +8964,12 @@ public class MainActivity extends Activity {
         } else if (s == S_CROWN) {
             renderCrown();
             scrollToTop(crownScroll);
+        } else if (s == S_FORMULA) {
+            renderFormula();
+        } else if (s == S_EQUATIONS) {
+            renderEquations();
+        } else if (s == S_PTABLE) {
+            renderPtable();
         } else if (s == S_WORD_HOME) {
             renderWordHome();
             scrollToTop(wordHomeScroll);
@@ -9056,6 +9138,8 @@ public class MainActivity extends Activity {
             case S_FAV_SUB: return favSubList;
             case S_DAILY: return dailyList;
             case S_SENT: return sentList;
+            case S_FORMULA: return formulaScreenObj == null ? null : formulaScreenObj.svList();
+            case S_EQUATIONS: return equationsScreenObj == null ? null : equationsScreenObj.svList();
             default: return null;
         }
     }
@@ -9127,6 +9211,9 @@ public class MainActivity extends Activity {
         if (screen == S_SETTINGS) return S_SUBJECT;
         if (screen == S_ORDER) return S_SETTINGS;
         if (screen == S_CROWN) return S_SETTINGS;
+        if (screen == S_FORMULA) return formulaBackTarget();
+        if (screen == S_EQUATIONS) return equationsBackTarget();
+        if (screen == S_PTABLE) return S_NODE;
         if (screen == S_SEARCH) return S_SUBJECT;
         if (screen == S_FEEDBACK) return S_SETTINGS;
         if (screen == S_MYFEEDBACK) return S_FEEDBACK;
@@ -9157,6 +9244,31 @@ public class MainActivity extends Activity {
         return -1;
     }
 
+    /** 公式页的返回目标：章内层先回章节列表（同一屏换层，返回 -1 表示留本页），
+     *  章节列表层回数学科目页。给 FormulaScreen 的返回键与右滑共用。 */
+    int formulaBackTarget() {
+        if (formulaScreenObj != null && formulaScreenObj.inChapter()) {
+            formulaScreenObj.backToChapters();
+            return -1;           // 留本页：已经就地切回章节列表层
+        }
+        return S_NODE;
+    }
+
+    /** 方程式页的返回目标：组内层先回分组列表（同一屏换层，返回 -1 表示留本页），
+     *  分组列表层回化学科目页。给 ChemEqScreen 的返回键与右滑共用。 */
+    int equationsBackTarget() {
+        if (equationsScreenObj != null && equationsScreenObj.inChapter()) {
+            equationsScreenObj.backToChapters();
+            return -1;           // 留本页：已经就地切回分组列表层
+        }
+        return S_NODE;
+    }
+
+    /** 周期表页返回化学科目页（S_NODE，节点页的当前科目就是化学）。 */
+    int ptableBackTarget() {
+        return S_NODE;
+    }
+
     View screenView(int s) {
         switch (s) {
             case S_SUBJECT: return subjectScreen;
@@ -9185,6 +9297,9 @@ public class MainActivity extends Activity {
             case S_AI_CHAT: return aiChatScreen;
             case S_ORDER: return orderScreen;
             case S_CROWN: return crownScreen;
+            case S_FORMULA: return formulaScreen;
+            case S_EQUATIONS: return equationsScreen;
+            case S_PTABLE: return ptableScreen;
             case S_WORD_HOME: return wordHomeScreen;
             case S_WORD_STUDY: return wordStudyScreen;
             case S_WORD_SEARCH: return wordSearchScreen;
@@ -9226,7 +9341,10 @@ public class MainActivity extends Activity {
         }
         // 网页页也保留右滑返回，但起手区和所需距离都收紧，
         // 免得网页里横滑、拖光标被误判成返回。
-        if (swipeBack && fullscreenView == null && !sliderTouching) {
+        // 周期表页不使用右滑返回：拖动全交给表格（2026-12-19 用户定）
+        boolean swipeAllowed = swipeBack && fullscreenView == null && !sliderTouching
+                && screen != S_PTABLE;
+        if (swipeAllowed) {
             int action = ev.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 swipeX = ev.getX();
@@ -9313,7 +9431,8 @@ public class MainActivity extends Activity {
                 }
             }
             if (!crownOn()) return super.dispatchGenericMotionEvent(ev);
-            if (screen != S_AI_WEB) {
+            // 元素周期表只用触摸操作（用户 2026-12-16 定）：表冠在周期表页不接管滚动
+            if (screen != S_AI_WEB && screen != S_PTABLE) {
                 ScrollView sc = currentScrollForCrown();
                 if (sc != null) {
                     int dy = CrownScroll.delta(v, sc.getHeight(), crownSpeed(), crownReverse());
@@ -9330,7 +9449,8 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         // 有些手表把表冠映射成方向键：上 / 下键当滚轮用（没有可滚的页面就照常交给系统）
-        if (crownOn() && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+        if (crownOn() && screen != S_PTABLE
+                && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
             ScrollView sc = currentScrollForCrown();
             if (sc != null) {
                 int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f,
@@ -9480,6 +9600,9 @@ public class MainActivity extends Activity {
             case S_WORD_DONE: return wordDoneScreen;
             case S_TEST: return testScreen;
             case S_DEV_TOOLS: return devToolsScreen;
+            case S_FORMULA: return formulaScreen;
+            case S_EQUATIONS: return equationsScreen;
+            case S_PTABLE: return ptableScreen;
             default: return subjectScreen;
         }
     }
@@ -9491,6 +9614,14 @@ public class MainActivity extends Activity {
             if (nodeEntryBack >= 0) return nodeEntryBack;     // 补进来的祖先链退完了：回入口页
             return S_SUBJECT;
         }
+        if (screen == S_FORMULA && formulaScreenObj != null && formulaScreenObj.inChapter()) {
+            // 章内右滑：本页内换层回章节列表（同 S_NODE 分组回退那套：previewTarget 返回 -1，
+            // preparePrev 里先渲染上一级 + 拍快照当预览，拖的时候能看到真正要退回去的那一层）。
+            return -1;
+        }
+        if (screen == S_EQUATIONS && equationsScreenObj != null && equationsScreenObj.inChapter()) {
+            return -1;       // 方程式页组内右滑：同页换层回分组列表
+        }
         return backTarget();
     }
 
@@ -9501,6 +9632,8 @@ public class MainActivity extends Activity {
         swipeGhost = null;
         swipeSame = false;
         swipePopped = null;
+        swipeFormulaPopped = null;
+        swipeEquationsPopped = null;
         swipeOldY = -1;
         swipeQuery = null;
         float w = (root != null && root.getWidth() > 0) ? root.getWidth() : cur.getWidth();
@@ -9510,7 +9643,45 @@ public class MainActivity extends Activity {
             // 把当前画面拍成快照顶在上面当「被拖走的页」，底下先把上一级渲染好，
             // 拖的时候看到的就是真正要退回去的那一层，不会先闪一下主页再跳。
             ImageView ghost = snapshot(cur);
-            if (ghost == null || nodeList == null || nodeList.sc == null) {
+            if (ghost == null) {
+                removeGhost(ghost);
+                return false;
+            }
+            if (screen == S_FORMULA && formulaScreenObj != null && formulaScreenObj.inChapter()) {
+                // 公式页章内回章节列表（同页换层）：记下当前章节和滚动位置，退出章内层渲染章节列表
+                swipeOldY = formulaScreenObj.svList() == null ? -1 : formulaScreenObj.svList().sc.getScrollY();
+                swipeFormulaPopped = formulaScreenObj.chapter();
+                formulaScreenObj.backToChapters();
+                cur.animate().cancel();
+                cur.setAlpha(1f);
+                cur.setTranslationX(-w * PREV_PARALLAX);
+                swipePrev = cur;
+                swipeGhost = ghost;
+                swipeSame = true;
+                swipeView = ghost;
+                cur.bringToFront();
+                ghost.bringToFront();
+                ensureOverlaysOnTop();
+                return true;
+            }
+            if (screen == S_EQUATIONS && equationsScreenObj != null && equationsScreenObj.inChapter()) {
+                // 方程式页组内回分组列表（同页换层）
+                swipeOldY = equationsScreenObj.svList() == null ? -1 : equationsScreenObj.svList().sc.getScrollY();
+                swipeEquationsPopped = equationsScreenObj.chapter();
+                equationsScreenObj.backToChapters();
+                cur.animate().cancel();
+                cur.setAlpha(1f);
+                cur.setTranslationX(-w * PREV_PARALLAX);
+                swipePrev = cur;
+                swipeGhost = ghost;
+                swipeSame = true;
+                swipeView = ghost;
+                cur.bringToFront();
+                ghost.bringToFront();
+                ensureOverlaysOnTop();
+                return true;
+            }
+            if (nodeList == null || nodeList.sc == null) {
                 removeGhost(ghost);
                 return false;
             }
@@ -9585,6 +9756,8 @@ public class MainActivity extends Activity {
         swipeGhost = null;
         swipeSame = false;
         swipePopped = null;
+        swipeFormulaPopped = null;
+        swipeEquationsPopped = null;
         swipeQuery = null;
         if (v == null) return;
         swipeBusy = true;
@@ -9629,6 +9802,8 @@ public class MainActivity extends Activity {
         final View ghost = swipeGhost;
         final boolean same = swipeSame;
         final Node popped = swipePopped;
+        final FormulaData.Group formulaPopped = swipeFormulaPopped;
+        final ChemEqData.Group equationsPopped = swipeEquationsPopped;
         final int oldY = swipeOldY;
         final String query = swipeQuery;
         swipeView = null;
@@ -9636,6 +9811,8 @@ public class MainActivity extends Activity {
         swipeGhost = null;
         swipeSame = false;
         swipePopped = null;
+        swipeFormulaPopped = null;
+        swipeEquationsPopped = null;
         swipeOldY = -1;
         swipeQuery = null;
         if (v == null) return;
@@ -9646,6 +9823,46 @@ public class MainActivity extends Activity {
                     public void run() {
                         if (same) {
                             // 没滑够：层级退回去、列表重建成原来那层，再把快照换下来
+                            if (formulaPopped != null && formulaScreenObj != null) {
+                                // 公式页章内回滚：把章节放回去、恢复章内层的滚动位置
+                                formulaScreenObj.restoreChapter(formulaPopped);
+                                if (formulaScreenObj.svList() != null) {
+                                    formulaScreenObj.svList().savedY = oldY;
+                                    formulaScreenObj.svList().restore();
+                                }
+                                if (prev != null) {
+                                    prev.animate().cancel();
+                                    prev.setTranslationX(0f);
+                                }
+                                ghost.postDelayed(new Runnable() {
+                                    public void run() {
+                                        removeGhost(ghost);
+                                        swipeBusy = false;
+                                        ensureOverlaysOnTop();
+                                    }
+                                }, 70);
+                                return;
+                            }
+                            if (equationsPopped != null && equationsScreenObj != null) {
+                                // 方程式页组内回滚：把分组放回去、恢复组内层的滚动位置
+                                equationsScreenObj.restoreChapter(equationsPopped);
+                                if (equationsScreenObj.svList() != null) {
+                                    equationsScreenObj.svList().savedY = oldY;
+                                    equationsScreenObj.svList().restore();
+                                }
+                                if (prev != null) {
+                                    prev.animate().cancel();
+                                    prev.setTranslationX(0f);
+                                }
+                                ghost.postDelayed(new Runnable() {
+                                    public void run() {
+                                        removeGhost(ghost);
+                                        swipeBusy = false;
+                                        ensureOverlaysOnTop();
+                                    }
+                                }, 70);
+                                return;
+                            }
                             if (popped != null) {
                                 navStack.add(popped);
                                 curNode = popped;
@@ -11510,6 +11727,36 @@ public class MainActivity extends Activity {
 
     private void buildWordDoneScreen() { wordDoneScreenObj().build(); }
     void renderWordDone() { wordDoneScreenObj().render(); }
+
+    // 公式汇总（P3-5）：科目页顶部「公式汇总」入口进入，懒加载本科 formulas.json
+    private FormulaScreen formulaScreenObj;
+    private FormulaScreen formulaScreenObj() {
+        if (formulaScreenObj == null) formulaScreenObj = new FormulaScreen(this);
+        return formulaScreenObj;
+    }
+
+    private void buildFormulaScreen() { formulaScreenObj().build(); }
+    void renderFormula() { formulaScreenObj().render(); }
+
+    // 化学方程式汇总（P4）：化学科目页顶部「化学方程式」入口进入，懒加载本科 equations.json
+    private ChemEqScreen equationsScreenObj;
+    private ChemEqScreen equationsScreenObj() {
+        if (equationsScreenObj == null) equationsScreenObj = new ChemEqScreen(this);
+        return equationsScreenObj;
+    }
+
+    private void buildEquationsScreen() { equationsScreenObj().build(); }
+    void renderEquations() { equationsScreenObj().render(); }
+
+    // 化学元素周期表（P5）：化学科目页顶部「元素周期表」入口进入；网格只用触摸，不用表冠
+    private PtableScreen ptableScreenObj;
+    private PtableScreen ptableScreenObj() {
+        if (ptableScreenObj == null) ptableScreenObj = new PtableScreen(this);
+        return ptableScreenObj;
+    }
+
+    private void buildPtableScreen() { ptableScreenObj().build(); }
+    void renderPtable() { ptableScreenObj().render(); }
 
     /** 今天新学过的词号（「今天背了的词」第一段）。 */
     ArrayList<Integer> reviewNewIds() {

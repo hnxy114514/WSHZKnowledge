@@ -243,6 +243,45 @@ final class PtableScreen {
                 c.drawText(e.sym, l + cw / 2f, t + ch * 0.72f, txt);
             }
             c.restore();
+            drawLegend(c);      // 图例固定在右下角，不随表格平移
+        }
+
+        /** 右下角图例：类别 → 颜色。固定不随表格平移，像地图的图例。 */
+        private static final String[] LEGEND_NAMES = {
+                "碱金属", "碱土金属", "过渡金属", "主族金属", "准金属", "非金属", "稀有气体", "镧系", "锕系"
+        };
+        private static final int[] LEGEND_COLORS = {
+                0xFF3A2E1A, 0xFF2E2A16, 0xFF1B2A33, 0xFF1E2B22, 0xFF2A2430,
+                0xFF162E2A, 0xFF2A1E2A, 0xFF2B2318, 0xFF2B1E1E
+        };
+
+        private void drawLegend(Canvas c) {
+            float pad = a.dp(6);
+            float sw = ch * 0.34f;                 // 色块边长
+            float lineH = sw + a.dp(5);            // 每行高
+            float textPx = ch * 0.15f;             // 图例字号
+            placeholder.setTextSize(textPx);
+            placeholder.setTextAlign(Paint.Align.LEFT);
+            float textW = 0;
+            for (String n : LEGEND_NAMES) textW = Math.max(textW, placeholder.measureText(n));
+            float boxW = pad + sw + a.dp(5) + textW + pad;
+            float boxH = pad + lineH * LEGEND_NAMES.length + pad;
+            float right = getWidth() - a.dp(2);
+            float bottom = getHeight() - a.dp(2);
+            float left = right - boxW;
+            float top = bottom - boxH;
+            rf.set(left, top, right, bottom);
+            box.setColor(0xCC000000);
+            c.drawRoundRect(rf, a.dp(6), a.dp(6), box);
+            for (int i = 0; i < LEGEND_NAMES.length; i++) {
+                float y = top + pad + i * lineH;
+                rf.set(left + pad, y, left + pad + sw, y + sw);
+                box.setColor(LEGEND_COLORS[i]);
+                c.drawRoundRect(rf, a.dp(2), a.dp(2), box);
+                placeholder.setColor(a.C_TEXT);
+                c.drawText(LEGEND_NAMES[i], left + pad + sw + a.dp(5),
+                        y + sw * 0.78f, placeholder);
+            }
         }
 
         private void drawPlaceholder(Canvas c, int col, int row, String name, String range, int color) {
