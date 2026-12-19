@@ -89,7 +89,9 @@ final class PtableScreen {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        clp.topMargin = a.m.topPad + a.dp(2);
+        // 直接贴屏幕最顶上，只留一点边距：圆屏顶部正中本身没有遮挡，
+        // 不能按「圆屏安全区」往下推（否则按钮会落到屏幕 1/3 处）
+        clp.topMargin = a.dp(4);
         root.addView(back, clp);
         back.setAlpha(0f);
         back.setVisibility(View.INVISIBLE);
