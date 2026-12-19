@@ -8300,7 +8300,9 @@ public class MainActivity extends Activity {
             } else if (t.kind == EquationParser.BLOCK) {
                 Inl root = Inl.group(parseInl(t.text));
                 int st = ssb.length();
-                ssb.append('\u00A0');
+                // 用零宽空格占位：NBSP 有 1 个字宽，会让自绘内容（等号 / 分式 / 根号）
+                // 在 span 内整体偏左。零宽空格不占宽度，内容仍然从 x 处开始，视觉才居中。
+                ssb.append('\u200B');
                 ssb.setSpan(new InlineSpan(root, t.script, hl), st, ssb.length(),
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
