@@ -70,6 +70,18 @@ public final class EquationParserTest {
         T.eq(ts.size(), 1, "vec block -> 1 tok");
         T.eq(ts.get(0).kind, EquationParser.BLOCK, "vec kind");
 
+        // 带条件等号（X_BEG 条件 X_END）：解析层要把它当作一个 BLOCK，
+        // 否则这两个私有字符会被当正文画成豆腐块（真机反馈「正方形带叉」）。
+        String xe = "" + EquationParser.X_BEG + "点燃" + EquationParser.X_END;
+        ts = EquationParser.parse("2H_{2}+O_{2}" + xe + "2H_{2}O");
+        boolean hasXBlock = false;
+        for (EquationParser.Tok t0 : ts) {
+            if (t0.kind == EquationParser.BLOCK
+                    && t0.text.indexOf(EquationParser.X_BEG) >= 0) hasXBlock = true;
+        }
+        T.eq(true, hasXBlock, "xequal 被识别成 BLOCK（不会露豆腐块）");
+        T.eq(true, ts.size() >= 4, "xequal 混在公式里结构完整");
+
         System.exit(T.done("EquationParserTest"));
     }
 }

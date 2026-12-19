@@ -22,6 +22,8 @@ final class EquationParser {
     static final char R_END = '\uE004';   // 根号块结束
     static final char V_BEG = '\uE005';   // 向量块开始
     static final char V_END = '\uE006';   // 向量块结束
+    static final char X_BEG = '\uE007';   // 带条件等号块开始（\xequal{条件}）
+    static final char X_END = '\uE008';   // 带条件等号块结束
     static final char C_BEG = '\uE009';   // 行内代码开始
     static final char C_END = '\uE00A';   // 行内代码结束
 
@@ -78,8 +80,15 @@ final class EquationParser {
         int i = 0, n = s == null ? 0 : s.length();
         while (i < n) {
             char c = s.charAt(i);
-            if (c == F_BEG || c == R_BEG || c == V_BEG) {
-                int[] b = (c == V_BEG) ? new int[]{-1, vecEnd(s, i + 1)} : findBlock(s, i + 1);
+            if (c == F_BEG || c == R_BEG || c == V_BEG || c == X_BEG) {
+                int[] b;
+                if (c == V_BEG) b = new int[]{-1, vecEnd(s, i + 1)};
+                else if (c == X_BEG) {
+                    int e = s.indexOf(X_END, i + 1);
+                    b = new int[]{-1, e};
+                } else {
+                    b = findBlock(s, i + 1);
+                }
                 if (b[1] > i) {
                     flush(out, buf);
                     out.add(new Tok(BLOCK, s.substring(i, b[1] + 1), null, 0));
@@ -142,7 +151,8 @@ final class EquationParser {
                     next = j + 1;
                 }
                 flush(out, buf);
-                if (inner.indexOf(F_BEG) >= 0 || inner.indexOf(R_BEG) >= 0 || inner.indexOf(V_BEG) >= 0) {
+                if (inner.indexOf(F_BEG) >= 0 || inner.indexOf(R_BEG) >= 0
+                        || inner.indexOf(V_BEG) >= 0 || inner.indexOf(X_BEG) >= 0) {
                     out.add(new Tok(BLOCK, inner, null, sup ? 1 : 2));
                 } else {
                     out.add(new Tok(sup ? SUP : SUB, inner, null, 0));
