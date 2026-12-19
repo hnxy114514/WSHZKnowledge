@@ -193,7 +193,8 @@ final class PtableScreen {
             labelH = a.dp(26);
             tableW = Math.round(gutterW + cw * PtableData.COLS) + a.dp(2);
             // 表格高度 = 族号行 + 10 行格子 + 图例高度（图例排在镧系 / 锕系下面，不压住末尾元素）
-            legendH = legendBoxHeight();
+            // 图例与锕系行之间再留 10dp，避免圆角卡片贴住 103 号 Lr 的底边
+            legendH = legendBoxHeight() + a.dp(10);
             tableH = Math.round(labelH + ch * 10 + legendH) + a.dp(2);
             for (boolean[] row : occupied) java.util.Arrays.fill(row, false);
             for (PtableData.Element e : els) {
