@@ -2774,6 +2774,9 @@ public class MainActivity extends Activity {
         root.addView(equationsScreen, fp());
 
         ptableScreen = newScreen();
+        // 周期表是全屏自绘网格：外层 newScreen 默认带 m.sidePad 左右内边距，这里必须清掉，
+        // 否则怎么拖都铺不满屏幕（安全区由 PtableGrid.clampPan 自己用 roundSafe 处理）
+        ptableScreen.setPadding(0, 0, 0, 0);
         root.addView(ptableScreen, fp());
 
         testScreen = newScreen();
@@ -6947,11 +6950,13 @@ public class MainActivity extends Activity {
             float sh = ih * v[Matrix.MSCALE_Y];
             float tx = v[Matrix.MTRANS_X];
             float ty = v[Matrix.MTRANS_Y];
-            // 允许把任意边缘拖入可见区（圆屏四角可拖入）
-            float minX = vw - sw, maxX = 0f;
-            float minY = vh - sh, maxY = 0f;
-            if (sw <= vw) { minX = 0f; maxX = vw - sw; }
-            if (sh <= vh) { minY = 0f; maxY = vh - sh; }
+            // 允许把任意边缘拖入圆屏安全区（不是贴屏幕边）：与周期表 clampPan 同一套口径，
+            // 否则圆屏左右两侧的圆弧会把图片边缘裁掉。方屏 safe=0，行为不变。
+            int safe = (m == null) ? 0 : m.roundSafe;
+            float minX = vw - sw - safe, maxX = safe;
+            float minY = vh - sh - safe, maxY = safe;
+            if (sw <= vw - 2 * safe) { minX = 0f; maxX = vw - sw; }
+            if (sh <= vh - 2 * safe) { minY = 0f; maxY = vh - sh; }
             tx = Math.max(minX, Math.min(maxX, tx));
             ty = Math.max(minY, Math.min(maxY, ty));
             v[Matrix.MTRANS_X] = tx;
