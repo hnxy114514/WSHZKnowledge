@@ -313,54 +313,59 @@ final class ChemEqScreen {
         return box;
     }
 
-    /** 给 AI 的正文：方程式 + 类型 + 条件说明。 */
     /**
-     * 让换行只发生在运算符处：化学式内部不留断行点，运算符后面补一个普通空格。
-     * 做法：先把式子里的普通空格换成不换行空格（把 H_{2}O、Cu(OH)_{2} 粘成整体），
-     * 再在 + / = / \to / \xequal{} / \rightleftharpoons 之后插入一个普通空格，
-     * 于是排版引擎只有这些位置可以断，不会把化学式拆成两行。
+     * 让换行只发生在运算符处，且运算符两侧留白一致。
+     * 做法：把运算符（+ / \xequal{} / \to / \rightleftharpoons）前后**原有的空白先吃掉**，
+     * 再统一补成「左一个不换行空格 + 运算符 + 右一个普通空格」；其余普通空格换成不换行空格。
+     * 这样各条方程式的间距一致，也不会出现一边紧一边松（真机反馈「左窄右宽」的原因）。
+     * 只处理顶层运算符：花括号里的 +（Cu^{2+}、H^{+}、Na^{+}）是电荷，跳过不动。
      */
     private static String breakableEq(String eq) {
         if (eq == null || eq.length() == 0) return "";
         StringBuilder sb = new StringBuilder(eq.length() + 16);
         int i = 0;
+        int depth = 0;                    // 花括号深度：>0 表示在上下标 / 条件 / 括号组里
         while (i < eq.length()) {
             char c = eq.charAt(i);
+            if (c == '{') { depth++; sb.append(c); i++; continue; }
+            if (c == '}') { if (depth > 0) depth--; sb.append(c); i++; continue; }
             if (c == '\\') {
-                // 反斜杠命令整体复制：\xequal{条件} 要连花括号内容一起
                 int j = i + 1;
                 while (j < eq.length() && Character.isLetter(eq.charAt(j))) j++;
-                boolean isX = false;
                 String cmd = eq.substring(i, j);
-                if ("\\xequal".equals(cmd) || "\\xlongequal".equals(cmd)) isX = true;
+                boolean isOp = depth == 0 && ("\\xequal".equals(cmd) || "\\xlongequal".equals(cmd)
+                        || "\\to".equals(cmd) || "\\rightarrow".equals(cmd)
+                        || "\\rightleftharpoons".equals(cmd));
+                // 命令若带参数（\xequal{点燃}、\text{浓}），整体复制
                 if (j < eq.length() && eq.charAt(j) == '{') {
-                    int depth = 0;
+                    int d2 = 0;
                     while (j < eq.length()) {
                         char cc = eq.charAt(j);
-                        if (cc == '{') depth++;
-                        else if (cc == '}') { depth--; if (depth == 0) { j++; break; } }
+                        if (cc == '{') d2++;
+                        else if (cc == '}') { d2--; if (d2 == 0) { j++; break; } }
                         j++;
                     }
                 }
                 cmd = eq.substring(i, j);
-                sb.append(cmd);
-                // 等号 / 箭头后面补一个普通空格：既是断行点，也避免粘住后面的化学式。
-                // 不要在文本里补 NBSP——它占 1 个字宽，会让等号左右不对称（右边显得更宽）；
-                // 等号两侧的视觉留白由 MainActivity 的 type 7 绘制里对称 pad 负责。
-                // 这三种命令代表等号 / 箭头，是允许断行的位置
-                if (isX || cmd.startsWith("\\to")
-                        || cmd.startsWith("\\rightleftharpoons")) {
-                    sb.append(' ');
+                if (isOp) {
+                    stripTrailingSpace(sb);
+                    if (sb.length() > 0) sb.append('\u00A0');   // 左侧留白
+                    sb.append(cmd);
+                    sb.append(' ');                              // 右侧留白 + 断行点
+                } else {
+                    sb.append(cmd);
                 }
                 i = j;
                 continue;
             }
-            if (c == '+') {
+            // 顶层加号才是运算符；花括号里的 + 是电荷（Cu^{2+}、Na^{+}），不动
+            if (c == '+' && depth == 0) {
+                stripTrailingSpace(sb);
+                if (sb.length() > 0) sb.append('\u00A0');
                 sb.append('+').append(' ');
                 i++;
                 continue;
             }
-            // 式子内部的空格：换成不换行空格，避免把化学式拆开
             if (c == ' ') {
                 sb.append('\u00A0');
                 i++;
@@ -372,6 +377,16 @@ final class ChemEqScreen {
         return sb.toString();
     }
 
+    /** 去掉末尾空白（普通空格 / NBSP），运算符两侧留白由 breakableEq 重新统一补。 */
+    private static void stripTrailingSpace(StringBuilder sb) {
+        while (sb.length() > 0) {
+            char last = sb.charAt(sb.length() - 1);
+            if (last == ' ' || last == '\u00A0') sb.setLength(sb.length() - 1);
+            else break;
+        }
+    }
+
+    /** 给 AI 的正文：方程式 + 类型 + 条件说明。 */
     private static String eqBody(ChemEqData.Item it) {
         StringBuilder sb = new StringBuilder();
         if (it.eq != null && it.eq.length() > 0) sb.append(it.eq);
