@@ -7457,6 +7457,19 @@ public class MainActivity extends Activity {
                 i = used[0];
                 continue;
             }
+            // 带条件等号：\xequal{点燃} → 等号，条件小字画在等号上方。
+            // 也支持 \xequal{}（无条件，就是普通等号）。
+            if ("xequal".equals(cmd) || "xlongequal".equals(cmd)) {
+                String cond = "";
+                if (k < n && s.charAt(k) == '{') {
+                    cond = latexToText(readArg(s, k, used));
+                    i = used[0];
+                } else {
+                    i = k;
+                }
+                out.append('\uE007').append(cond).append('\uE008');
+                continue;
+            }
             String wrap = LX_WRAP.get(cmd);
             if (wrap != null) {
                 out.append(latexToText(readArg(s, k, used)));
@@ -7512,8 +7525,13 @@ public class MainActivity extends Activity {
     private static final char MK_R_END = '\uE004';
     private static final char MK_V_BEG = '\uE005';
     private static final char MK_V_END = '\uE006';
+    /** 带条件等号：\xequal{条件} → MK_X_BEG 条件 MK_X_MID。等号本体由绘制端补，条件画在等号上方。 */
+    private static final char MK_X_BEG = '\uE007';
+    private static final char MK_X_END = '\uE008';
     private static final float SUB_SCALE = 0.62f;    // 上下标相对字号
     private static final float FRAC_SCALE = 0.74f;   // 分子分母相对字号
+    /** 等号上方反应条件的字号比例：比正文小，但手表上要看得清。 */
+    private static final float XEQ_COND_SCALE = 0.58f;
 
     private static class Inl {
         int type;                 // 0 文本 1 上标 2 下标 3 分数 4 根号 5 组
@@ -7550,6 +7568,13 @@ public class MainActivity extends Activity {
         static Inl vec(Inl a) {
             Inl x = new Inl(6);
             x.kids.add(a);
+            return x;
+        }
+
+        /** type 7：等号 + 上方条件（条件在 kids.get(0)，可为空）。 */
+        static Inl xequal(Inl cond) {
+            Inl x = new Inl(7);
+            x.kids.add(cond);
             return x;
         }
 
@@ -7602,6 +7627,12 @@ public class MainActivity extends Activity {
                 if (e < 0) { buf.append(c); i++; continue; }
                 if (buf.length() > 0) { out.add(Inl.txt(buf.toString())); buf.setLength(0); }
                 out.add(Inl.vec(Inl.group(parseInl(s.substring(i + 1, e)))));
+                i = e + 1;
+            } else if (c == MK_X_BEG) {
+                int e = s.indexOf(MK_X_END, i + 1);
+                if (e < 0) { buf.append(c); i++; continue; }
+                if (buf.length() > 0) { out.add(Inl.txt(buf.toString())); buf.setLength(0); }
+                out.add(Inl.xequal(Inl.group(parseInl(s.substring(i + 1, e)))));
                 i = e + 1;
             } else if (c == '^' || c == '_') {
                 int j = i + 1;
@@ -7659,6 +7690,11 @@ public class MainActivity extends Activity {
         }
         if (t.type == 4) return inkTop(t.kids.get(0), p, size) + size * 0.14f;
         if (t.type == 6) return inkTop(t.kids.get(0), p, size) + size * 0.30f;
+        if (t.type == 7) {
+            float[] cm = measList(t.kids.get(0), p, size * XEQ_COND_SCALE);
+            float condH = cm[0] == 0f ? 0f : (cm[1] + cm[2] + size * 0.10f);
+            return size * 0.40f + condH;
+        }
         float m = size * 0.5f;
         for (Inl k : t.kids) m = Math.max(m, inkTop(k, p, size));
         return m;
@@ -7724,6 +7760,7 @@ public class MainActivity extends Activity {
             return Math.max(inkBottom(t.kids.get(0), p, size), size * 0.06f) + size * 0.08f;
         }
         if (t.type == 6) return inkBottom(t.kids.get(0), p, size);
+        if (t.type == 7) return size * 0.20f;
         float m = 0f;
         for (Inl k : t.kids) m = Math.max(m, inkBottom(k, p, size));
         return m;
@@ -7770,6 +7807,18 @@ public class MainActivity extends Activity {
         if (grp.type == 6) {
             float[] in = measList(grp.kids.get(0), p, size);
             return new float[]{in[0], in[1] + size * 0.30f, in[2]};
+        }
+        if (grp.type == 7) {
+            // 等号宽度自适应：至少一个汉字宽；条件比它宽时按条件宽度撑开（左右各留 0.18em）
+            p.setTextSize(size);
+            float eqW = Math.max(p.measureText("="), size * 1.0f);
+            Inl cond = grp.kids.get(0);
+            float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
+            float w = Math.max(eqW, cm[0] + size * 0.36f);
+            // 上方要装下条件的高度，下方按等号本身的 descent
+            float condH = cm[0] == 0f ? 0f : (cm[1] + cm[2] + size * 0.10f);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            return new float[]{w, Math.max(1f, -fm.ascent) + condH, Math.max(1f, fm.descent)};
         }
         float w = 0f, asc = 1f, desc = 1f;
         for (Inl k : grp.kids) {
@@ -7891,6 +7940,33 @@ public class MainActivity extends Activity {
             float h = size * 0.13f;
             c.drawLine(x2, ay, x2 - h, ay - h * 0.75f, p);
             c.drawLine(x2, ay, x2 - h, ay + h * 0.75f, p);
+            p.setStyle(oldStyle);
+            p.setStrokeCap(oldCap);
+        } else if (t.type == 7) {
+            // 带条件等号：画两横「=」，条件小字居中压在它上方
+            Inl cond = t.kids.get(0);
+            float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
+            p.setTextSize(size);
+            float eqW = Math.max(p.measureText("="), size * 1.0f);
+            float w = Math.max(eqW, cm[0] + size * 0.36f);
+            float cx = x + w / 2f;
+            // 等号两横，位置按正文字号的常规高度取
+            float barW = eqW;
+            float y1 = base - size * 0.34f;
+            float y2 = base - size * 0.14f;
+            Paint.Style oldStyle = p.getStyle();
+            Paint.Cap oldCap = p.getStrokeCap();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(Math.max(1.2f, size * 0.062f));
+            p.setColor(color);
+            c.drawLine(cx - barW / 2f, y1, cx + barW / 2f, y1, p);
+            c.drawLine(cx - barW / 2f, y2, cx + barW / 2f, y2, p);
+            // 条件文字：画在等号上方，水平居中
+            if (cm[0] > 0f) {
+                float condBase = y1 - size * 0.10f;
+                drawCentered(c, p, cond, cx, condBase, size * XEQ_COND_SCALE, color);
+            }
             p.setStyle(oldStyle);
             p.setStrokeCap(oldCap);
         } else {
