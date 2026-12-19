@@ -7953,7 +7953,8 @@ public class MainActivity extends Activity {
             float w = Math.max(eqW + barPad * 2f, cm[0] + size * 0.36f);
             float cx = x + w / 2f;
             // 等号两横，位置按正文字号的常规高度取
-            float barW = eqW;
+            // 等号长度与测量保持一致：条件比 2em 长时，两横跟着延伸到条件宽度
+            float barW = Math.max(eqW, cm[0]);
             float y1 = base - size * 0.34f;
             float y2 = base - size * 0.14f;
             Paint.Style oldStyle = p.getStyle();
