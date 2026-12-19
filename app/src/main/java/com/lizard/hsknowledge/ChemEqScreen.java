@@ -343,14 +343,12 @@ final class ChemEqScreen {
                     }
                 }
                 cmd = eq.substring(i, j);
-                if (isX) sb.append('\u00A0');
                 sb.append(cmd);
-                // 等号两侧各留一个不换行空格，免得和化学式粘在一起
-                if (isX) {
-                    sb.append('\u00A0').append(' ');   // 右侧留白 + 允许在这里断行
-                }
+                // 等号 / 箭头后面补一个普通空格：既是断行点，也避免粘住后面的化学式。
+                // 不要在文本里补 NBSP——它占 1 个字宽，会让等号左右不对称（右边显得更宽）；
+                // 等号两侧的视觉留白由 MainActivity 的 type 7 绘制里对称 pad 负责。
                 // 这三种命令代表等号 / 箭头，是允许断行的位置
-                if (cmd.startsWith("\\to")
+                if (isX || cmd.startsWith("\\to")
                         || cmd.startsWith("\\rightleftharpoons")) {
                     sb.append(' ');
                 }

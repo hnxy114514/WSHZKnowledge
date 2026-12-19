@@ -7809,12 +7809,13 @@ public class MainActivity extends Activity {
             return new float[]{in[0], in[1] + size * 0.30f, in[2]};
         }
         if (grp.type == 7) {
-            // 等号宽度自适应：至少两个汉字宽；条件比它宽时按条件宽度撑开（左右各留 0.18em）
+            // 等号本体宽度：两个汉字宽；两侧对称留白由 barPad 提供（不靠文本里的 NBSP）
             p.setTextSize(size);
-            float eqW = Math.max(p.measureText("="), size * 2.0f);
+            float eqW = size * 2.0f;
             Inl cond = grp.kids.get(0);
             float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
-            float w = Math.max(eqW, cm[0] + size * 0.36f);
+            float barPad = size * 0.18f;
+            float w = Math.max(eqW + barPad * 2f, cm[0] + size * 0.36f);
             // 上方要装下条件的高度，下方按等号本身的 descent
             float condH = cm[0] == 0f ? 0f : (cm[1] + cm[2] + size * 0.10f);
             Paint.FontMetrics fm = p.getFontMetrics();
@@ -7947,8 +7948,9 @@ public class MainActivity extends Activity {
             Inl cond = t.kids.get(0);
             float[] cm = measList(cond, p, size * XEQ_COND_SCALE);
             p.setTextSize(size);
-            float eqW = Math.max(p.measureText("="), size * 2.0f);
-            float w = Math.max(eqW, cm[0] + size * 0.36f);
+            float eqW = size * 2.0f;
+            float barPad = size * 0.18f;
+            float w = Math.max(eqW + barPad * 2f, cm[0] + size * 0.36f);
             float cx = x + w / 2f;
             // 等号两横，位置按正文字号的常规高度取
             float barW = eqW;
