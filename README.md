@@ -111,6 +111,55 @@
 > 搜「×」命中 `\times`、搜「sin」命中 `\sin`，「H2O」也能命中 `H_{2}O`）；只影响匹配不改显示；
 > 搜索缓存放进 `Node.searchName()` / `searchBody()` 懒加载，不增加启动开销；
 > 新增 LatexNormTest 30 条，脚本测试 20 组 331 项；42 个 java、MainActivity.java 14531 行；数据未改）
+> 复核时间：2026-12-18（P3-1/P3-2/P3-3 未发版：公式汇总管线 `tools/formulas.py` + 共用 `latex_spec.py`，
+> 数学公式数据 13 组 148 条（`math.py` 的 `FORMULAS` + `FEATURES=["formula"]`，产物 `math/formulas.json`），
+> 新增纯类 `FormulaData`（解析 / 按科缓存 / 归一化搜索，134 行）+ FormulaDataTest 28 条；
+> 测试 21 组 359 项；43 个 java、MainActivity.java 14531 行）
+> 复核时间：2026-12-18（P3-4 未发版：新增纯类 `SubjectEntryPolicy`（features → 顶部入口按钮规格，
+> 54 行；wordbook 两个 + formula / equations / ptable 预留）+ SubjectEntryPolicyTest 20 条；
+> 测试 22 组 379 项；44 个 java）
+> 复核时间：2026-12-18（P3-5 未发版：公式页上线——新屏 `S_FORMULA`（35，`SCREEN_COUNT` 36）+
+> `FormulaScreen`（209 行，懒加载 `formulas.json` / 名称公式说明归一化搜索 / 章节分组卡片）+ 科目页
+> 顶部入口栏通用化（按 `SubjectEntryPolicy` 出按钮，英语背单词/搜单词不变，数学显示「公式汇总」）；
+> 45 个 java、MainActivity.java 14569 行；测试 22 组 379 项）
+> 复核时间：2026-12-18（v5.2.2pre8：数学「公式汇总」上线——数学科目页顶部新增入口，按教材章节
+> 148 条公式（13 组），公式页可搜名称 / 说明（归一化，支持 θ、× 等符号），LaTeX 渲染分式 / 根号 / 上下标；
+> 本批只上线数学，物理 / 化学 / 生物后续再接；45 个 java、MainActivity.java 14569 行；测试 22 组 379 项）
+> 复核时间：2026-12-18（v5.2.2pre9：公式页按反馈重做——真机反馈「点入口卡很久」→ 改回 `SvList`
+> 分页（不再一次建 148 张卡片）；「不想一直翻」→ 先列 13 个章节（章名后带条数），点章节进该章公式，
+> 章内不保留搜索框、返回回章节列表、右滑同样本页内换层；字号放大（公式 `fsSp()`、名称 +1、说明不再小到
+> 看不见）；`SvList` 行的缓存 key 含 query、清搜索框时屏蔽 watcher 防重复 bind；方案同步改写 §5；
+> 45 个 java、MainActivity.java 14583 行；测试 22 组 379 项）
+> 复核时间：2026-12-19（v5.2.2pre10：修复下角标被裁掉——`applyMarkup` 对含上下标的段落加
+> `ScriptLinePad`（`LineHeightSpan`，行高按字号扩 30%：下标扩 descent、上标扩 ascent），
+> 公式卡片和知识点正文里 `S_{1}` 这类下标不再只显示上半截；卡片高度跟着变大、公式字号不变；
+> MainActivity.java 约 14610 行；测试 22 组 379 项）
+> 复核时间：2026-12-19（v5.2.2pre11：章内公式进页面不再先空后跳——`FormulaScreen.rebuildRows` 先置
+> `SvList.syncFirstRender = true` 再 `bind`，首屏行同步铺好才定位；`syncFirstRender` 改包内可见；
+> MainActivity.java 约 14617 行；测试 22 组 379 项）
+> 复核时间：2026-12-19（v5.2.2pre12：② 公式页右滑返回补预览 + 定位——`previewTarget` 章内返回 -1，
+> `preparePrev` 走同页换层（拍快照 + 先 `backToChapters` 渲染上一级），`resetSwipe` 没滑够回滚章内并恢复位置；
+> 返回章节列表时命中 `SvList` 缓存 → `restore()` 回原位置（不再回顶）；
+> ① 源文件按科拆目录：`tools/subjects/<科>/__init__.py`（NAME/FEATURES）+ `tree.py`（TREE）+
+> `formulas.py`（FORMULAS），`build_authored` / `formulas` / `check_notes` / `apply_review` /
+> `latex_migrate` / `build.sh` 同步支持（回退旧单文件）；
+> MainActivity.java 14663 行；测试 22 组 379 项）
+> 复核时间：2026-12-19（v5.2.2pre13：物理公式汇总上线——`physics/formulas.py` 13 组 / 138 条
+> （直线运动、相互作用、牛顿运动定律、曲线运动与万有引力、机械能、动量、电场、恒定电流、磁场、
+> 电磁感应、交变电流、热学、振动波光与原子），`FEATURES=["formula"]`；数学 13 组 148 条 + 物理 13 组 138 条
+> 共 26 组 286 条；README 里旧的 `tools/subjects/*.py` 路径改成新目录写法；MainActivity.java 14663 行）
+> 复核时间：2026-12-19（v5.2.2pre14：化学公式汇总上线——`chem/formulas.py` 11 组 / 129 条（按化学知识点树
+> 11 章：物质的量、化学物质及其变化、金属及其化合物、非金属及其化合物、物质结构与元素周期律、
+> 化学反应与能量、化学反应速率与平衡、水溶液中的离子平衡、有机化合物、化学实验、物质结构与性质（选考）），
+> `FEATURES=["formula"]`；只收计算公式，化学方程式留给 P4；公式共 37 组 415 条
+> （数学 13/148 + 物理 13/138 + 化学 11/129）；MainActivity.java 14663 行，未改 Java）
+> 复核时间：2026-12-19（v5.2.2pre15：生物公式汇总上线——`bio/formulas.py` 8 组 / 95 条（按生物知识点树
+> 8 章：细胞的分子组成、细胞的结构、细胞的代谢、细胞的生命历程、遗传的分子基础、遗传规律与变异、
+> 生物进化与稳态、生态系统与实验），`FEATURES=["formula"]`；公式共 45 组 510 条
+> （数学 13/148 + 物理 13/138 + 化学 11/129 + 生物 8/95）；MainActivity.java 14663 行，未改 Java）
+> 复核时间：2026-12-19（v5.3.0 正式版 / build 412：5.2.2 测试线的全部改动转正——数据目录重构、
+> LaTeX 规范化与搜索归一化、数学 / 物理 / 化学 / 生物四科公式汇总（45 组 510 条）；测试版已清空；
+> 公式共 45 组 510 条，MainActivity.java 14663 行）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -121,7 +170,7 @@ v4.1.0 起英语科目里多了「背单词」：词书按需下载（81 本、1
 
 ## 科目按钮与每日一句入口（v4.3.4pre10）
 
-- 科目页的入口按钮由科目文件 `features` 声明：`wordbook` = 背单词/搜单词（英语 `tools/subjects/english.py` 里 `FEATURES = ["wordbook"]`，构建时写进 `subject.features`），页面只读声明，不再写死科目 id。
+- 科目页的入口按钮由科目文件 `features` 声明：`wordbook` = 背单词/搜单词（英语 `tools/subjects/english/__init__.py` 里 `FEATURES = ["wordbook"]`，构建时写进 `subject.features`），页面只读声明，不再写死科目 id。
 - 每日一句入口是**语文知识点树里的原位节点**：`CH-04-03-03`（每日一句）下 `261105-CH-04-03-03-001/002`，
   节点带 `action:"daily"` + `daily:"phil"/"poem"` 声明，渲染到「4.3 古诗文背诵」那一级页面时在原位置显示；
   源文件只写 `daily`，`action:"daily"` 由 `build_authored.py` 补（重建时不会丢）；
@@ -168,9 +217,13 @@ WSHZKnowledge/
 │   │   │   ├── OverScrollScrollView.java 圆屏内容过滚滚动容器（列表与正文共用，方屏过滚为 0）
 │   │   │   ├── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   │   ├── EquationParser.java      行内公式/上下标的纯解析（171 行）
-│   │   │   └── LatexNorm.java           搜索用 LaTeX 归一化（P2-C：命令→符号、去格式、转小写；104 行）
+│   │   │   ├── LatexNorm.java           搜索用 LaTeX 归一化（P2-C：命令→符号、去格式、转小写；104 行）
+│   │   │   ├── FormulaData.java         公式汇总纯逻辑（P3-3：解析 / 按科缓存 / 归一化搜索；134 行）
+│   │   │   ├── SubjectEntryPolicy.java  科目页入口策略（P3-4：features → 按钮规格；54 行）
+│   │   │   └── FormulaScreen.java       公式汇总页（P3-5：SvList 分页 + 章节列表 / 章内公式两层；315 行）
 │   │   ├── assets/
-│   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改）
+│   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改；
+│   │   │   │                            有公式的科目还多一个 formulas.json）
 │   │   │   ├── kb_cache.bin             九科知识库的预编译缓存（gen_cache.py 生成，启动优先读它）
 │   │   │   ├── dict_books.json          81 本词书的清单（id / 名称 / 词数 / 大小 / 文件名）
 │   │   │   ├── word_pics.txt            助记图索引（词头 → 图床相对路径，1162 条）
@@ -182,17 +235,20 @@ WSHZKnowledge/
 │
 ├── tools/                             日常在用的脚本与数据源（这里的东西每次构建/都可能用到）
 │   ├── subjects/                       九科源文件（唯一需要手改内容的地方）
-│   │   ├── chinese.py / math.py / english.py /
-│   │   ├── physics.py / chem.py / bio.py /
-│   │   ├── politics.py / history.py / geography.py
-│   │   └── （语文的必背 60 篇、作文素材已整块内联在 chinese.py；旧的 ext_*.py 归档在 tools/legacy/）
+│   │   ├── <科目>/                    每科一个目录：__init__.py（NAME / FEATURES）
+│   │   │   ├── tree.py               知识点树 TREE（递归节点）
+│   │   │   └── formulas.py           公式汇总 FORMULAS（有公式的科目才有：数学 / 物理 / 化学 / 生物）
+│   │   ├── chinese/ math/ english/ physics/ chem/ bio/ politics/ history/ geography/
+│   │   └── （语文的必背 60 篇、作文素材已整块内联在 chinese/tree.py；旧的 ext_*.py 归档在 tools/legacy/）
 │   ├── build_authored.py               构建数据：递归 TREE → assets/data/<s>/subject.json + nodes.json + order.json（含去重、分数化、定稿、编号 v3）
 │   ├── latex_migrate.py                把源文件里的 Unicode 数学写法迁成 LaTeX 命令（P2-B；build_authored 也导入其 normalize/migrate）
+│   ├── formulas.py                     公式汇总（P3）：读各科 FORMULAS、校验、输出 data/<s>/formulas.json（build_authored 调用）
+│   ├── latex_spec.py                   LaTeX 白名单与文本体检（P3 抽出，check_data.py / formulas.py 共用）
 │   ├── gen_cache.py                    把 assets/data/<s>/subject.json + nodes.json 预编译成 assets/kb_cache.bin（每次构建必跑）
 │   ├── gen_books.py                    由词书清单生成 assets/dict_books.json（书名 / 词数 / 大小）
 │   ├── merge_books.py                  合并 / 重命名词书 zip，统一成 `<id>.zip`
 │   ├── gen_pics.py                     由助记图源数据生成 assets/word_pics.txt（词头 → 相对路径）
-│   ├── check_data.py                   数据体检：编号/标题/正文/加粗/LaTeX/附加块（只读，构建后跑一次）
+│   ├── check_data.py                   数据体检：编号/标题/正文/加粗/LaTeX/附加块/公式（只读，构建后跑一次）
 │   ├── check_notes.py                  注释体检：「译文」块里 ①②③ 的编号体系、词条落点、先后顺序（只读）
 │   ├── bei60_more_q.py                 必背 60 篇的手录例题题库（题干 / 答案 / 出处），纯数据
 │   ├── apply_more_q.py                 把上面那份题库追加进 chinese.py 的「例题」块，答案逐空回查正文
@@ -245,8 +301,8 @@ WSHZKnowledge/
 ## 数据流（一条链路）
 
 ```
-tools/subjects/*.py  （九科递归节点树，人工维护，只写内容不写编号；每科一个文件）
-  └ 语文的特殊板块也在 chinese.py 里：2.4 必背 60 篇（正文 + 译文 + 例题）、
+tools/subjects/<科>/tree.py  （九科递归节点树，人工维护，只写内容不写编号；每科一个目录）
+  └ 语文的特殊板块也在 chinese/tree.py 里：2.4 必背 60 篇（正文 + 译文 + 例题）、
     4.3 作文素材（人物 60 / 语段 60 / 每日一句）。v3.12.0 起不再外挂 ext_*.py
         │  build_authored.py（唯一格式；源文件里不写 id / 日期 / star）
         ▼
@@ -279,6 +335,10 @@ App 启动时在子线程用 parseSubject 递归解析，主线程先显示开�
 `×÷≤≥≠±∓` 或裸函数名（sin/cos/...）；仓库里已有内容可用 `python tools/latex_migrate.py --apply` 批量迁移（幂等）。
 源文件是 Python 字符串，命令要写成转义 `\\alpha`；命令后紧跟字母或汉字时加空组隔开（`\\Delta{}x`），
 渲染器只吞命令后的空组 `{}`（`R_{}总` 这类上下标空组仍保留）。
+公式汇总的源在 `tools/subjects/<s>/formulas.py` 的 `FORMULAS`；`build_authored.py` 调
+`tools/formulas.py` 校验并写 `data/<s>/formulas.json`，`check_data.py` 复用同一套校验；
+独立检查可跑 `python tools/formulas.py --check`。化学的公式汇总只收计算公式（物质的量、浓度、pH、
+平衡常数、电化学、热化学等），化学方程式是 P4 的独立数据（`EQUATIONS` / `equations.json`）。
 `build_authored.py` 的 `to_node` / `to_extra_block` 会先用 `latex_migrate.normalize_text` 还原成旧写法，
 让 `latexify` / `fracify` / 去重 / 编号走原来的逻辑，`assign_ids` 之后再迁回命令输出。
 搜索已接入 `LatexNorm` 归一化（P2-C）：全局搜索与列表内搜索都先把查询和文本归一化
@@ -387,7 +447,7 @@ GitHub issues（带「已修复 / 已处理」标签）
 
 ### 1. 修改知识点内容
 
-只改 `tools/subjects/*.py`，每个文件是 `NAME` + `TREE = [ Node ... ]` 的**递归节点树**：
+只改 `tools/subjects/<科>/tree.py`，它是 `TREE = [ Node ... ]` 的**递归节点树**：
 
 ```python
 TREE = [
@@ -470,7 +530,7 @@ python gen_all.py                           # 需要全部重生成时跑这个
    词条写「字」不写整句，并列字词用「、」连（如「日、月：名词作状语」）。
 4. 写完跑 `python tools/build_authored.py` + `python tools/check_data.py` + `python tools/check_notes.py`：
    `check_data.py` 校验结构与「原文能否按顺序对上正文」，`check_notes.py` 查注释编号与落点。
-5. 补译文**直接改 `tools/subjects/chinese.py`** 里该篇的 `"extra"`（`"译文"` 块的 `items`），一行一组三行。
+5. 补译文**直接改 `tools/subjects/chinese/tree.py`** 里该篇的 `"extra"`（`"译文"` 块的 `items`），一行一组三行。
    v3.12.0 起 `chinese.py` 不再加载 `ext_*.py`，旧的 `python tools/apply_trans.py <文件>` 落盘链
    已归档到 `tools/legacy/`（它写向 `legacy/ext_bipei60.py`，写了也不进 App），别再照旧流程走。
    改完照样跑第 4 条的三个体检。历史流程（v3.6～v3.11 期间用它写译文）见《工作技巧》第 152 条。
@@ -542,7 +602,7 @@ python gen_all.py                           # 需要全部重生成时跑这个
 
 ### 7. 跑桌面测试（改纯逻辑必跑）
 
-`bash scripts/test.sh`：十几秒跑完 20 组 331 项断言（版本比较、复习队列、节奏、更新选版、会话、进度合并、
+`bash scripts/test.sh`：十几秒跑完 22 组 379 项断言（版本比较、复习队列、节奏、更新选版、会话、进度合并、
 今日统计、LaTeX 搜索归一化等），不连设备。
 首次运行会下载 org.json 到 `build/testlib/`；退出码 0 = 全过。
 测试类在 `tools/tests/`，新增纯逻辑时先写测试、再登记到 `scripts/test.sh` 的 TESTS 列表。
@@ -561,7 +621,7 @@ KS_PASS=你的签名密码 bash scripts/build.sh
 
 提速靠两处，改动都在构建链上，别随手删：
 
-- **数据源没变就跳过生成**（`build.sh` 第 1 步）：按「9 个科目文件 + `build_authored.py` + `latex_migrate.py` + `ids.json`」的
+- **数据源没变就跳过生成**（`build.sh` 第 1 步）：按「9 个科目文件 + `build_authored.py` + `latex_migrate.py` + `formulas.py` + `latex_spec.py` + `ids.json`」的
   内容哈希做指纹（不看 mtime，git 切分支会改 mtime），与上次成功的比对，相同就跳过，
   省掉固定 75 秒。产物少于 9 个 subject.json 时强制重跑。改 Java、改文档时收益最大。
 - **去重剪枝**（`build_authored.py` 的 `_sim_cached`）：原来是全库两两跑 `difflib`（16 万次、73 秒）。
