@@ -141,6 +141,9 @@ final class PtableScreen {
         private final RectF rf = new RectF();
         private float cw, ch;
         private int tableW, tableH;
+        private float gutterW, labelH;      // 左侧周期号列宽、顶部族号行高
+        private final boolean[][] occupied = new boolean[10][PtableData.COLS];
+        private String[] groupLabels;       // 顶部 18 个族号
         private float panX, panY;            // 表格左上角相对视口的偏移（≤0）
         private float downX, downY;          // 按下位置（屏幕坐标，用于判断点击）
         private float lastX, lastY;          // 上一次移动位置
@@ -185,10 +188,30 @@ final class PtableScreen {
             els = elements == null ? new ArrayList<PtableData.Element>() : elements;
             cw = a.dp(52);
             ch = a.dp(60);
-            tableW = Math.round(cw * PtableData.COLS) + a.dp(2);
-            tableH = Math.round(ch * 10) + a.dp(2);
+            gutterW = a.dp(22);
+            labelH = a.dp(26);
+            tableW = Math.round(gutterW + cw * PtableData.COLS) + a.dp(2);
+            tableH = Math.round(labelH + ch * 10) + a.dp(2);
+            for (boolean[] row : occupied) java.util.Arrays.fill(row, false);
+            for (PtableData.Element e : els) {
+                int col = PtableData.colOf(e);
+                int row = PtableData.rowOf(e);
+                if (col >= 0 && col < PtableData.COLS && row >= 0 && row < 10) occupied[row][col] = true;
+            }
+            groupLabels = buildGroupLabels();
             requestLayout();
             invalidate();
+        }
+
+        /** 顶部 18 个族号；设备没有罗马数字字形时退回 I/II 写法。 */
+        private String[] buildGroupLabels() {
+            boolean roman = small.hasGlyph("Ⅰ");
+            if (roman) {
+                return new String[]{"ⅠA", "ⅡA", "ⅢB", "ⅣB", "ⅤB", "ⅥB", "ⅦB", "Ⅷ", "Ⅷ", "Ⅷ",
+                        "ⅠB", "ⅡB", "ⅢA", "ⅣA", "ⅤA", "ⅥA", "ⅦA", "0"};
+            }
+            return new String[]{"IA", "IIA", "IIIB", "IVB", "VB", "VIB", "VIIB", "VIII", "VIII", "VIII",
+                    "IB", "IIB", "IIIA", "IVA", "VA", "VIA", "VIIA", "0"};
         }
 
         @Override
@@ -239,6 +262,11 @@ final class PtableScreen {
             txt.setTypeface(Typeface.DEFAULT_BOLD);
             c.save();
             c.translate(panX, panY);
+            // 先画空白格的极淡底 + 中间小点：滑到 H 和 He 之间那段时，
+            // 能看到一排淡淡的格子和小点在移动，不会觉得「滑了没反应」
+            drawEmptyCells(c);
+            // 顶部族号行 + 左侧周期号列（属于表格内容，跟着一起平移）
+            drawAxisLabels(c);
             // 先画第 6、7 周期第 3 族的占位（col=2 是第 3 族），再画元素，
             // 万一重叠也是元素盖住占位，不会把 Hf / Rf 吃掉
             drawPlaceholder(c, 2, 5, "镧系", "57–71", 0xFF2B2318);
@@ -247,8 +275,8 @@ final class PtableScreen {
                 int col = PtableData.colOf(e);
                 int row = PtableData.rowOf(e);
                 if (col < 0 || col >= PtableData.COLS) continue;
-                float l = a.dp(1) + col * cw;
-                float t = a.dp(1) + row * ch;
+                float l = a.dp(1) + gutterW + col * cw;
+                float t = a.dp(1) + labelH + row * ch;
                 rf.set(l + a.dp(0.6f), t + a.dp(0.6f), l + cw - a.dp(0.6f), t + ch - a.dp(0.6f));
                 box.setColor(categoryColor(e));
                 c.drawRoundRect(rf, a.dp(3), a.dp(3), box);
@@ -270,6 +298,53 @@ final class PtableScreen {
                 0xFF3A2E1A, 0xFF2E2A16, 0xFF1B2A33, 0xFF1E2B22, 0xFF2A2430,
                 0xFF162E2A, 0xFF2A1E2A, 0xFF2B2318, 0xFF2B1E1E
         };
+
+        /** 空白格：极淡底 + 中间小点，滑过时能看出表格在动，但不抢元素格的视觉。 */
+        private void drawEmptyCells(Canvas c) {
+            float dotR = Math.max(1.2f, ch * 0.035f);
+            for (int row = 0; row < 10; row++) {
+                for (int col = 0; col < PtableData.COLS; col++) {
+                    if (occupied[row][col]) continue;
+                    // 镧系 / 锕系两行只占前 15 列，右侧不画，保持那两行短
+                    if ((row == 8 || row == 9) && col >= 15) continue;
+                    float l = a.dp(1) + gutterW + col * cw;
+                    float t = a.dp(1) + labelH + row * ch;
+                    rf.set(l + a.dp(1.5f), t + a.dp(1.5f), l + cw - a.dp(1.5f), t + ch - a.dp(1.5f));
+                    box.setColor(0xFF0A0A0A);
+                    c.drawRoundRect(rf, a.dp(3), a.dp(3), box);
+                    box.setColor(0xFF2A2A2A);
+                    c.drawCircle(l + cw / 2f, t + ch / 2f, dotR, box);
+                }
+            }
+        }
+
+        /** 顶部族号（18 列）+ 左侧周期号（1–7，镧系 / 锕系标字）。 */
+        private void drawAxisLabels(Canvas c) {
+            float gx = Math.max(6f, Math.min(gutterW * 0.62f, cw * 0.42f));
+            placeholder.setTextSize(gx * 0.86f);
+            placeholder.setTextAlign(Paint.Align.CENTER);
+            placeholder.setColor(0xFF8A8A8A);
+            // 顶部族号
+            for (int col = 0; col < PtableData.COLS; col++) {
+                if (groupLabels == null || col >= groupLabels.length) break;
+                float cx = a.dp(1) + gutterW + col * cw + cw / 2f;
+                c.drawText(groupLabels[col], cx, a.dp(1) + labelH * 0.72f, placeholder);
+            }
+            // 左侧周期号
+            placeholder.setTextSize(gutterW * 0.5f);
+            for (int row = 0; row < 7; row++) {
+                float cy = a.dp(1) + labelH + row * ch + ch * 0.62f;
+                c.drawText(String.valueOf(row + 1), a.dp(1) + gutterW * 0.42f, cy, placeholder);
+            }
+            // 镧系 / 锕系两行左侧写文字（横排，字号小一点）
+            placeholder.setTextSize(gutterW * 0.42f);
+            float ly = a.dp(1) + labelH + 8 * ch + ch * 0.62f;
+            float ay = a.dp(1) + labelH + 9 * ch + ch * 0.62f;
+            c.drawText("镧", gutterW * 0.5f, ly - gutterW * 0.2f, placeholder);
+            c.drawText("系", gutterW * 0.5f, ly + gutterW * 0.24f, placeholder);
+            c.drawText("锕", gutterW * 0.5f, ay - gutterW * 0.2f, placeholder);
+            c.drawText("系", gutterW * 0.5f, ay + gutterW * 0.24f, placeholder);
+        }
 
         private void drawLegend(Canvas c) {
             float pad = a.dp(6);
@@ -309,8 +384,8 @@ final class PtableScreen {
         }
 
         private void drawPlaceholder(Canvas c, int col, int row, String name, String range, int color) {
-            float l = a.dp(1) + col * cw;
-            float t = a.dp(1) + row * ch;
+            float l = a.dp(1) + gutterW + col * cw;
+            float t = a.dp(1) + labelH + row * ch;
             rf.set(l + a.dp(0.6f), t + a.dp(0.6f), l + cw - a.dp(0.6f), t + ch - a.dp(0.6f));
             box.setColor(color);
             c.drawRoundRect(rf, a.dp(3), a.dp(3), box);
@@ -409,9 +484,9 @@ final class PtableScreen {
         /** 点中格子就弹详情；只用按下时的表格位置换算。 */
         private void hitTest(float sx, float sy) {
             if (els == null) return;
-            // 屏幕坐标 → 表格内容坐标
-            float x = sx - panX - a.dp(1);
-            float y = sy - panY - a.dp(1);
+            // 屏幕坐标 → 表格内容坐标（去掉左侧周期号列 / 顶部族号行）
+            float x = sx - panX - a.dp(1) - gutterW;
+            float y = sy - panY - a.dp(1) - labelH;
             if (x < 0 || y < 0) return;
             int col = (int) (x / cw);
             int row = (int) (y / ch);
@@ -419,7 +494,7 @@ final class PtableScreen {
             // 点第 3 族的镧系 / 锕系占位：滚到下面那两行
             if (col == 2 && (row == 5 || row == 6)) {
                 a.vibrate();
-                panY = -(a.dp(1) + (row == 5 ? 8 : 9) * ch - a.dp(20));
+                panY = -(a.dp(1) + labelH + (row == 5 ? 8 : 9) * ch - a.dp(20));
                 clampPan();
                 invalidate();
                 return;
