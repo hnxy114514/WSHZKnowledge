@@ -142,6 +142,7 @@ final class PtableScreen {
         private float cw, ch;
         private int tableW, tableH;
         private float gutterW, labelH;      // 左侧周期号列宽、顶部族号行高
+        private float legendH = 0;          // 图例占的高度（放在镧系 / 锕系下面，不压元素）
         private final boolean[][] occupied = new boolean[10][PtableData.COLS];
         private String[] groupLabels;       // 顶部 18 个族号
         private float panX, panY;            // 表格左上角相对视口的偏移（≤0）
@@ -191,7 +192,9 @@ final class PtableScreen {
             gutterW = a.dp(22);
             labelH = a.dp(26);
             tableW = Math.round(gutterW + cw * PtableData.COLS) + a.dp(2);
-            tableH = Math.round(labelH + ch * 10) + a.dp(2);
+            // 表格高度 = 族号行 + 10 行格子 + 图例高度（图例排在镧系 / 锕系下面，不压住末尾元素）
+            legendH = legendBoxHeight();
+            tableH = Math.round(labelH + ch * 10 + legendH) + a.dp(2);
             for (boolean[] row : occupied) java.util.Arrays.fill(row, false);
             for (PtableData.Element e : els) {
                 int col = PtableData.colOf(e);
@@ -201,6 +204,16 @@ final class PtableScreen {
             groupLabels = buildGroupLabels();
             requestLayout();
             invalidate();
+        }
+
+        /** 图例框高度：3 列 × 3 行，与 drawLegend 的排版保持一致。 */
+        private float legendBoxHeight() {
+            float pad = a.dp(6);
+            float sw = ch * 0.26f;
+            float lineH = sw + a.dp(4);
+            final int perRow = 3;
+            int rows = (LEGEND_NAMES.length + perRow - 1) / perRow;
+            return pad + lineH * rows + pad;
         }
 
         /** 顶部 18 个族号；设备没有罗马数字字形时退回 I/II 写法。 */
@@ -361,8 +374,8 @@ final class PtableScreen {
             float itemW = sw + a.dp(4) + textW + a.dp(8);
             float boxW = pad + itemW * perRow + pad;
             float boxH = pad + lineH * rows + pad;
-            // 用表格内容的右下角（tableW / tableH），不是视口右下角：
-            // 这样图例跟着表格一起平移，永远贴在周期表自己的右下角
+            // 图例放在镧系 / 锕系两行下面（表格最底部），不再压住 103 Lr 这些末尾元素；
+            // 仍用表格内容的坐标，跟着表格一起平移。
             float right = tableW - a.dp(2);
             float bottom = tableH - a.dp(2);
             float left = right - boxW;
