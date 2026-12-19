@@ -172,8 +172,12 @@ final class PtableScreen {
 
         /** 回到左上角（每次进页面都从 H 开始）。 */
         void resetPan() {
-            panX = 0;
-            panY = 0;
+            // 初始位置：左上角，但把表格左边 / 上边放进圆屏安全区（否则第一列 / 第一行被圆弧裁掉）。
+            // 用 clampPan 统一收敛，方屏 safe=0 时等于 0,0。
+            int safe = a.m == null ? 0 : a.m.roundSafe;
+            panX = Math.max(0, safe);
+            panY = Math.max(0, safe);
+            clampPan();
             invalidate();
         }
 
@@ -201,11 +205,22 @@ final class PtableScreen {
         private void clampPan() {
             int vw = getWidth(), vh = getHeight();
             if (vw == 0 || vh == 0) return;
-            float maxX = Math.min(0, vw - tableW);
-            float maxY = Math.min(0, vh - tableH);
-            if (panX > 0) panX = 0;
+            // 圆屏安全区（不是页面边距）：允许表格边缘拖进圆屏的圆弧安全区，
+            // 这样最左 / 最右 / 最上 / 最下的元素都能滑到不被裁的位置。
+            // 数值复用 Metrics.roundSafe（短边 × 0.146），方屏为 0，与看图页同一套。
+            int safe = a.m == null ? 0 : a.m.roundSafe;
+            // 右 / 下界的极限：表格右（下）边最多退到「视口 - safe」；
+            // 左 / 上界：表格左边最多进到 safe。仍保证表格比视口大时不会被拖出太多。
+            float maxX = Math.min(0, vw - tableW - safe);
+            float maxY = Math.min(0, vh - tableH - safe);
+            float minX = Math.max(0, safe);
+            float minY = Math.max(0, safe);
+            // 若表格比「视口 - 2*safe」还小（极端情况），就居中处理，避免来回跳
+            if (tableW <= vw - 2 * safe) { minX = 0; maxX = vw - tableW; }
+            if (tableH <= vh - 2 * safe) { minY = 0; maxY = vh - tableH; }
+            if (panX > minX) panX = minX;
             if (panX < maxX) panX = maxX;
-            if (panY > 0) panY = 0;
+            if (panY > minY) panY = minY;
             if (panY < maxY) panY = maxY;
         }
 
@@ -242,11 +257,12 @@ final class PtableScreen {
                 txt.setTextAlign(Paint.Align.CENTER);
                 c.drawText(e.sym, l + cw / 2f, t + ch * 0.72f, txt);
             }
+            // 图例画在表格内容的右下角（跟着表格一起平移），不是屏幕右下角
+            drawLegend(c);
             c.restore();
-            drawLegend(c);      // 图例固定在右下角，不随表格平移
         }
 
-        /** 右下角图例：类别 → 颜色。固定不随表格平移，像地图的图例。 */
+        /** 图例：类别 → 颜色。画在整张表格的右下角，随表格一起平移。 */
         private static final String[] LEGEND_NAMES = {
                 "碱金属", "碱土金属", "过渡金属", "主族金属", "准金属", "非金属", "稀有气体", "镧系", "锕系"
         };
@@ -257,30 +273,38 @@ final class PtableScreen {
 
         private void drawLegend(Canvas c) {
             float pad = a.dp(6);
-            float sw = ch * 0.34f;                 // 色块边长
-            float lineH = sw + a.dp(5);            // 每行高
+            float sw = ch * 0.26f;                 // 色块边长（比元素格子小）
+            float lineH = sw + a.dp(4);            // 每行高
             float textPx = ch * 0.15f;             // 图例字号
             placeholder.setTextSize(textPx);
             placeholder.setTextAlign(Paint.Align.LEFT);
             float textW = 0;
             for (String n : LEGEND_NAMES) textW = Math.max(textW, placeholder.measureText(n));
-            float boxW = pad + sw + a.dp(5) + textW + pad;
-            float boxH = pad + lineH * LEGEND_NAMES.length + pad;
-            float right = getWidth() - a.dp(2);
-            float bottom = getHeight() - a.dp(2);
+            // 一行放 3 个图例，3 行放下 9 类；比一行一个省一半高度
+            final int perRow = 3;
+            int rows = (LEGEND_NAMES.length + perRow - 1) / perRow;
+            float itemW = sw + a.dp(4) + textW + a.dp(8);
+            float boxW = pad + itemW * perRow + pad;
+            float boxH = pad + lineH * rows + pad;
+            // 用表格内容的右下角（tableW / tableH），不是视口右下角：
+            // 这样图例跟着表格一起平移，永远贴在周期表自己的右下角
+            float right = tableW - a.dp(2);
+            float bottom = tableH - a.dp(2);
             float left = right - boxW;
             float top = bottom - boxH;
             rf.set(left, top, right, bottom);
             box.setColor(0xCC000000);
             c.drawRoundRect(rf, a.dp(6), a.dp(6), box);
             for (int i = 0; i < LEGEND_NAMES.length; i++) {
-                float y = top + pad + i * lineH;
-                rf.set(left + pad, y, left + pad + sw, y + sw);
+                int col = i % perRow;
+                int row = i / perRow;
+                float x = left + pad + col * itemW;
+                float y = top + pad + row * lineH;
+                rf.set(x, y, x + sw, y + sw);
                 box.setColor(LEGEND_COLORS[i]);
                 c.drawRoundRect(rf, a.dp(2), a.dp(2), box);
                 placeholder.setColor(a.C_TEXT);
-                c.drawText(LEGEND_NAMES[i], left + pad + sw + a.dp(5),
-                        y + sw * 0.78f, placeholder);
+                c.drawText(LEGEND_NAMES[i], x + sw + a.dp(4), y + sw * 0.82f, placeholder);
             }
         }
 
