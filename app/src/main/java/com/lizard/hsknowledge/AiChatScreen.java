@@ -165,11 +165,7 @@ final class AiChatScreen {
                 pickChatModel();
             }
         });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mlp.leftMargin = a.dp(6);
-        mlp.rightMargin = a.dp(4);
-        row.addView(aiChatModelBtn, mlp);
+        row.addView(aiChatModelBtn, barLp(true));
 
         // 「思考」显示开关：只控显示，不影响发给接口的思考强度
         TextView think = new TextView(a);
@@ -199,8 +195,7 @@ final class AiChatScreen {
                 a.toast(chatShowThink ? "显示思考过程" : "已隐藏思考过程");
             }
         });
-        row.addView(think, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(think, barLp(false));
 
         TextView hist = new TextView(a);
         hist.setText("历史");
@@ -215,8 +210,7 @@ final class AiChatScreen {
                 chatShowHistory();
             }
         });
-        row.addView(hist, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(hist, barLp(false));
 
         TextView clear = new TextView(a);
         clear.setText("清空");
@@ -238,8 +232,7 @@ final class AiChatScreen {
                         });
             }
         });
-        row.addView(clear, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(clear, barLp(true));   // 最后一个：右侧也要留白，别贴边
 
         hs.addView(row);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0,
@@ -247,6 +240,21 @@ final class AiChatScreen {
         hlp.leftMargin = a.dp(4);
         top.addView(hs, hlp);
         return top;
+    }
+
+    /**
+     * 顶栏这一排胶囊按钮的统一间距。以前只有第一个（模型）设了 margin，
+     * 「思考 / 历史 / 清空」用的是裸 WRAP_CONTENT，三颗挤在一起没有任何缝隙。
+     * 现在所有按钮都走这里，以后加新按钮不会再漏。
+     *
+     * @param edge true = 这一排的首/尾，额外留外边距，避免贴到滚动区边缘
+     */
+    private LinearLayout.LayoutParams barLp(boolean edge) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = a.dp(edge ? 6 : 4);
+        lp.rightMargin = a.dp(edge ? 4 : 0);
+        return lp;
     }
 
     private void buildChatInputBar() {
