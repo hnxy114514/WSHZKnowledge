@@ -185,7 +185,8 @@
 > `Http.isStarred`（204=已点、404=没点）与 `Http.setStar`（PUT / DELETE，空 body 防 411）；
 > 七个入口加门禁（问 AI 的 API 模式、背单词、公式汇总、化学方程式、元素周期表、语文译文、例题），
 > 判定只读本地 prefs 的 `gh_starred`，解锁后离线可用；`showStarDialog` 复用 confirmAction 的视觉骨架 +
-> 滚动容器；首次进软件提示一次，之后一天最多弹一次完整弹窗；GitHub 用法改用 `starGate(feature, onPass)`；
+> 滚动容器；启动时每天首次打开主动弹一次，功能入口被拦时**每次点击都弹完整弹窗**（用户 2026-12-20
+> 改：只弹 toast 像「点了没反应」）；GitHub 用法改用 `starGate(feature, onPass)`；
 > 协议版本 3→4（`legal.txt` 补 GitHub 登录令牌与「一键 Star」条款、第三方服务补 Star），升级后重新同意一次；
 > MainActivity.java 15283 行、51 个 java、测试 26 组 489 项）
 > 复核时间：2026-12-20（v5.5.0pre2：修「每天新词」误判——全新下载词书、没进过背单词页时点
@@ -196,6 +197,13 @@
 > 判定条件收进纯函数 `WordProgress.statsUsable()`（可单测）、`askDailyNew` 先 `ensureWordStats()`
 > 且拿不到时提示「词书还没准备好」而不是「已经背完了」；顺带修 `reloadCurBookProgress` 在
 > 未加载时静默丢掉云端进度；MainActivity.java 15335 行、51 个 java、测试 26 组 497 项）
+> 复核时间：2026-12-20（v5.5.0pre3：修 GitHub 登录报「unexpected end of stream」——连接被中途关闭时
+> 只试一次就失败，且 `netErr()` 关键词表没有 stream/reset/closed，英文原文连同 `Address@xxxx` 内部
+> 对象名直接弹给用户。修法：新增 `Http.postOAuth`（只走直连、网络层异常重试 2 次、业务错误不重试，
+> OAuth 端点绝不能过镜像）与 `Http.isNetworkError`（纯函数可单测）；`netErr()` 补中断类关键词并兜底拦
+> okhttp / address@；`startDeviceLogin` 拆出 `doStartDeviceLogin`，直连探测不通时先弹确认框说明
+> 「登录必须直连，先换网络或开代理」；`pollDeviceToken` 换 token 也走 postOAuth；
+> Http 纳入测试编译；MainActivity.java 15362 行、51 个 java、测试 27 组 517 项）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。

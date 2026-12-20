@@ -73,12 +73,64 @@ final class Http {
     }
 
     static String post(String url, String body, String contentType, String token, String scheme) throws Exception {
+        return post(url, body, contentType, token, scheme, 10000, 15000);
+    }
+
+    /**
+     * OAuth 专用：只走直连（绝不过镜像，device_code / token 交给第三方代理等于泄露），
+     * 并且对「网络层抖动」重试 2 次（共 3 次）。业务错误不重试——重试也没用，还拖时间。
+     *
+     * 为什么要重试：朋友真机报过
+     * `unexpected end of stream on com.android.okhttp.Address@xxx`，
+     * 这是连接被中途掐断，再连一次往往就好了。以前只有一次机会。
+     */
+    static String postOAuth(String url, String body) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) {
+                try {
+                    Thread.sleep(attempt == 1 ? 600L : 1500L);   // 短退避
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            try {
+                return post(url, body, "application/x-www-form-urlencoded", null, "token",
+                        8000, 12000);
+            } catch (Exception e) {
+                last = e;
+                if (!isNetworkError(e)) throw e;   // 业务错误（HTTP 4xx 带 body）不再重试
+            }
+        }
+        throw (last == null) ? new Exception("没连上 GitHub") : last;
+    }
+
+    /** 这条异常是不是「网络层」问题（可重试）。抽成 static 便于单测。 */
+    static boolean isNetworkError(Throwable e) {
+        if (e == null) return false;
+        if (e instanceof java.io.IOException) return true;
+        String s = (e.getMessage() == null) ? "" : e.getMessage();
+        String low = s.toLowerCase(java.util.Locale.US);
+        // post() 里 HTTP 错误是 "HTTP 400 ..." 这种；带状态码的当业务错误
+        if (low.startsWith("http ") || low.matches("^http \\d{3}.*")) return false;
+        return low.contains("stream") || low.contains("reset") || low.contains("closed")
+                || low.contains("broken pipe") || low.contains("timeout")
+                || low.contains("timed out") || low.contains("socket")
+                || low.contains("econn") || low.contains("ehost") || low.contains("enotfound")
+                || low.contains("unable to resolve host") || low.contains("failed to connect")
+                || low.contains("network") || low.contains("unexpected end")
+                || low.contains("okhttp");
+    }
+
+    private static String post(String url, String body, String contentType, String token,
+                               String scheme, int connectMs, int readMs) throws Exception {
         HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
         try {
             byte[] data = body.getBytes(StandardCharsets.UTF_8);
             cn.setRequestMethod("POST");
-            cn.setConnectTimeout(10000);
-            cn.setReadTimeout(15000);
+            cn.setConnectTimeout(connectMs);
+            cn.setReadTimeout(readMs);
             cn.setDoOutput(true);
             cn.setFixedLengthStreamingMode(data.length);
             cn.setRequestProperty("Content-Type", contentType);

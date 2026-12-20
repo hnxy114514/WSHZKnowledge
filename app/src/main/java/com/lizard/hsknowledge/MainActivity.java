@@ -13710,6 +13710,23 @@ public class MainActivity extends Activity {
             toast("登录尚未启用：还差应用的 client_id，配好后即可用");
             return;
         }
+        // 直连 GitHub 探测不到通道时，登录几乎必失败（OAuth 只能直连，没有镜像）。
+        // 与其让用户等十几秒再看到一句英文报错，不如提前讲清楚该怎么办。
+        if (routeApi == null && !routeProbing) {
+            confirmAction("登录可能连不上",
+                    "这台设备现在直连 GitHub 是不通的，登录必须直连（不能走镜像，否则账号令牌有被盗风险）。\n"
+                            + "建议先切换网络：Wi-Fi 和流量互换，或者打开代理 / VPN，然后再点登录。\n"
+                            + "也可以先去「设置 → 服务器通道」检测一下当前网络。",
+                    "仍然试一次", C_PRIMARY, new Runnable() {
+                        public void run() { doStartDeviceLogin(); }
+                    });
+            return;
+        }
+        doStartDeviceLogin();
+    }
+
+    /** 真正发起 Device Flow（拆出来是为了前面那层网络提示能「仍然试一次」）。 */
+    private void doStartDeviceLogin() {
         loginRunning = true;
         fbCode = null;
         fbCodeUrl = null;
@@ -13718,8 +13735,8 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     String body = "client_id=" + GH_CLIENT_ID + "&scope=public_repo";
-                    JSONObject o = new JSONObject(httpPost(GH_DEVICE_CODE, body,
-                            "application/x-www-form-urlencoded", null));
+                    // 只走直连 + 网络抖动重试（device_code 绝不能经过第三方镜像）
+                    JSONObject o = new JSONObject(Http.postOAuth(GH_DEVICE_CODE, body));
                     final String device = o.optString("device_code", "");
                     final String code = o.optString("user_code", "");
                     String complete = o.optString("verification_uri_complete", "");
@@ -13761,8 +13778,8 @@ public class MainActivity extends Activity {
                 String body = "client_id=" + GH_CLIENT_ID
                         + "&device_code=" + device
                         + "&grant_type=urn:ietf:params:oauth:grant-type:device_code";
-                JSONObject o = new JSONObject(httpPost(GH_ACCESS_TOKEN, body,
-                        "application/x-www-form-urlencoded", null));
+                // 换 token 也只走直连（token 绝不能经过镜像），网络抖动在 postOAuth 内部重试
+                JSONObject o = new JSONObject(Http.postOAuth(GH_ACCESS_TOKEN, body));
                 String token = o.optString("access_token", "");
                 if (token.length() > 0) {
                     saveGitHub(token, null);
@@ -14071,10 +14088,20 @@ public class MainActivity extends Activity {
         String low = s.toLowerCase(java.util.Locale.US);
         if (s.contains("401") || s.contains("403") || low.contains("bad credentials"))
             return "登录已过期，去个人页重新登录 GitHub";
+        // 连接被中途掐断：okhttp 常报 "unexpected end of stream on com.android.okhttp.Address@…"、
+        // "connection reset"、"broken pipe"、"Connection closed by peer" 这类。
+        // 以前这些没被匹配到，英文原文（还带着 Address@xxxx 内部对象）会直接弹给用户。
+        if (low.contains("stream") || low.contains("reset") || low.contains("closed")
+                || low.contains("broken pipe") || low.contains("unexpected end")
+                || low.contains("eof") || low.contains("connection shut down"))
+            return "连 GitHub 的连接被中断了，切换网络（Wi-Fi / 流量）或开代理后重试";
         if (low.contains("timeout") || low.contains("timed out")
                 || low.contains("failed to connect") || low.contains("unable to resolve host")
                 || low.contains("enotfound") || low.contains("network")
                 || low.contains("socket") || low.contains("econn") || low.contains("ehost"))
+            return "没连上 GitHub，检查网络后重试";
+        // 兜底也别把 ClassCastException 之类和 okhttp 内部对象名甩给用户
+        if (low.contains("okhttp") || low.contains("address@") || low.contains("http"))
             return "没连上 GitHub，检查网络后重试";
         if (s.length() > 70) s = s.substring(0, 70) + "…";
         return s.length() > 0 ? s : "没连上 GitHub，检查网络后重试";
@@ -14763,11 +14790,12 @@ public class MainActivity extends Activity {
     /**
      * 统一门禁：功能要解锁就放行，否则弹窗并返回 true（调用方直接 return）。
      * feature 只用于文案，传功能名即可。
-     * 一天最多弹一次完整弹窗：当天已经弹过就只弹一句提示，免得反复打断。
+     * **每次点击都弹完整弹窗**（用户 2026-12-20 定）：点了没解锁的功能就该明确告诉他为什么进不去，
+     * 只弹一句 toast 容易被忽略、看起来像「点了没反应」。每日一次的限制只管启动时那次主动提示。
      */
     boolean starGate(String feature, final Runnable onPass) {
         if (starUnlocked()) return false;
-        starIntroDailyLimit(feature, onPass);
+        showStarDialog(feature, onPass);
         return true;
     }
 
@@ -14910,29 +14938,16 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 每天最多提醒一次的门禁（只用于「首次进入提示」这一种打扰）。
-     * 功能入口被拦时照常弹窗，不受这里限制。
+     * 启动时主动弹的那次提示：**每天首次打开弹一次**（用户 2026-12-20 定）。
+     * 只限制「主动打扰」的次数；用户在功能入口被拦时，每次点击都弹完整弹窗（见 starGate）。
      */
-    private void starIntroDailyLimit(final String feature, final Runnable onUnlocked) {
-        if (starUnlocked()) return;
-        int today = todayDay();
-        if (!StarGate.canRemindToday(prefs.getInt("star_intro_day", 0), today)) {
-            // 今天已经弹过一次：只给一句轻提示，不再整块弹窗打断
-            toast("这个功能要先点 Star 解锁，还差一步");
-            return;
-        }
-        prefs.edit().putInt("star_intro_day", today).apply();
-        showStarDialog(feature, onUnlocked);
-    }
-
-    /** 首次进软件（协议之后）提示一次：这些功能要先点 Star 才能用。 */
     private void maybeStarIntro() {
         if (starUnlocked()) return;
-        if (prefs.getBoolean("star_intro_shown", false)) return;
         if (screen != S_SUBJECT) return;
         if (updateDialog != null && updateDialog.isShowing()) return;
-        prefs.edit().putBoolean("star_intro_shown", true).apply();
-        prefs.edit().putInt("star_intro_day", todayDay()).apply();
+        int today = todayDay();
+        if (!StarGate.canRemindToday(prefs.getInt("star_intro_day", 0), today)) return;
+        prefs.edit().putInt("star_intro_day", today).apply();
         showStarDialog("", null);
     }
 

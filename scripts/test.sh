@@ -38,6 +38,7 @@ echo "== 编译 =="
   "$SRC/Eta.java" "$SRC/RoundState.java" \
   "$SRC/AiClient.java" "$SRC/AiContext.java" "$SRC/AiScene.java" \
   "$SRC/LegalGate.java" "$SRC/StarGate.java" "$SRC/AboutInfo.java" "$SRC/CrownScroll.java" \
+  "$SRC/Http.java" \
   tools/tests/*.java
 if [ $? -ne 0 ]; then
   echo "编译失败，先修编译错误"
@@ -46,7 +47,7 @@ fi
 
 FAIL=0
 ABSOUT="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
-for t in SemverTest ReviewQueueTest RhythmTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest LatexNormTest FormulaWrapTest FormulaDataTest ChemEqDataTest PtableDataTest SubjectEntryPolicyTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest StarGateTest AboutInfoTest CrownScrollTest; do
+for t in SemverTest ReviewQueueTest RhythmTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest LatexNormTest FormulaWrapTest FormulaDataTest ChemEqDataTest PtableDataTest SubjectEntryPolicyTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest StarGateTest AboutInfoTest CrownScrollTest HttpRetryTest; do
   echo "== $t =="
   "$JAVA" -cp "$ABSOUT;$JAR;$AND" "com.lizard.hsknowledge.$t"
   if [ $? -ne 0 ]; then FAIL=1; fi
