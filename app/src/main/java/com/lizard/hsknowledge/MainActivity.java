@@ -7138,7 +7138,7 @@ public class MainActivity extends Activity {
                 }
 
                 TextView body = new TextView(this);
-                body.setText(applyMarkup(s.body));
+                body.setText(applyMarkup(FormulaWrap.normalize(s.body, FormulaWrap.MODE_INLINE)));
                 body.setTextSize(fsSp());
                 body.setTextColor(C_TEXT);
                 body.setLineSpacing(dp(3), 1.25f);
@@ -7239,7 +7239,7 @@ public class MainActivity extends Activity {
                     card.addView(tag, tlp);
                 }
                 TextView body = new TextView(this);
-                body.setText(applyMarkup(ln.text));
+                body.setText(applyMarkup(FormulaWrap.normalize(ln.text, FormulaWrap.MODE_INLINE)));
                 body.setTextSize(toneTextSize(ln.tone));
                 body.setTextColor(toneTextColor(ln.tone));
                 if ("head".equals(ln.tone)) body.setTypeface(Typeface.DEFAULT_BOLD);
@@ -7484,8 +7484,14 @@ public class MainActivity extends Activity {
                 continue;
             }
             if ("rightleftharpoons".equals(cmd) || "leftrightharpoons".equals(cmd)
-                    || "rightleftarrows".equals(cmd) || "leftrightarrows".equals(cmd)) {
+                    || "leftrightarrow".equals(cmd) || "Leftrightarrow".equals(cmd)) {
                 out.append(MK_A_BEG).append('2').append(MK_A_END);
+                i = k;
+                continue;
+            }
+            // ⇄ 与 ⇌ 不同：⇄ 上下都是完整箭头，用样式码 '3'
+            if ("rightleftarrows".equals(cmd) || "leftrightarrows".equals(cmd)) {
+                out.append(MK_A_BEG).append('3').append(MK_A_END);
                 i = k;
                 continue;
             }
@@ -8043,10 +8049,22 @@ public class MainActivity extends Activity {
             if ("2".equals(t.s)) {
                 // 可逆：上面那条向右、下面那条向左（harpoons 的经典画法）
                 float y2 = y + size * 0.22f;
-                float xl = cx - inner / 2f + size * 0.02f;
-                c.drawLine(cx - inner / 2f, y2, xl + size * 0.20f, y2, p);
+                float xl = cx - inner / 2f;                     // 下横线左端（箭头尖所在）
+                float xr = cx + inner / 2f;                     // 下横线右端，与上横线对齐
+                c.drawLine(xl, y2, xr, y2, p);                   // 下横线画满整段
+                c.drawLine(xl, y2, xl + size * 0.20f, y2 - h, p); // 左端箭头尖（向上）
+                c.drawLine(xl, y2, xl + size * 0.20f, y2 + h, p); // 左端箭头尖（向下）
+            } else if ("3".equals(t.s)) {
+                // ⇄：上下两条都是完整箭头，上向右、下向左，两端各带箭头尖
+                float y2 = y + size * 0.22f;
+                float xl = cx - inner / 2f;
+                float xr = cx + inner / 2f;
+                c.drawLine(xl, y2, xr, y2, p);
                 c.drawLine(xl, y2, xl + size * 0.20f, y2 - h, p);
                 c.drawLine(xl, y2, xl + size * 0.20f, y2 + h, p);
+                // 下横线右端也补箭头尖（指向左）——上面那条已经带了向右的尖
+                c.drawLine(xr, y2, xr - size * 0.20f, y2 - h, p);
+                c.drawLine(xr, y2, xr - size * 0.20f, y2 + h, p);
             }
             p.setStyle(oldStyle);
             p.setStrokeCap(oldCap);

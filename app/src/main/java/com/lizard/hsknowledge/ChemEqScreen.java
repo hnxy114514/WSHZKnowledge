@@ -280,7 +280,7 @@ final class ChemEqScreen {
         f.setGravity(Gravity.CENTER);
         f.setLineSpacing(a.dp(3), 1.25f);
         f.setPadding(0, a.dp(6), 0, 0);
-        f.setText(a.applyMarkup(breakableEq(it.eq)));
+        f.setText(a.applyMarkup(FormulaWrap.normalize(it.eq, FormulaWrap.MODE_ATOMIC)));
         box.addView(f, a.wrap());
 
         if (it.note != null && it.note.length() > 0) {
@@ -311,79 +311,6 @@ final class ChemEqScreen {
         a.addAiRow(box, AiScene.EQUATION, subj + " 方程式：" + it.name, vars,
                 a.curSubject == null ? null : a.curSubject.aiTemplate);
         return box;
-    }
-
-    /**
-     * 让换行只发生在运算符处，且运算符两侧留白一致。
-     * 做法：把运算符（+ / \xequal{} / \to / \rightleftharpoons）前后**原有的空白先吃掉**，
-     * 再统一补成「左一个不换行空格 + 运算符 + 右一个普通空格」；其余普通空格换成不换行空格。
-     * 这样各条方程式的间距一致，也不会出现一边紧一边松（真机反馈「左窄右宽」的原因）。
-     * 只处理顶层运算符：花括号里的 +（Cu^{2+}、H^{+}、Na^{+}）是电荷，跳过不动。
-     */
-    private static String breakableEq(String eq) {
-        if (eq == null || eq.length() == 0) return "";
-        StringBuilder sb = new StringBuilder(eq.length() + 16);
-        int i = 0;
-        int depth = 0;                    // 花括号深度：>0 表示在上下标 / 条件 / 括号组里
-        while (i < eq.length()) {
-            char c = eq.charAt(i);
-            if (c == '{') { depth++; sb.append(c); i++; continue; }
-            if (c == '}') { if (depth > 0) depth--; sb.append(c); i++; continue; }
-            if (c == '\\') {
-                int j = i + 1;
-                while (j < eq.length() && Character.isLetter(eq.charAt(j))) j++;
-                String cmd = eq.substring(i, j);
-                boolean isOp = depth == 0 && ("\\xequal".equals(cmd) || "\\xlongequal".equals(cmd)
-                        || "\\to".equals(cmd) || "\\rightarrow".equals(cmd)
-                        || "\\rightleftharpoons".equals(cmd));
-                // 命令若带参数（\xequal{点燃}、\text{浓}），整体复制
-                if (j < eq.length() && eq.charAt(j) == '{') {
-                    int d2 = 0;
-                    while (j < eq.length()) {
-                        char cc = eq.charAt(j);
-                        if (cc == '{') d2++;
-                        else if (cc == '}') { d2--; if (d2 == 0) { j++; break; } }
-                        j++;
-                    }
-                }
-                cmd = eq.substring(i, j);
-                if (isOp) {
-                    stripTrailingSpace(sb);
-                    if (sb.length() > 0) sb.append('\u00A0');   // 左侧留白
-                    sb.append(cmd);
-                    sb.append(' ');                              // 右侧留白 + 断行点
-                } else {
-                    sb.append(cmd);
-                }
-                i = j;
-                continue;
-            }
-            // 顶层加号才是运算符；花括号里的 + 是电荷（Cu^{2+}、Na^{+}），不动
-            if (c == '+' && depth == 0) {
-                stripTrailingSpace(sb);
-                if (sb.length() > 0) sb.append('\u00A0');
-                sb.append('+').append(' ');
-                i++;
-                continue;
-            }
-            if (c == ' ') {
-                sb.append('\u00A0');
-                i++;
-                continue;
-            }
-            sb.append(c);
-            i++;
-        }
-        return sb.toString();
-    }
-
-    /** 去掉末尾空白（普通空格 / NBSP），运算符两侧留白由 breakableEq 重新统一补。 */
-    private static void stripTrailingSpace(StringBuilder sb) {
-        while (sb.length() > 0) {
-            char last = sb.charAt(sb.length() - 1);
-            if (last == ' ' || last == '\u00A0') sb.setLength(sb.length() - 1);
-            else break;
-        }
     }
 
     /** 给 AI 的正文：方程式 + 类型 + 条件说明。 */

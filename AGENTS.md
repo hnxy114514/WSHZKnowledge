@@ -17,11 +17,19 @@
   6. 不确定就说不确定并给查证方式；版本号、条数、行数一律现查；
   7. **一律用中文思考、用中文回答**（内部推理、文档、代码注释都中文）；只有代码、命令、API 名、路径等必须保留原文的地方才用英文。
 
+## 关键：别在半路停下来
+
+这个运行环境里，一条 assistant 消息**只有文字、没有工具调用，本轮就结束**——用户看到的就是「AI 干到一半突然停了」。
+
+- 想边做边解释：消息里**同时带说明文字和一个工具调用**，别只发文字；
+- 还有活没干完，就继续调工具（读文件 / 写文件 / 编译 / 测试），不要发纯文字小结；
+- 只有「活真的干完了、要汇报结果」时，才发纯文字。
+
 ## 开工前必读（按顺序）
 
 1. `README.md` — 项目全貌（约 1530 行，先看目录再挑章节）
 2. `local/项目规则.md` — 硬规则 A～F，**与其它文档冲突时以它为准**
-3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 277 条踩坑记录，改代码前扫一遍相关章节
+3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 279 条踩坑记录，改代码前扫一遍相关章节
 4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
 
 `local/` 被 `.gitignore` 排除，不在仓库里。它包含项目规则、操作手册、踩坑记录和发版凭据，换机器必须连 `local/` 一起拷贝。
@@ -110,7 +118,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（49 个 java，MainActivity.java 约 14777 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
+主代码        app/src/main/java/com/lizard/hsknowledge/（49 个 java，MainActivity.java 约 14859 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
 知识点源      tools/subjects/<科>/{__init__.py,tree.py,formulas.py,equations.py,ptable.py}  →  python tools/build_authored.py  →  assets/data/<s>/subject.json + nodes.json + formulas.json + equations.json + ptable.json（+ order.json）
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

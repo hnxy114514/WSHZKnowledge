@@ -547,7 +547,9 @@ final class PtableScreen {
             };
             for (String[] r : rows) {
                 TextView line = new TextView(a);
-                line.setText(a.applyMarkup(r[0] + "：" + r[1]));
+                // 电子排布这类内容带空格，弹窗很窄，按整条公式保护
+                line.setText(a.applyMarkup(FormulaWrap.normalize(r[0] + "：" + r[1],
+                        FormulaWrap.MODE_INLINE)));
                 line.setTextSize(a.m.subtitleSize);
                 line.setTextColor(a.C_TEXT);
                 line.setGravity(Gravity.CENTER);

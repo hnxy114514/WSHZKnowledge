@@ -455,7 +455,9 @@ final class AiChatScreen {
             if (text.length() > 12000) {          // 超长回复不做公式排版，省内存也省时间
                 return fixListMarks(text);
             }
-            return a.applyMarkup(fixListMarks(a.fontSafe(text)));
+            // 混排模式：只保护「数字+单位」这类片段，正文换行照常
+            return a.applyMarkup(FormulaWrap.normalize(fixListMarks(a.fontSafe(text)),
+                    FormulaWrap.MODE_INLINE));
         } catch (Throwable t) {
             a.log("CHAT", "公式渲染失败，退回纯文本：" + t);
             return fixListMarks(text);
