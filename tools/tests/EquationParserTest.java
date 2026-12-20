@@ -82,6 +82,26 @@ public final class EquationParserTest {
         T.eq(true, hasXBlock, "xequal 被识别成 BLOCK（不会露豆腐块）");
         T.eq(true, ts.size() >= 4, "xequal 混在公式里结构完整");
 
+        // 关系箭头块（A_BEG 样式 A_END）：必须被识别成 BLOCK，否则会露豆腐块
+        String ar = "" + EquationParser.A_BEG + "1" + EquationParser.A_END;
+        ts = EquationParser.parse("2H_{2}+O_{2}" + ar + "2H_{2}O");
+        boolean hasABlock = false;
+        for (EquationParser.Tok t1 : ts) {
+            if (t1.kind == EquationParser.BLOCK
+                    && t1.text.indexOf(EquationParser.A_BEG) >= 0) hasABlock = true;
+        }
+        T.eq(true, hasABlock, "箭头块被识别成 BLOCK（不会露豆腐块）");
+
+        // 可逆符号块
+        String rev = "" + EquationParser.A_BEG + "2" + EquationParser.A_END;
+        ts = EquationParser.parse("N_{2}+3H_{2}" + rev + "2NH_{3}");
+        boolean hasRev = false;
+        for (EquationParser.Tok t2 : ts) {
+            if (t2.kind == EquationParser.BLOCK
+                    && t2.text.indexOf("2") > 0) hasRev = true;
+        }
+        T.eq(true, hasRev, "可逆符号块被识别");
+
         System.exit(T.done("EquationParserTest"));
     }
 }
