@@ -28,12 +28,12 @@ BUILD="$PROJ/build"
 SRC="$PROJ/app/src/main"
 RES="$SRC/res"
 MAN="$SRC/AndroidManifest.xml"
-OUT="$PROJ/build/汇总知识.apk"
+OUT="$PROJ/build/腕上知识汇总.apk"
 
 echo "== 1. 生成知识库（subjects → assets/data）=="
 cd "$PROJ/tools"
 # 数据源没变就跳过生成：改 Java / 改文档时没必要把九科重新算一遍（原来固定烧 75 秒，
-# 其中 73 秒是去重时的两两比对）。指纹取「科目源文件 + build_authored.py + latex_migrate.py + ids.json」的内容，
+# 其中 73 秒是去重时的两两比对）。指纹取「科目源文件 + build_authored.py + latex_migrate.py + formulas.py + equations.py + latex_spec.py + ids.json」的内容，
 # 不看 mtime——git 切分支、复制目录都会改 mtime，内容哈希才靠谱。产物不全也强制重跑。
 DATA_STAMP="$BUILD/.data_stamp"
 DATA_SIG=$(python - "$PROJ" <<'PY'
@@ -41,9 +41,18 @@ import hashlib, os, sys
 root = sys.argv[1]
 files = [os.path.join(root, 'tools', 'build_authored.py'),
          os.path.join(root, 'tools', 'latex_migrate.py'),
+         os.path.join(root, 'tools', 'formulas.py'),
+         os.path.join(root, 'tools', 'equations.py'),
+         os.path.join(root, 'tools', 'ptable.py'),
+         os.path.join(root, 'tools', 'latex_spec.py'),
          os.path.join(root, 'tools', 'ids.json')]
 sd = os.path.join(root, 'tools', 'subjects')
-files += [os.path.join(sd, f) for f in sorted(os.listdir(sd)) if f.endswith('.py')]
+for f in sorted(os.listdir(sd)):
+    p = os.path.join(sd, f)
+    if os.path.isdir(p):
+        files += [os.path.join(p, x) for x in sorted(os.listdir(p)) if x.endswith('.py')]
+    elif f.endswith('.py'):
+        files.append(p)
 h = hashlib.md5()
 for f in files:
     h.update(os.path.basename(f).encode('utf-8'))

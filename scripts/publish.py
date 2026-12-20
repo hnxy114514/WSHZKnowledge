@@ -35,7 +35,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(ROOT, "app/src/main/AndroidManifest.xml")
 CHANGELOG = os.path.join(ROOT, "app/src/main/assets/changelog.json")
-APK = os.path.join(ROOT, "build/汇总知识.apk")
+APK = os.path.join(ROOT, "build/腕上知识汇总.apk")
 REPO = "hnxy114514/WSHZKnowledge"
 API = "https://api.github.com"
 RESOLVE = ["--resolve", "api.github.com:443:20.205.243.168"]
