@@ -132,6 +132,13 @@ public class MainActivity extends Activity {
     static final int C_HI = 0xFFFFC107;              // 重点高亮（琥珀金）
 
     private static final String REPO = "hnxy114514/WSHZKnowledge";
+    /**
+     * 词书来源：借用的开源词库项目（原数据 crawl 自有道背单词，含 CET4/6、考研、雅思、
+     * 专四专八、初高中教材等）。本仓库不承载这 70 MB 词书，App 直接从上游拉。
+     * 文件名带时间戳前缀（如 1523620217431_CET4luan_1.zip），用末级文件名即可。
+     */
+    private static final String DICT_UPSTREAM =
+            "https://raw.githubusercontent.com/kajweb/dict/master/book/";
     private static final String RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     /** 测试通道用：整个 Release 列表（GitHub 的 latest 接口会排除预发布，列表不会）。 */
     private static final String RELEASES_LIST_API = "https://api.github.com/repos/" + REPO + "/releases";
@@ -10162,7 +10169,6 @@ public class MainActivity extends Activity {
             android.util.Base64.decode("bHVja3l5eTA3MjE=", android.util.Base64.NO_WRAP));
     private static final String REPO_OWNER = "hnxy114514";
     private static final String HINT_TEXT = "I love Lucky \u2764\uFE0F";
-    /** 进入个人页时触发满屏装饰图案的账号（本地约定，不对外说明）。 */
     private static final String[] HEART_USERS = {"luckyyy0721"};
     private static final String[] REST_TIPS = {
         "学习再忙，也别忘了抬头看看远处，让眼睛歇一歇。",
@@ -10670,7 +10676,6 @@ public class MainActivity extends Activity {
         return out;
     }
 
-    /** 登录账号命中名单时，飘一次满屏装饰图案（纯视觉，不拦触摸）。 */
     private void maybePlayHearts() {
         if (heartRunning) return;
         if (ghToken == null) return;                            // 未登录不触发
@@ -10683,8 +10688,6 @@ public class MainActivity extends Activity {
         playHearts();
     }
 
-    /** 满屏装饰图案可用的彩色字形（系统缺字形的会被探测筛掉，避免豆腐块）。 */
-    // 在根布局上盖一层不接收触摸的浮层，撒一把向上飘的图案，播完自动移除。
     private static final String[] HEART_EMOJI = {
             "\u2764\uFE0F",                 // ❤️
             "\uD83D\uDC95",                 // 💕
@@ -11573,9 +11576,10 @@ public class MainActivity extends Activity {
                 File zip = new File(dictDir(), b.id + ".zip.part");
                 Exception err = null;
                 try {
-                    // 直连 + 镜像逐个试：与更新检查共用同一套镜像表
+                    // 词书直接从上游开源项目下载，本仓库不承载这 70 MB。
+                    // b.file 是上游的原始文件名（带时间戳 / reciteWord_ 前缀），不能自己拼 b.id。
                     List<String> urls = new ArrayList<String>();
-                    String path = "https://raw.githubusercontent.com/" + REPO + "/main/dict/" + b.id + ".zip";
+                    String path = DICT_UPSTREAM + b.file;
                     urls.add(path);
                     for (int i = 0; i < MIRRORS.length && i < 3; i++) urls.add(MIRRORS[i] + path);
                     Exception last = null;

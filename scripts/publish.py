@@ -205,13 +205,30 @@ def git_changed_files():
         path = entry[3:]
         if "R" in xy or "C" in xy:
             i += 1                   # rename/copy 的 -z 格式：目标路径后面还跟着原路径
-        if not path or path.startswith(SKIP_PREFIX):
+        if not path:
+            continue
+        # 删除（D / 索引里是 D）必须照做：SKIP_PREFIX 是「本地有但不想上传」用的，
+        # 可是这些文件以前已经传上去了，不显式删就永远留在远端。
+        # 典型：.dsh/ 后来进了 .gitignore，但早期已被 commit 过，git rm --cached 之后
+        # 远端仍留着，必须靠 sha=null 才删得掉。
+        deleted = xy.strip() == "D" or xy == "D " or ("D" in xy and not os.path.exists(os.path.join(ROOT, path)))
+        if not deleted and path.startswith(SKIP_PREFIX):
             continue
         full = os.path.join(ROOT, path)
         if os.path.exists(full) and not os.path.isfile(full):
             continue
         files.append(path)
-    return files
+    # 去重：同一路径可能既出现在「已暂存删除」（D）又出现在「未跟踪」（??）里
+    # （git rm --cached 之后文件还在磁盘上）。按首次出现保留——删除项排在前面，
+    # 所以留下的是 D，远端才会真的删掉。
+    seen = set()
+    out_files = []
+    for f in files:
+        if f in seen:
+            continue
+        seen.add(f)
+        out_files.append(f)
+    return out_files
 
 
 def api_commit(token, files, message):
@@ -393,9 +410,14 @@ def main():
     files = git_changed_files()
     if not files:
         raise Fail("没有需要提交的文件")
-    code, out = git("add", "--", *files)
-    if code != 0:
-        raise Fail("git add 失败:\n%s" % out[-800:])
+    # 删除项不能走 git add：它们已经在索引里标成 D，而且多半被 .gitignore 挡着
+    # （例如 dict/*.zip 移出仓库后，`git add dict/x.zip` 会报 "paths are ignored"）。
+    # 只 add 仍然存在的文件，删除交给 git rm --cached 已经做完的暂存状态。
+    to_add = [f for f in files if os.path.isfile(os.path.join(ROOT, f))]
+    if to_add:
+        code, out = git("add", "-f", "--", *to_add)
+        if code != 0:
+            raise Fail("git add 失败:\n%s" % out[-800:])
     code, out = git("commit", "-m", "发布 %s" % new_ver)
     if code != 0:
         raise Fail("git commit 失败:\n%s" % out[-800:])

@@ -34,3 +34,14 @@ local/
 
 # DSH 本机技能与工具（本机使用，不进仓库；publish.py 的 SKIP_PREFIX 同步跳过）
 .dsh/
+
+# AI 助手的项目指令（本机用，不对外公开：里面写了本机路径、凭据位置、内部约定）
+AGENTS.md
+
+# 早期交接快照（v4.2.3 时期，内容已过时；本机留档即可）
+/docs/交接文档.md
+
+# 词书 zip 不进仓库（70 MB）：App 直接从上游开源项目 kajweb/dict 下载，
+# 路径见 MainActivity.DICT_UPSTREAM。这里只保留 dict/books.json（词书清单，
+# 构建时复制成 assets/dict_books.json，含上游原始文件名）。
+/dict/*.zip

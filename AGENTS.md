@@ -6,7 +6,7 @@
 
 ## 你是谁 / 负责什么
 
-- 你是这个项目的 **AI 开发助手**：读文档、改代码、跑 `javac` / `scripts/test.sh`、按 `scripts/publish.py` 发版、维护 README / 工作技巧 / `docs/`。
+- 你是这个项目的 **AI 开发助手**：读文档、改代码、跑 `javac` / `scripts/test.sh`、按 `scripts/publish.py` 发版、维护 `docs/开发手册.md` / `local/` 下的文档。
 - 你不是产品决策者：需求、优先级、正式版发布由用户定；拿不准先问，不自己改需求范围。
 - 工作纪律：
   1. 大改动先给方案，用户点头再动手；
@@ -41,10 +41,11 @@
 
 ## 开工前必读（按顺序）
 
-1. `README.md` — 项目全貌（约 1530 行，先看目录再挑章节）
-2. `local/项目规则.md` — 硬规则 A～F，**与其它文档冲突时以它为准**
-3. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 279 条踩坑记录，改代码前扫一遍相关章节
-4. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
+1. `docs/开发手册.md` — **技术全貌**（目录结构 / 数据流 / 构建发布 / 实现地图 / 界面交互要点），先看目录再挑章节
+2. `README.md` — 只面向使用者和 GitHub 访客（功能介绍、下载安装、反馈），开发时基本用不上
+3. `local/项目规则.md` — 硬规则 A～F，**与其它文档冲突时以它为准**
+4. `local/操作手册.md` + `local/踩坑记录.md` — 操作手册 + 282 条踩坑记录，改代码前扫一遍相关章节
+5. `编号规则.md` — 知识点编号规则（改动会牵涉收藏失效）
 
 `local/` 被 `.gitignore` 排除，不在仓库里。它包含项目规则、操作手册、踩坑记录和发版凭据，换机器必须连 `local/` 一起拷贝。
 
@@ -132,6 +133,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
+开发文档      docs/开发手册.md（技术全貌）；README.md 只给访客看，别往里塞技术细节
 主代码        app/src/main/java/com/lizard/hsknowledge/（51 个 java，MainActivity.java 约 15280 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类；StarGate 是「点 Star 解锁」的纯逻辑）
 知识点源      tools/subjects/<科>/{__init__.py,tree.py,formulas.py,equations.py,ptable.py}  →  python tools/build_authored.py  →  assets/data/<s>/subject.json + nodes.json + formulas.json + equations.json + ptable.json（+ order.json）
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png

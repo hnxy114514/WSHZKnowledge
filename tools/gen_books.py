@@ -2,7 +2,9 @@
 """把 build/dict/all 下的原始词表整理成 dict/ 目录 + books.json。
 
 文件名形如 1521164649209_CET4_1.zip（时间戳_词表代号_册数），这里：
-- 去掉时间戳，用「词表代号」当 id 和文件名（App 下载后存的就是它）
+- 去掉前缀，用「词表代号」当 id（App 本地存成 <id>.zip / <id>.idx）
+- **保留上游原始文件名**写进 file 字段：App 直接从上游项目按这个名字下载，
+  所以 dict/ 目录不再需要进仓库（省 70 MB）
 - 解析出中文名（四级/六级/考研/雅思…，luan = 乱序版，末尾数字 = 第几册）
 - 解压数一遍行数得到词数（词表是 JSON Lines，一行一个词）
 - 按「考试类 → 册数」排序，写出 dict/books.json（App 读 assets 里这份）
@@ -88,7 +90,8 @@ def main():
             'name': title,
             'words': words,
             'size': os.path.getsize(os.path.join(SRC, fn)),
-            'file': code + '.zip',
+            # 上游原始文件名（带时间戳 / reciteWord_ 前缀），App 直接按它去上游下载
+            'file': fn,
             '_src': fn,
             '_order': (ORDER.index(name) if name in ORDER else 99, luan, vol, code),
         })
