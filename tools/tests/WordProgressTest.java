@@ -100,6 +100,18 @@ public final class WordProgressTest {
             if (f != null) f.delete();
         }
 
+        // statsUsable：未就绪绝不能被读成「未学 0 = 背完了」（2026-12-20 用户截图那个 bug）
+        T.o("statsUsable 未就绪判定");
+        T.ok(WordProgress.statsUsable(true, true, 3668, true), "全都满足才可用");
+        T.ok(!WordProgress.statsUsable(false, true, 3668, true), "索引没加载 → 不可用");
+        T.ok(!WordProgress.statsUsable(true, false, 3668, true), "进度没分配 → 不可用");
+        T.ok(!WordProgress.statsUsable(true, true, 0, true), "词表是空 → 不可用");
+        T.ok(!WordProgress.statsUsable(true, true, 3668, false), "内存里是旧书 → 不可用");
+        T.ok(!WordProgress.statsUsable(false, false, 0, false), "全空 → 不可用");
+        // 关键对照：未就绪时 stats 的未学数是 0，正是误判来源；因此必须先过 statsUsable
+        T.arr(WordProgress.stats(null, 0), new int[]{0, 0, 0}, "stats(null,0) 未学数也是 0（所以要靠 statsUsable 区分）");
+        T.arr(WordProgress.stats(WordProgress.alloc(3), 3), new int[]{0, 0, 3}, "新书全未学 = 3");
+
         System.exit(T.done("WordProgressTest"));
     }
 }

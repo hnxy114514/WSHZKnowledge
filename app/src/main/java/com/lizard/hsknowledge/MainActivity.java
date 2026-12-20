@@ -11097,6 +11097,9 @@ public class MainActivity extends Activity {
     private int[] wSorted;                          // 按词头字母排序后的下标，搜索用
     byte[] wProg;                           // 进度：每词 8 字节
     boolean wordIdxReady = false;
+    /** wWords / wProg 是按哪本词书加载的。切书后靠它发现「内存里是旧书的」，
+     *  否则 wordIdxReady 还是 true、wProg 还是旧书的，统计会报出旧书的数。 */
+    String wIdxBookId;
     int wordDailyNew = 10;                  // 每日新词数
     int wordDailyReview = 50;               // 每日最多复习数，超出的顺延
     private static final java.util.regex.Pattern W_HEAD =
@@ -11609,7 +11612,9 @@ public class MainActivity extends Activity {
                                 curBook = b;
                                 prefs.edit().putString("word_book", b.id).apply();
                             }
-                            wordIdxReady = false;
+                            dropWordIndex();    // 上一本书的索引与进度都不能留到新书上
+                            // 下完就加载，用户不进背单词页、直接在设置里点「每天新词」也能拿到正确数
+                            ensureWordIndex();
                         }
                         renderWordSettings();
                     }
@@ -11685,7 +11690,16 @@ public class MainActivity extends Activity {
 
     /** 载入当前词书的索引和进度（进背单词页/搜索页时调，一次约 50ms）。 */
     boolean ensureWordIndex() {
-        if (wordIdxReady) return true;
+        // 就绪判断必须带上「是哪本书」：切书路径只把 wordIdxReady 置 false，
+        // 万一有哪条路径漏了，这里靠 wIdxBookId 兜住，不会拿旧书的进度冒充新书。
+        if (wordIdxReady && curBook != null && curBook.id.equals(wIdxBookId)) return true;
+        wordIdxReady = false;
+        wIdxBookId = null;
+        wWords.clear();
+        wOff.clear();
+        wLen.clear();
+        wSorted = null;
+        wProg = null;          // 旧书的进度绝不能留在内存里被别的页面读到
         loadWordBooks();
         if (curBook == null || !bookDownloaded(curBook)) return false;
         wWords.clear();
@@ -11727,6 +11741,7 @@ public class MainActivity extends Activity {
         // 改成读得动的部分，长度不一致时也不会把已有进度丢光。
         WordProgress.loadCompat(bookProg(curBook.id), p);
         wProg = p;
+        wIdxBookId = curBook.id;
         wordIdxReady = true;
         return true;
     }
@@ -12044,7 +12059,12 @@ public class MainActivity extends Activity {
 
     /** 从云端拉回进度后，把当前词书的 .prog 重新读进内存，不重建索引。 */
     void reloadCurBookProgress() {
-        if (curBook == null || wProg == null) return;
+        if (curBook == null) return;
+        // 切书后云端进度回来时内存可能还没加载（wProg 为 null）：先补加载，
+        // 否则这次云端进度会静默丢掉，下次进来看到的还是旧数据。
+        if (wProg == null || !wordStatsReady()) {
+            if (!ensureWordIndex()) return;
+        }
         // 词书版本不同会让 .prog 长度不同，读得动的部分先读，别整个放弃
         WordProgress.loadCompat(bookProg(curBook.id), wProg);
     }
@@ -12301,6 +12321,38 @@ public class MainActivity extends Activity {
     /** {已掌握, 学习中, 未学}。掌握 = 间隔满 21 天（到 30 天档，也就是连着记住 6 次）。 */
     int[] wordStats() {
         return WordProgress.stats(wProg, wWords.size());
+    }
+
+    /**
+     * 索引与进度是否真的可用。以前调用方直接看 wordStats()[2] 判断「有没有背完」，
+     * 可是没加载时它也返回 0，于是「还没加载」被读成了「已经背完了」。
+     * 要判断「背完了」必须先过这一关。
+     */
+    boolean wordStatsReady() {
+        return WordProgress.statsUsable(wordIdxReady, wProg != null, wWords.size(),
+                curBook != null && curBook.id.equals(wIdxBookId));
+    }
+
+    /**
+     * 把内存里的索引与进度整个丢掉（切书 / 删书 / 清记录时调）。
+     * 这三张表都是 private，页面类碰不到，统一从这里清，免得各写一份还漏字段。
+     */
+    void dropWordIndex() {
+        wordIdxReady = false;
+        wIdxBookId = null;
+        wProg = null;
+        wWords.clear();
+        wOff.clear();
+        wLen.clear();
+        wSorted = null;
+    }
+
+    /** 需要读统计的页面统一走这里：确保加载完再给数。返回 false 表示这本书读不出来。 */
+    boolean ensureWordStats() {
+        if (wordStatsReady()) return true;
+        if (curBook == null) return false;
+        if (!ensureWordIndex()) return false;
+        return wordStatsReady();
     }
 
     // ================= 打卡 =================

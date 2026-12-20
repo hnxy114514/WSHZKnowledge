@@ -332,6 +332,9 @@ final class WordSettingsScreen {
     /** 改每天新词数。复用 apiInputDialog：它已经处理了残影（窗口透明 + 滚动重绘）和数字键盘。
      *  输入框下面实时提示「按这个速度还要几天背完」。 */
     private void askDailyNew() {
+        // 弹窗打开前先把索引和进度准备好：设置页以前从不调 ensureWordIndex，
+        // 刚下载完书没进过背单词页时 wProg 是 null，未学数被算成 0，提示语就成了「已经背完了」。
+        final boolean ready = a.ensureWordStats();
         a.apiInputDialog("每天背多少新词", "1～200", String.valueOf(a.wordDailyNew), false, true, false,
                 new MainActivity.InputTip() {
                     public String tip(String text) {
@@ -342,6 +345,7 @@ final class WordSettingsScreen {
                             return "输入 1～200 之间的数字";
                         }
                         if (n < 1 || n > 200) return "输入 1～200 之间的数字";
+                        if (!ready) return "词书还没准备好，先去「背单词」页选一本";
                         int left = a.wordStats()[2];
                         if (left <= 0) return "这本书已经背完了";
                         return "还有 " + left + " 个没背，按每天 " + n + " 个算，预计 " + Eta.daysLeft(left, n) + " 天背完";
@@ -478,8 +482,9 @@ final class WordSettingsScreen {
                 } else if (!isCur) {
                     a.curBook = b;
                     a.prefs.edit().putString("word_book", b.id).apply();
-                    a.wordIdxReady = false;
+                    a.dropWordIndex();       // 旧书的索引与进度都不能留到新书上
                     a.resetWordSession();
+                    a.ensureWordIndex();     // 立刻按新书重载，别等下一个页面
                     a.toast("已切换到「" + b.name + "」");
                     render();
                 }
@@ -527,8 +532,9 @@ final class WordSettingsScreen {
                 public void run() {
                     a.curBook = b;
                     a.prefs.edit().putString("word_book", b.id).apply();
-                    a.wordIdxReady = false;
+                    a.dropWordIndex();       // 旧书的索引与进度都不能留到新书上
                     a.resetWordSession();
+                    a.ensureWordIndex();     // 立刻按新书重载
                     a.toast("已切换到「" + b.name + "」");
                     render();
                 }
@@ -558,8 +564,7 @@ final class WordSettingsScreen {
                                 if (a.curBook != null && a.curBook.id.equals(b.id)) {
                                     a.curBook = null;
                                     a.prefs.edit().remove("word_book").apply();
-                                    a.wProg = null;
-                                    a.wordIdxReady = false;
+                                    a.dropWordIndex();
                                     a.resetWordSession();
                                 }
                                 if (a.screen == MainActivity.S_WORD_STUDY || a.screen == MainActivity.S_WORD_VOCAB) {
@@ -606,8 +611,7 @@ final class WordSettingsScreen {
         } catch (Throwable ignored) {
         }
         if (a.curBook != null && a.curBook.id.equals(b.id)) {
-            a.wProg = null;
-            a.wordIdxReady = false;
+            a.dropWordIndex();
             // 会话也一起清掉：否则下次推送又把「背到一半」的旧队列传上云
             a.resetWordSession();
             // 今日新词额度也一起归零，否则清空后今天一个都背不了

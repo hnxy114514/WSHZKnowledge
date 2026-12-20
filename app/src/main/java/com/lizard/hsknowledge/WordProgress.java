@@ -162,6 +162,22 @@ public final class WordProgress {
     }
 
     /**
+     * 索引与进度是否可用。**调用方要判断「这本书背完了没」之前必须先过这一关。**
+     *
+     * 踩过的坑：stats(null, 0) 返回 {0,0,0}，未学数是 0；设置页拿 [2] 判「<=0 就是背完了」，
+     * 于是「还没加载」被读成「已经背完了」（2026-12-20 用户截图）。
+     * 判断条件收在这里，别再让各页面自己拼。
+     *
+     * @param ready   MainActivity.wordIdxReady
+     * @param hasProg 进度是否已分配（wProg != null）
+     * @param words   已加载的词数（wWords.size()）
+     * @param bookOk  内存里这份数据是不是当前那本书的（wIdxBookId 与 curBook.id 一致）
+     */
+    public static boolean statsUsable(boolean ready, boolean hasProg, int words, boolean bookOk) {
+        return ready && hasProg && words > 0 && bookOk;
+    }
+
+    /**
      * 「记住了」：新词第一次就点「认识」、当天没点过模糊 / 不认识，由 MainActivity 写第 0 字节。
      * 之后复习时点「模糊 / 不认识」会清掉。已掌握（间隔 >= 21 天）是另一回事，别混。
      */

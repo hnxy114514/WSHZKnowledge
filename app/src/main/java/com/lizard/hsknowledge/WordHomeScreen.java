@@ -43,7 +43,7 @@ final class WordHomeScreen {
 
         boolean hasBook = (a.curBook != null && a.bookDownloaded(a.curBook));
         // 首页那几个数字都要读索引和进度，没加载就全是 0
-        boolean ready = hasBook && a.ensureWordIndex();
+        boolean ready = hasBook && a.ensureWordStats();
         // 进度卡
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
