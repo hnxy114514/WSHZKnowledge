@@ -231,15 +231,39 @@ def git_changed_files():
     return out_files
 
 
+def staged_deleted():
+    """索引里标成删除（D）的路径集合。git rm --cached 之后它们不在索引里，
+    但磁盘上文件还在——所以不能用 os.path.isfile 判断要不要删远端。"""
+    _, st = git("-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall")
+    out = set()
+    toks = st.split("\0")
+    i = 0
+    while i < len(toks):
+        e = toks[i]
+        i += 1
+        if len(e) < 3:
+            continue
+        xy, p = e[:2], e[3:]
+        if "R" in xy or "C" in xy:
+            i += 1
+        if "D" in xy:
+            out.add(p)
+    return out
+
+
 def api_commit(token, files, message):
     ref = api("GET", "/repos/%s/git/ref/heads/main" % REPO, token=token)
     parent = ref["object"]["sha"]
     commit = api("GET", "/repos/%s/git/commits/%s" % (REPO, parent), token=token)
     base_tree = commit["tree"]["sha"]
+    # 「要删哪些」必须看 git 索引，不能看磁盘：git rm --cached 之后文件还好好躺在
+    # 工作目录里（这正是它的用法），按 os.path.isfile 判断会把删除当成「仍要上传」，
+    # 结果远端一个都没删掉（2026-12-20 词书清理踩到的坑）。
+    deleted = staged_deleted()
     entries = []
     for f in files:
-        if not os.path.isfile(os.path.join(ROOT, f)):
-            # 删除：Git Data API 里用 sha=null 表示从树里去掉（git_changed_files 会把 D 也列进来）
+        if f in deleted or not os.path.isfile(os.path.join(ROOT, f)):
+            # 删除：Git Data API 里用 sha=null 表示从树里去掉
             entries.append({"path": f, "mode": "100644", "type": "blob", "sha": None})
             continue
         raw = io.open(os.path.join(ROOT, f), "rb").read()
@@ -410,12 +434,15 @@ def main():
     files = git_changed_files()
     if not files:
         raise Fail("没有需要提交的文件")
-    # 删除项不能走 git add：它们已经在索引里标成 D，而且多半被 .gitignore 挡着
-    # （例如 dict/*.zip 移出仓库后，`git add dict/x.zip` 会报 "paths are ignored"）。
-    # 只 add 仍然存在的文件，删除交给 git rm --cached 已经做完的暂存状态。
-    to_add = [f for f in files if os.path.isfile(os.path.join(ROOT, f))]
+    # 删除项绝不能进 git add —— 那会把 `git rm --cached` 的删除**撤销**掉：
+    # 加了 -f 之后文件被重新放回索引，commit 出来的树里它还在，远端自然删不掉
+    # （2026-12-20 第一次清理失败就是这个原因）。
+    # 也绝不能给仍存在的文件加 -f：那会把 .gitignore 挡住的 .dsh/、AGENTS.md 又塞回去。
+    deleted_set = staged_deleted()
+    to_add = [f for f in files
+              if f not in deleted_set and os.path.isfile(os.path.join(ROOT, f))]
     if to_add:
-        code, out = git("add", "-f", "--", *to_add)
+        code, out = git("add", "--", *to_add)
         if code != 0:
             raise Fail("git add 失败:\n%s" % out[-800:])
     code, out = git("commit", "-m", "发布 %s" % new_ver)
