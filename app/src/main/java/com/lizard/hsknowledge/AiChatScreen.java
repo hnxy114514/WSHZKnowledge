@@ -377,7 +377,10 @@ final class AiChatScreen {
         x.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 a.vibrate();
-                a.aiPendingContext = null;
+                // 这个按钮是「取消引用并退出」——三份状态一起清干净。
+                // 以前只清 a.aiPendingContext，AiChatScreen 自己的 chatRefLabel / refCtx
+                // 还留着，下次进来引用条又冒出来（用户报的「引用去不掉」）。
+                clearRefState();
                 a.goBack(a.aiChatBack);   // 取消引用 = 不问了，直接退回来源页
             }
         });
@@ -1360,6 +1363,27 @@ final class AiChatScreen {
         chatRefLabel = label == null ? "" : label;
         chatScrollTopOnRender = true;
         renderAiChat();
+    }
+
+    /**
+     * 把「引用」这件事的**三份状态**一起清掉：Activity 侧的待发送上下文、
+     * 本页的引用标签与备份上下文。少清一份就会出现「退出后引用还在」。
+     * 离开聊天页的所有路径（引用条退出按钮、返回、右滑）都要走这里。
+     */
+    void clearRefState() {
+        a.aiPendingContext = null;
+        chatRefLabel = "";
+        refCtx = null;
+    }
+
+    /**
+     * 从主入口进聊天页时的兜底：引用上下文已经没了，可 chatRefLabel / refCtx
+     * 还可能残留（页面是懒建的，构建时那段清理只跑一次）。这里只清这两个，
+     * 不动对话内容——主对话的历史要留着。
+     */
+    void dropStaleRef() {
+        chatRefLabel = "";
+        refCtx = null;
     }
 
     /** 当前会话按 chatRefLabel 存到主历史或引用历史。 */

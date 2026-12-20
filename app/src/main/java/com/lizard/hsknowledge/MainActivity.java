@@ -5140,14 +5140,14 @@ public class MainActivity extends Activity {
                 public void run() {
                     aiChatBack = S_SUBJECT;
                     aiCfgBack = S_SUBJECT;
-                    aiPendingContext = null;
+                    clearAiRefState();
                     if (aiApiReady()) showScreen(S_AI_CHAT);
                     else { showScreen(S_AI_API_CFG); toast(aiApiMissing()); }
                 }
             })) return;
             aiChatBack = S_SUBJECT;
             aiCfgBack = S_SUBJECT;
-            aiPendingContext = null;   // 主入口永远从主对话开始，不带上次的引用
+            clearAiRefState();   // 主入口永远从主对话开始，不带上次的引用
             if (aiApiReady()) {
                 showScreen(S_AI_CHAT);
             } else {
@@ -5156,6 +5156,9 @@ public class MainActivity extends Activity {
             }
         } else {
             aiWebBack = S_SUBJECT;
+            // 主入口进来永远不带上次的引用（网页模式不走 S_AI_CHAT，但这三份状态
+            // 还留着，等下次切回 API 模式就会冒出来）
+            clearAiRefState();
             showScreen(S_AI_WEB);
         }
     }
@@ -7106,6 +7109,19 @@ public class MainActivity extends Activity {
         showScreen(S_AI_CHAT);
         // 每个引用开一个新会话：先保存上一段，再把对话清空、记下引用标签
         aiChatScreenObj().beginRefSession(label == null ? "" : label);
+    }
+
+    /**
+     * 清掉「引用」的全部三份状态：Activity 侧待发送上下文 + AiChatScreen 的
+     * chatRefLabel / refCtx。**所有离开聊天页的路径都必须走这里**，
+     * 只清 aiPendingContext 会让引用条在下次进来时又出现（用户报的 bug）。
+     */
+    void clearAiRefState() {
+        if (aiChatObj != null) {
+            aiChatObj.clearRefState();   // 内部会一起清 aiPendingContext
+        } else {
+            aiPendingContext = null;
+        }
     }
 
     /** 详情页主体：反馈详情这类要用多张带标签的卡片，所以卡片由调用方给定。 */
@@ -9288,6 +9304,9 @@ public class MainActivity extends Activity {
             renderAiApi();
             scrollToTop(aiApiScroll);
         } else if (s == S_AI_CHAT) {
+            // 兜底：没有引用上下文却还留旧的引用标签，说明是从主入口进来的，
+            // 把标签和备份上下文一起清掉，别让引用条再冒出来。
+            if (aiPendingContext == null) aiChatScreenObj().dropStaleRef();
             aiChatScreenObj().chatScrollTopOnRender = true;
             if (aiChatScreenObj().chatDirty) {
                 aiChatScreenObj().showChatLoadingThenRender();
@@ -9393,7 +9412,12 @@ public class MainActivity extends Activity {
     /** 返回上一级：先把「恢复位置」标记打在目标页上，再切页。
      *  这样从子页退回时回到原处，之后重新点进这一页则是默认位置，不会停在半中间。 */
     void goBack(int t) {
-        if (screen == S_AI_CHAT) aiPendingContext = null;   // 退出聊天页清掉未发送的引用，主入口进来不残留
+        // 退出聊天页要把引用彻底清干净：只清 aiPendingContext 不够，
+        // AiChatScreen 自己的 chatRefLabel / refCtx 还在，下次进来引用条又冒出来
+        // （用户报的「退出后回主页再点问 AI，引用还在且去不掉」）。
+        if (screen == S_AI_CHAT) {
+            clearAiRefState();
+        }
         if (t < 0 || t == screen) return;   // 目标就是当前屏：不动，避免原地循环
         if (screen == S_WORD_STUDY && t != S_WORD_STUDY) autoPushFromStudy();
         restoreNext[t] = true;
