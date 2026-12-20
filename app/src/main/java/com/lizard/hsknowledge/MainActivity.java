@@ -7470,6 +7470,25 @@ public class MainActivity extends Activity {
                 out.append('\uE007').append(cond).append('\uE008');
                 continue;
             }
+            // 关系箭头：统一画成固定宽度的自绘块（2em + 两侧留白），与带条件等号同一套规则。
+            // 状态符号（↑↓）不走这里，保持普通字形。
+            if ("to".equals(cmd) || "rightarrow".equals(cmd)) {
+                out.append(MK_A_BEG).append('1').append(MK_A_END);
+                i = k;
+                continue;
+            }
+            if ("longto".equals(cmd) || "longrightarrow".equals(cmd)
+                    || "longlongrightarrow".equals(cmd)) {
+                out.append(MK_A_BEG).append('1').append(MK_A_END);
+                i = k;
+                continue;
+            }
+            if ("rightleftharpoons".equals(cmd) || "leftrightharpoons".equals(cmd)
+                    || "rightleftarrows".equals(cmd) || "leftrightarrows".equals(cmd)) {
+                out.append(MK_A_BEG).append('2').append(MK_A_END);
+                i = k;
+                continue;
+            }
             String wrap = LX_WRAP.get(cmd);
             if (wrap != null) {
                 out.append(latexToText(readArg(s, k, used)));
@@ -7528,6 +7547,17 @@ public class MainActivity extends Activity {
     /** 带条件等号：\xequal{条件} → MK_X_BEG 条件 MK_X_MID。等号本体由绘制端补，条件画在等号上方。 */
     private static final char MK_X_BEG = '\uE007';
     private static final char MK_X_END = '\uE008';
+    /**
+     * 关系箭头（\to / \rightarrow / \rightleftharpoons 等）→ 自绘块。
+     * 用固定的 2em 宽度 + 两侧各 0.18em 留白，与带条件等号同一套规则，
+     * 避免不同设备字体把 ⇌ 画得过窄、或缺字时被替换成 <-> 导致宽度乱跳。
+     * 内容格式：MK_A_BEG 样式码 箭头字符 MK_A_END（样式码 '1' 单线、'2' 可逆双线）。
+     */
+    private static final char MK_A_BEG = '\uE00B';
+    private static final char MK_A_END = '\uE00C';
+    /** 关系箭头的本体宽度、两侧留白：与 \xequal 保持一致。 */
+    private static final float ARROW_W = 2.0f;
+    private static final float ARROW_PAD = 0.18f;
     private static final float SUB_SCALE = 0.62f;    // 上下标相对字号
     private static final float FRAC_SCALE = 0.74f;   // 分子分母相对字号
     /** 等号上方反应条件的字号比例：比正文小，但手表上要看得清。 */
@@ -7575,6 +7605,13 @@ public class MainActivity extends Activity {
         static Inl xequal(Inl cond) {
             Inl x = new Inl(7);
             x.kids.add(cond);
+            return x;
+        }
+
+        /** type 8：关系箭头（s = "1" 单线，"2" 可逆双线）。宽度固定 2em + 两侧留白。 */
+        static Inl arrow(String style) {
+            Inl x = new Inl(8);
+            x.s = style == null ? "1" : style;
             return x;
         }
 
@@ -7634,6 +7671,13 @@ public class MainActivity extends Activity {
                 if (buf.length() > 0) { out.add(Inl.txt(buf.toString())); buf.setLength(0); }
                 out.add(Inl.xequal(Inl.group(parseInl(s.substring(i + 1, e)))));
                 i = e + 1;
+            } else if (c == MK_A_BEG) {
+                int e = s.indexOf(MK_A_END, i + 1);
+                if (e < 0) { buf.append(c); i++; continue; }
+                String style = s.substring(i + 1, e);   // '1' 单线箭头，'2' 可逆双线
+                if (buf.length() > 0) { out.add(Inl.txt(buf.toString())); buf.setLength(0); }
+                out.add(Inl.arrow(style));
+                i = e + 1;
             } else if (c == '^' || c == '_') {
                 int j = i + 1;
                 if (j >= n) { buf.append(c); i++; continue; }
@@ -7690,6 +7734,7 @@ public class MainActivity extends Activity {
         }
         if (t.type == 4) return inkTop(t.kids.get(0), p, size) + size * 0.14f;
         if (t.type == 6) return inkTop(t.kids.get(0), p, size) + size * 0.30f;
+        if (t.type == 8) return size * 0.42f;
         if (t.type == 7) {
             float[] cm = measList(t.kids.get(0), p, size * XEQ_COND_SCALE);
             float condH = cm[0] == 0f ? 0f : (cm[1] + cm[2] + size * 0.10f);
@@ -7760,6 +7805,7 @@ public class MainActivity extends Activity {
             return Math.max(inkBottom(t.kids.get(0), p, size), size * 0.06f) + size * 0.08f;
         }
         if (t.type == 6) return inkBottom(t.kids.get(0), p, size);
+        if (t.type == 8) return size * 0.16f;
         if (t.type == 7) return size * 0.20f;
         float m = 0f;
         for (Inl k : t.kids) m = Math.max(m, inkBottom(k, p, size));
@@ -7820,6 +7866,11 @@ public class MainActivity extends Activity {
             float condH = cm[0] == 0f ? 0f : (cm[1] + cm[2] + size * 0.10f);
             Paint.FontMetrics fm = p.getFontMetrics();
             return new float[]{w, Math.max(1f, -fm.ascent) + condH, Math.max(1f, fm.descent)};
+        }
+        if (grp.type == 8) {
+            // 关系箭头：本体 2em + 两侧各 0.18em 留白，与带条件等号同一套规则
+            float w = size * (ARROW_W + ARROW_PAD * 2f);
+            return new float[]{w, size * 0.42f, size * 0.16f};
         }
         float w = 0f, asc = 1f, desc = 1f;
         for (Inl k : grp.kids) {
@@ -7969,6 +8020,33 @@ public class MainActivity extends Activity {
             if (cm[0] > 0f) {
                 float condBase = y1 - size * 0.10f;
                 drawCentered(c, p, cond, cx, condBase, size * XEQ_COND_SCALE, color);
+            }
+            p.setStyle(oldStyle);
+            p.setStrokeCap(oldCap);
+        } else if (t.type == 8) {
+            // 关系箭头：固定 2em 宽、居中画；'2' 是两线的可逆符号（⇌），'1' 是单线（→）
+            float w = size * (ARROW_W + ARROW_PAD * 2f);
+            float inner = size * ARROW_W;
+            float cx = x + w / 2f;
+            float y = base - size * 0.26f;
+            Paint.Style oldStyle = p.getStyle();
+            Paint.Cap oldCap = p.getStrokeCap();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(Math.max(1.2f, size * 0.058f));
+            p.setColor(color);
+            // 单线：中间一条 + 右端箭头
+            c.drawLine(cx - inner / 2f, y, cx + inner / 2f - size * 0.02f, y, p);
+            float h = size * 0.15f;
+            c.drawLine(cx + inner / 2f - size * 0.02f, y, cx + inner / 2f - size * 0.22f, y - h, p);
+            c.drawLine(cx + inner / 2f - size * 0.02f, y, cx + inner / 2f - size * 0.22f, y + h, p);
+            if ("2".equals(t.s)) {
+                // 可逆：上面那条向右、下面那条向左（harpoons 的经典画法）
+                float y2 = y + size * 0.22f;
+                float xl = cx - inner / 2f + size * 0.02f;
+                c.drawLine(cx - inner / 2f, y2, xl + size * 0.20f, y2, p);
+                c.drawLine(xl, y2, xl + size * 0.20f, y2 - h, p);
+                c.drawLine(xl, y2, xl + size * 0.20f, y2 + h, p);
             }
             p.setStyle(oldStyle);
             p.setStrokeCap(oldCap);
