@@ -118,7 +118,7 @@ python scripts/publish.py --stable --note "改动一"                 # 正式�
 
 ```
 项目根        D:/HZKnowledge
-主代码        app/src/main/java/com/lizard/hsknowledge/（49 个 java，MainActivity.java 约 14859 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类）
+主代码        app/src/main/java/com/lizard/hsknowledge/（51 个 java，MainActivity.java 约 15280 行；背单词页面拆成 WordHome/WordStudy/WordSettings/WordSync/WordSearch/WordVocab 等类；StarGate 是「点 Star 解锁」的纯逻辑）
 知识点源      tools/subjects/<科>/{__init__.py,tree.py,formulas.py,equations.py,ptable.py}  →  python tools/build_authored.py  →  assets/data/<s>/subject.json + nodes.json + formulas.json + equations.json + ptable.json（+ order.json）
 配图源        tools/legacy/img_gen/  →  python gen_all.py  →  assets/img/*.png
 词书          dict/*.zip（81 本）→ App 按需下载到 filesDir/dict/

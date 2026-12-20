@@ -167,10 +167,27 @@
 > MainActivity.java 14743 行、47 个 java；测试 23 组 406 项）
 > 复核时间：2026-12-19（v5.3.1pre2：化学元素周期表上线（P5）——`chem/ptable.py` 118 种元素
 > （z/sym/zh/mass/group/period/category/config/valences），化学科目页顶部新增「元素周期表」入口；
-> 18 列 × 7 周期 + 镧系 / 锕系两行的自绘网格（`PtableScreen` 437 行），点元素弹详情；
+> 18 列 × 7 周期 + 镧系 / 锕系两行的自绘网格（`PtableScreen` 578 行），点元素弹详情；
+> 顶部 ⅠA…0 族号 + 左侧 1–7 周期号、空白格极淡底加小点、右下角类别图例；
+> 表冠方向默认取反（真机轴值与视觉相反），设置里「反方向」可用于改回；
+> 化学方程式：无机用「带条件等号」`\xequal{条件}`、有机用箭头、可逆用 ⇌；
+> 公式页 / 方程式页卡片右下角都有「问 AI」（复用 `addAiRow`）；方程式只在运算符处断行；
 > 电子排布用教材简化式（`[Ar] 3d^{6} 4s^{2}`）；表格自己接管触摸，斜着 / 横着 / 竖着都能拖，原地轻点才弹详情；
 > 只用触摸、表冠不接管，周期表页关掉右滑返回；`tools/ptable.py` 校验并写 `data/chem/ptable.json`；
 > 纯类 `PtableData`（158 行）；MainActivity.java 14777 行、49 个 java；测试 24 组 427 项）
+> 复核时间：2026-12-20（v5.4.0 正式版 / build 436：5.3.1 测试线的全部改动转正——化学方程式汇总
+> （14 组 187 条，无机用带条件等号、有机用箭头、可逆用 ⇌，等号上方画反应条件并且随条件自适应变宽）、
+> 元素周期表（118 种元素，全屏自绘网格 + 族号/周期号 + 空白格小点 + 类别图例 + 浮现返回键 + 圆屏安全区）、
+> 公式断行规范化（FormulaWrap 纯类：公式汇总 / 方程式 / 问 AI 回复 / 知识点正文都不再拆化学式与数字单位）、
+> 表冠默认方向改正、看图页补圆屏左右安全区；测试版已清空；MainActivity.java 14960 行、
+> 50 个 java、测试 25 组 447 项）
+> 复核时间：2026-12-20（v5.5.0pre1：点 Star 解锁功能——新增纯类 `StarGate`（三态判定 / 作者豁免 / 每日提醒），
+> `Http.isStarred`（204=已点、404=没点）与 `Http.setStar`（PUT / DELETE，空 body 防 411）；
+> 七个入口加门禁（问 AI 的 API 模式、背单词、公式汇总、化学方程式、元素周期表、语文译文、例题），
+> 判定只读本地 prefs 的 `gh_starred`，解锁后离线可用；`showStarDialog` 复用 confirmAction 的视觉骨架 +
+> 滚动容器；首次进软件提示一次，之后一天最多弹一次完整弹窗；GitHub 用法改用 `starGate(feature, onPass)`；
+> 协议版本 3→4（`legal.txt` 补 GitHub 登录令牌与「一键 Star」条款、第三方服务补 Star），升级后重新同意一次；
+> MainActivity.java 15283 行、51 个 java、测试 26 组 489 项）
 > 这两个时间只用来**辅助**判断本文档是否可能过时；内容是否仍成立、某段是否适用于眼前问题，请以当前代码与实际运行为准，自己判断。
 
 面向手表（腕上穿戴设备）的高中九科知识点汇总 App。内置语文、数学、英语、物理、化学、生物、政治、历史、地理九门科目的知识清单与配图，支持行内数学公式排版（分数、根号、上下角标、向量可嵌套）与人工标注的重点高亮，并具备基于 GitHub Release 的 APK 覆盖更新。
@@ -229,13 +246,14 @@ WSHZKnowledge/
 │   │   │   ├── ApkFileProvider.java     APK 覆盖安装用的 ContentProvider
 │   │   │   ├── EquationParser.java      行内公式/上下标的纯解析（171 行）
 │   │   │   ├── LatexNorm.java           搜索用 LaTeX 归一化（P2-C：命令→符号、去格式、转小写；104 行）
+│   │   │   ├── FormulaWrap.java          公式断行规范化（原子/混排两种模式；167 行）
 │   │   │   ├── FormulaData.java         公式汇总纯逻辑（P3-3：解析 / 按科缓存 / 归一化搜索；134 行）
 │   │   │   ├── SubjectEntryPolicy.java  科目页入口策略（P3-4：features → 按钮规格；54 行）
 │   │   │   ├── FormulaScreen.java       公式汇总页（P3-5：SvList 分页 + 章节列表 / 章内公式两层；315 行）
 │   │   │   ├── ChemEqData.java          化学方程式纯逻辑（P4：解析 / 按科缓存 / 归一化搜索；142 行）
 │   │   │   ├── ChemEqScreen.java        化学方程式页（P4：SvList 分页 + 分组列表 / 组内方程式两层；324 行）
 │   │   │   ├── PtableData.java          元素周期表纯逻辑（P5：解析 / 按 z 排序 / 搜索 / 网格行列；158 行）
-│   │   │   └── PtableScreen.java        元素周期表页（P5：全屏自绘网格 + 二维拖动 + 浮现返回键 + 点元素弹详情；437 行）
+│   │   │   └── PtableScreen.java        元素周期表页（P5：全屏自绘网格 + 族/周期号 + 空白格 + 浮现返回键 + 图例；578 行）
 │   │   ├── assets/
 │   │   │   ├── data/                    九科知识库：order.json + <科目>/subject.json + nodes.json（构建时生成，勿手改；
 │   │   │   │                            有公式的科目还多一个 formulas.json；化学还有 equations.json、ptable.json）

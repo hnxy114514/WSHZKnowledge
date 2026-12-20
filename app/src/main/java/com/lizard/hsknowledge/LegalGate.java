@@ -7,7 +7,9 @@ package com.lizard.hsknowledge;
  */
 public final class LegalGate {
 
-    public static final int VERSION = 3;
+    // v4：补 GitHub 登录令牌与「一键 Star」条款（2026-12-20）。
+    // 改这里会让所有老用户下次启动重新同意一次，别随手动。
+    public static final int VERSION = 4;
 
     private LegalGate() { }
 

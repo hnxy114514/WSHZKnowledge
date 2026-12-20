@@ -918,6 +918,16 @@ public class MainActivity extends Activity {
         root.postDelayed(new Runnable() {
             public void run() { maybeWordRemind(); }
         }, 2600);
+        // 首次进软件提示一次「这些功能要先点 Star」；排在最后，别跟前面几个抢屏
+        root.postDelayed(new Runnable() {
+            public void run() { maybeStarIntro(); }
+        }, 3400);
+        // 有登录态就后台静默查一次 star（失败不动旧值）
+        root.postDelayed(new Runnable() {
+            public void run() {
+                if (ghToken != null) refreshStarStatus(false);
+            }
+        }, 4200);
     }
 
     /**
@@ -926,6 +936,7 @@ public class MainActivity extends Activity {
      */
     private void maybeWordRemind() {
         if (!prefs.getBoolean("word_remind_on", false)) return;
+        if (!starUnlocked()) return;   // 背单词还没解锁：别提醒了又点不进去
         if (screen != S_SUBJECT) return;
         if (updateDialog != null && updateDialog.isShowing()) return;   // 别和更新提示叠在一起
         if (prefs.getInt("word_ci_last", 0) == todayDay()) return;       // 今天已经背过（打过卡）
@@ -3851,6 +3862,16 @@ public class MainActivity extends Activity {
                     toast("本机没有 WebView，只能用 API 模式");
                     return;
                 }
+                // 从关→开要先解锁；从开→关（切回网页版）永远放行
+                if (!api && starGate("问 AI 的 API 模式", new Runnable() {
+                    public void run() {
+                        aiMode = "api";
+                        prefs.edit().putString("ai_mode", aiMode)
+                                .putBoolean("ai_choice_done", true).apply();
+                        markSubjectsDirty();
+                        renderAiHub();
+                    }
+                })) return;
                 aiMode = "api".equals(aiMode) ? "web" : "api";
                 prefs.edit().putString("ai_mode", aiMode)
                         .putBoolean("ai_choice_done", true).apply();
@@ -5063,6 +5084,14 @@ public class MainActivity extends Activity {
         api.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 vibrate();
+                if (starGate("问 AI 的 API 模式", new Runnable() {
+                    public void run() {
+                        aiMode = "api";
+                        prefs.edit().putString("ai_mode", aiMode)
+                                .putBoolean("ai_choice_done", true).apply();
+                        openAiFromHome();
+                    }
+                })) return;
                 aiMode = "api";
                 prefs.edit().putString("ai_mode", aiMode)
                         .putBoolean("ai_choice_done", true).apply();
@@ -5099,6 +5128,16 @@ public class MainActivity extends Activity {
             toast("本机没有 WebView，已自动改用 API 配置模式");
         }
         if ("api".equals(aiMode)) {
+            // 已存着的 API 模式也可能是老版本留下的，进页前补一次判定
+            if (starGate("问 AI 的 API 模式", new Runnable() {
+                public void run() {
+                    aiChatBack = S_SUBJECT;
+                    aiCfgBack = S_SUBJECT;
+                    aiPendingContext = null;
+                    if (aiApiReady()) showScreen(S_AI_CHAT);
+                    else { showScreen(S_AI_API_CFG); toast(aiApiMissing()); }
+                }
+            })) return;
             aiChatBack = S_SUBJECT;
             aiCfgBack = S_SUBJECT;
             aiPendingContext = null;   // 主入口永远从主对话开始，不带上次的引用
@@ -6589,17 +6628,30 @@ public class MainActivity extends Activity {
 
     /** 顶部入口按钮点击后的跳转目标（字符串来自 SubjectEntryPolicy）。 */
     private void openEntry(String target) {
+        // 这几个入口要先点 Star 解锁（入口处拦一次就够，进去之后不再拦）
         if ("word_home".equals(target)) {
+            if (starGate("背单词", new Runnable() {
+                public void run() { wordHomeBack = S_NODE; showScreen(S_WORD_HOME); }
+            })) return;
             wordHomeBack = S_NODE;      // 从科目页进的，返回就该回科目页
             showScreen(S_WORD_HOME);
         } else if ("word_search".equals(target)) {
             wordSearchBack = S_NODE;    // 同上：别退到背单词页去
             showScreen(S_WORD_SEARCH);
         } else if ("formula".equals(target)) {
+            if (starGate("公式汇总", new Runnable() {
+                public void run() { showScreen(S_FORMULA); }
+            })) return;
             showScreen(S_FORMULA);
         } else if ("equations".equals(target)) {
+            if (starGate("化学方程式", new Runnable() {
+                public void run() { showScreen(S_EQUATIONS); }
+            })) return;
             showScreen(S_EQUATIONS);
         } else if ("ptable".equals(target)) {
+            if (starGate("元素周期表", new Runnable() {
+                public void run() { showScreen(S_PTABLE); }
+            })) return;
             showScreen(S_PTABLE);
         }
     }
@@ -7182,6 +7234,11 @@ public class MainActivity extends Activity {
                 exBtn.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) {
                         vibrate();
+                        // 译文 / 例题要先解锁（审定名字由数据给，这里只看块名）
+                        final boolean isTrans = blk.name != null && blk.name.indexOf("译") >= 0;
+                        if (starGate(isTrans ? "语文译文" : "例题", new Runnable() {
+                            public void run() { openExtra(blk, ttl, lastPath); }
+                        })) return;
                         openExtra(blk, ttl, lastPath);
                     }
                 });
@@ -10093,6 +10150,8 @@ public class MainActivity extends Activity {
     private static final String GH_DEVICE_CODE = "https://github.com/login/device/code";
     private static final String GH_ACCESS_TOKEN = "https://github.com/login/oauth/access_token";
     private static final String GH_USER = "https://api.github.com/user";
+    /** star 状态：GET 204 = 已点、404 = 没点；PUT 点、DELETE 撤销。 */
+    private static final String GH_STARRED = "https://api.github.com/user/starred/" + REPO;
     private static final String GH_ISSUES = "https://api.github.com/repos/" + REPO + "/issues";
 
     private boolean loginRunning = false;
@@ -12267,6 +12326,7 @@ public class MainActivity extends Activity {
     /** 今天还没打卡背单词，进软件时提醒一次（每天最多一次，正在背单词时不打扰）。 */
     private void maybeWordReminder() {
         if (curBook == null) return;
+        if (!starUnlocked()) return;   // 同上：未解锁就不提醒背单词
         if (screen == S_WORD_HOME || screen == S_WORD_STUDY) return;
         if (checkinHistory().contains(String.valueOf(todayDay()))) return;
         if (prefs.getInt("word_remind_day", 0) == todayDay()) return;
@@ -13582,7 +13642,8 @@ public class MainActivity extends Activity {
         ghLogin = null;
         // 昵称与头像也要清：否则退出后个人页还显示着上一个人的信息
         prefs.edit().remove("gh_token").remove("gh_login")
-                .remove("gh_name").remove("gh_avatar").apply();
+                .remove("gh_name").remove("gh_avatar")
+                .remove("gh_starred").apply();   // star 解锁状态跟着账号走，换了人就重判
         profAvatar.setImageDrawable(null);
         if (profAvatarSpin != null) profAvatarSpin.setVisibility(View.GONE);
         if (profAvatarBox != null) profAvatarBox.setBackgroundDrawable(null);
@@ -13684,6 +13745,8 @@ public class MainActivity extends Activity {
                 // 取不到账号名时保留原来的（别把已有账号名抹成空），下次进个人页会再拉一次
                 saveGitHub(ghToken, (login == null || login.length() == 0) ? ghLogin : login);
                 log("LOGIN", "登录成功 @" + (login == null ? "?" : login));
+                // 登录名到手才能判作者豁免，也顺手查一次 star
+                refreshStarStatus(false);
                 afterLoginEnds();
                 toast(login == null ? "已登录 GitHub" : "已登录 @" + login);
             }
@@ -14559,6 +14622,266 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    // ================= 点 Star 解锁功能 =================
+    // 判定逻辑都在 StarGate（纯类，可单测）；这里只负责读写 prefs、联网、弹窗。
+    // 三态：prefs 的 gh_starred = ""（没查过）/"0"（查过没点）/"1"（已解锁）。
+    // 作者（登录名 = REPO_OWNER）直接算解锁，见 StarGate.isOwner。
+
+    /** 当前是否已解锁。只读本地，绝不联网 —— 点击路径上不许等网络。 */
+    boolean starUnlocked() {
+        return StarGate.unlocked(prefs.getString("gh_starred", ""), ghLogin);
+    }
+
+    /** 记录 star 结果；作者豁免也顺手写 1，免得退出登录后又变回未解锁。 */
+    private void setStarred(boolean starred) {
+        prefs.edit().putString("gh_starred", StarGate.valueFor(starred)).apply();
+    }
+
+    /**
+     * 联网查一次 star 状态。只在三个时刻调：登录成功后、启动时（有 token）、
+     * 用户点「检查一下」。查失败不动旧值，避免网络抖动把已解锁的人锁回去。
+     */
+    void refreshStarStatus(final boolean notifyUser) {
+        final String stored = prefs.getString("gh_starred", "");
+        if (!StarGate.shouldRefresh(stored, ghLogin, ghToken)) {
+            if (notifyUser) toast(starUnlocked() ? "已解锁" : "还没检测到，先点一下 Star 吧");
+            return;
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                boolean starred;
+                try {
+                    starred = Http.isStarred(apiAuthedBase() + GH_STARRED, ghToken);
+                } catch (Exception e) {
+                    if (notifyUser) {
+                        final String msg = "检查失败：" + netErr(e);
+                        runOnUiThread(new Runnable() {
+                            public void run() { toast(msg); }
+                        });
+                    }
+                    return;   // 查询失败：保留原值
+                }
+                prefs.edit().putString("gh_starred", StarGate.valueFor(starred)).apply();
+                log("STAR", "star 状态 = " + starred);
+                if (notifyUser) {
+                    runOnUiThread(new Runnable() {
+                        public void run() { toast(starred ? "已解锁，谢谢支持！" : "还没检测到 Star"); }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    /** 一键 Star：在后台 PUT，成功后写本地并回调 onDone。 */
+    private void doStar(final Runnable onDone) {
+        if (ghToken == null) {
+            toast("请先登录 GitHub");
+            return;
+        }
+        toast("正在点 Star…");
+        new Thread(new Runnable() {
+            public void run() {
+                boolean ok;
+                String err = "";
+                try {
+                    ok = Http.setStar(apiAuthedBase() + GH_STARRED, ghToken, true);
+                } catch (Exception e) {
+                    ok = false;
+                    err = netErr(e);
+                }
+                final boolean fOk = ok;
+                final String fErr = err;
+                if (ok) prefs.edit().putString("gh_starred", StarGate.ON).apply();
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (fOk) {
+                            toast("已解锁，谢谢支持！");
+                            if (onDone != null) onDone.run();
+                        } else {
+                            toast(fErr.length() > 0 ? fErr : "没成功，稍后再试");
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /**
+     * 统一门禁：功能要解锁就放行，否则弹窗并返回 true（调用方直接 return）。
+     * feature 只用于文案，传功能名即可。
+     * 一天最多弹一次完整弹窗：当天已经弹过就只弹一句提示，免得反复打断。
+     */
+    boolean starGate(String feature, final Runnable onPass) {
+        if (starUnlocked()) return false;
+        starIntroDailyLimit(feature, onPass);
+        return true;
+    }
+
+    /**
+     * 解锁弹窗。复用 confirmAction 的视觉骨架（同样的圆角深色底），
+     * 但按钮要三个，所以这里自己搭一份。
+     * onUnlocked：用户解锁后要接回去做的事（直接进原功能）。
+     */
+    void showStarDialog(String feature, final Runnable onUnlocked) {
+        final String feat = (feature == null || feature.length() == 0) ? "" : feature;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(13), dp(12), dp(13), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF151515);
+        bg.setCornerRadius(dp(16));
+        box.setBackgroundDrawable(bg);
+
+        TextView t = new TextView(this);
+        t.setText(StarGate.TITLE);
+        t.setTextSize(m.subtitleSize);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t, wrap());
+
+        TextView intro = new TextView(this);
+        intro.setText(StarGate.INTRO);
+        intro.setTextSize(m.subtitleSize - 2f);
+        intro.setTextColor(C_TEXT);
+        intro.setGravity(Gravity.CENTER);
+        intro.setLineSpacing(dp(2), 1.25f);
+        intro.setPadding(dp(2), dp(6), dp(2), dp(2));
+        box.addView(intro, wrap());
+
+        // 只列功能名，不带长说明：圆屏上正文一长就看不全
+        TextView list = new TextView(this);
+        list.setText(StarGate.featureList());
+        list.setTextSize(m.subtitleSize - 2f);
+        list.setTextColor(C_SUB);
+        list.setLineSpacing(dp(2), 1.2f);
+        list.setPadding(dp(6), dp(6), dp(6), dp(6));
+        box.addView(list, wrap());
+
+        if (feat.length() > 0) {
+            TextView need = new TextView(this);
+            need.setText("这次要用的是「" + feat + "」");
+            need.setTextSize(m.subtitleSize - 2f);
+            need.setTextColor(0xFF4FC3F7);
+            need.setGravity(Gravity.CENTER);
+            need.setPadding(dp(2), dp(2), dp(2), dp(4));
+            box.addView(need, wrap());
+        }
+
+        // 主按钮：没登录 → 登录；登录了 → 一键 Star
+        final boolean logged = ghToken != null;
+        TextView main = new TextView(this);
+        main.setText(logged ? "⭐ 一键 Star" : "登录 GitHub");
+        main.setTextSize(m.backSize);
+        main.setTypeface(Typeface.DEFAULT_BOLD);
+        main.setGravity(Gravity.CENTER);
+        main.setTextColor(C_PRIMARY);
+        main.setPadding(dp(10), dp(11), dp(10), dp(11));
+        main.setBackgroundDrawable(pill(0xFF14384A));
+        LinearLayout.LayoutParams mlp = wrap();
+        mlp.topMargin = dp(6);
+        box.addView(main, mlp);
+
+        // 次按钮：已登录但状态未知 / 没点成功时用来重查
+        TextView check = new TextView(this);
+        check.setText("检查一下");
+        check.setTextSize(m.subtitleSize - 1f);
+        check.setGravity(Gravity.CENTER);
+        check.setTextColor(C_SUB);
+        check.setPadding(dp(10), dp(10), dp(10), dp(10));
+        check.setBackgroundDrawable(pill(C_PILL));
+        LinearLayout.LayoutParams clp = wrap();
+        clp.topMargin = dp(6);
+        if (logged) box.addView(check, clp);
+
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(m.subtitleSize - 2f);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setTextColor(C_SUB);
+        cancel.setPadding(dp(8), dp(9), dp(8), dp(2));
+        box.addView(cancel, wrap());
+
+        // 内容一长圆屏就放不下：整块包进滚动容器，跟更新弹窗一个做法
+        ScrollView sc = new ScrollView(this);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(box, wrap());
+        tuneDialogScroll(sc, box);
+
+        final AlertDialog d = new AlertDialog.Builder(this).setView(sc).create();
+
+        main.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                if (!logged) {
+                    // 去登录：登录成功后 afterLoginEnds 会查一次 star，回来再点就行
+                    try { d.dismiss(); } catch (Exception ignored) { }
+                    showScreen(S_PROFILE);
+                    toast("登录后回来点「一键 Star」");
+                    return;
+                }
+                try { d.dismiss(); } catch (Exception ignored) { }
+                // 再确认一次：代用户执行写操作，不能点一下就悄悄点 star
+                confirmAction("给 WSHZKnowledge 点 Star？", "点了立刻解锁上面这些功能，随时可撤销。",
+                        "确认 Star", C_PRIMARY, new Runnable() {
+                            public void run() {
+                                doStar(onUnlocked);
+                            }
+                        });
+            }
+        });
+        check.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                try { d.dismiss(); } catch (Exception ignored) { }
+                refreshStarStatus(true);   // 只在加载过时给 toast，这里 true
+                if (onUnlocked != null) {
+                    root.postDelayed(new Runnable() {
+                        public void run() {
+                            if (starUnlocked() && onUnlocked != null) onUnlocked.run();
+                        }
+                    }, 2500);
+                }
+            }
+        });
+        cancel.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                try { d.dismiss(); } catch (Exception ignored) { }
+            }
+        });
+        tuneDialogWindow(d);
+        d.show();
+        sizeDialog(d, 0.86f);
+    }
+
+    /**
+     * 每天最多提醒一次的门禁（只用于「首次进入提示」这一种打扰）。
+     * 功能入口被拦时照常弹窗，不受这里限制。
+     */
+    private void starIntroDailyLimit(final String feature, final Runnable onUnlocked) {
+        if (starUnlocked()) return;
+        int today = todayDay();
+        if (!StarGate.canRemindToday(prefs.getInt("star_intro_day", 0), today)) {
+            // 今天已经弹过一次：只给一句轻提示，不再整块弹窗打断
+            toast("这个功能要先点 Star 解锁，还差一步");
+            return;
+        }
+        prefs.edit().putInt("star_intro_day", today).apply();
+        showStarDialog(feature, onUnlocked);
+    }
+
+    /** 首次进软件（协议之后）提示一次：这些功能要先点 Star 才能用。 */
+    private void maybeStarIntro() {
+        if (starUnlocked()) return;
+        if (prefs.getBoolean("star_intro_shown", false)) return;
+        if (screen != S_SUBJECT) return;
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        prefs.edit().putBoolean("star_intro_shown", true).apply();
+        prefs.edit().putInt("star_intro_day", todayDay()).apply();
+        showStarDialog("", null);
     }
 
     /** 危险操作前先确认一次，避免手滑。 */

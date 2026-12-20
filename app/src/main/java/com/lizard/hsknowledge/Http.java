@@ -117,10 +117,69 @@ final class Http {
 
     /** 小文件下载（发音 10 KB、助记图 45 KB）：先写 .part，完整了再改名。 */
     static void downToFile(String url, File out) throws Exception {
+        downToFile(url, out, 8000, 15000);
+    }
+
+    /**
+     * star 状态查询：204 = 已 star，404 = 没 star。这两个是业务答案，不是错误，
+     * 所以不能走 getAuthed（它把 4xx 一律当异常抛）。其它码才抛。
+     */
+    static boolean isStarred(String url, String token) throws Exception {
+        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            cn.setRequestMethod("GET");
+            cn.setConnectTimeout(8000);
+            cn.setReadTimeout(12000);
+            cn.setRequestProperty("Accept", GITHUB_ACCEPT);
+            cn.setRequestProperty("User-Agent", UA);
+            if (token != null) cn.setRequestProperty("Authorization", "token " + token);
+            int code = cn.getResponseCode();
+            if (code == 204) return true;
+            if (code == 404) return false;
+            InputStream is = (code >= 400) ? cn.getErrorStream() : cn.getInputStream();
+            String s = is == null ? "" : readText(is);
+            if (code >= 400) throw new Exception("HTTP " + code + (s.length() > 0 ? " " + s : ""));
+            // 200 带 body 说明仓库存在但接口形态变了；保守当作未 star，别误放行
+            return false;
+        } finally {
+            cn.disconnect();
+        }
+    }
+
+    /**
+     * 一键 star（PUT）/ 取消 star（DELETE）。成功返回 204。
+     * 注意必须发一个空 body：不带 Content-Length 时部分网络栈会回 411。
+     */
+    static boolean setStar(String url, String token, boolean star) throws Exception {
+        HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            cn.setRequestMethod(star ? "PUT" : "DELETE");
+            cn.setConnectTimeout(10000);
+            cn.setReadTimeout(15000);
+            cn.setRequestProperty("Accept", GITHUB_ACCEPT);
+            cn.setRequestProperty("User-Agent", UA);
+            cn.setRequestProperty("Content-Length", "0");
+            if (token != null) cn.setRequestProperty("Authorization", "token " + token);
+            if (star) {
+                cn.setDoOutput(true);
+                cn.setFixedLengthStreamingMode(0);
+                cn.getOutputStream().close();
+            }
+            int code = cn.getResponseCode();
+            if (code == 204 || code == 200) return true;
+            InputStream is = (code >= 400) ? cn.getErrorStream() : cn.getInputStream();
+            String s = is == null ? "" : readText(is);
+            throw new Exception("HTTP " + code + (s.length() > 0 ? " " + s : ""));
+        } finally {
+            cn.disconnect();
+        }
+    }
+
+    static void downToFile(String url, File out, int connectMs, int readMs) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(15000);
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", UA);
             int code = c.getResponseCode();
