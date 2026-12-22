@@ -563,9 +563,11 @@ final class PtableScreen {
                     showChrome();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
-                    // 屏幕上的位移 → 内容坐标下的位移要除以 scale
-                    float dx = (ev.getX() - lastX) / scale;
-                    float dy = (ev.getY() - lastY) / scale;
+                    // 手指滑多少屏幕像素，表格就移动多少（pan 是屏幕量，在 scale 之前平移，
+                    // 不能除以 scale——除的话缩小后轻轻一滑跑很远、放大后又慢得推不动，
+                    // 用户 2026-12-22 反馈的正是这个）。
+                    float dx = ev.getX() - lastX;
+                    float dy = ev.getY() - lastY;
                     if (!dragging) {
                         float tx = ev.getX() - downX;
                         float ty = ev.getY() - downY;
