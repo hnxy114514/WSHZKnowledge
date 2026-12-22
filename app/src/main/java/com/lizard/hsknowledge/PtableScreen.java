@@ -156,6 +156,7 @@ final class PtableScreen {
         private ScaleGestureDetector scaleDet;
         private boolean scaling;
         private boolean scaledThisGesture;   // 本次手势里发生过缩放：抬手时不能再当点击
+        private boolean multiTouch;          // 双指手势还没结束（一根手指抬早了另一根还在）
         private float downX, downY;          // 按下位置（屏幕坐标，用于判断点击）
         private float lastX, lastY;          // 上一次移动位置
         private boolean dragging;
@@ -483,6 +484,35 @@ final class PtableScreen {
         public boolean onTouchEvent(MotionEvent ev) {
             // 双指缩放优先：先喂给 ScaleGestureDetector，它一接管就忽略平移 / 点击
             scaleDet.onTouchEvent(ev);
+            // 双指手势还没结束（抬起一根手指、另一根还在）：剩下的手指不能当平移也不能当点击。
+            // 安卓在 ACTION_POINTER_UP 时 getPointerCount() 已经是 1，所以这个判断必须在
+            // 「只剩一指」的状态下继续成立，否则下面拿旧的 lastX/lastY 算位移会跳一下
+            // （用户 2026-12-22 报的「先抬一边手指就闪一下」）。
+            if (ev.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+                multiTouch = true;
+                dragging = false;
+                int idx = ev.getActionIndex();
+                int keep = (idx == 0) ? 1 : 0;      // 剩下的那根手指
+                if (keep < ev.getPointerCount()) {
+                    lastX = ev.getX(keep);
+                    lastY = ev.getY(keep);
+                }
+                scheduleChromeHide();
+                return true;
+            }
+            if (multiTouch) {
+                // 双指手势的尾巴：等最后一根手指抬起才结束，期间一律不算拖动/点击
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                    multiTouch = false;
+                    scaledThisGesture = false;
+                    scheduleChromeHide();
+                } else if (ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    multiTouch = false;
+                    scaledThisGesture = false;
+                    scheduleChromeHide();
+                }
+                return true;
+            }
             if (scaling || ev.getPointerCount() > 1) {
                 // 双指期间不算拖动、不算轻点；抬手后也不会误弹详情
                 dragging = false;
@@ -499,6 +529,7 @@ final class PtableScreen {
                     lastY = downY;
                     dragging = false;
                     scaledThisGesture = false;
+                    multiTouch = false;
                     showChrome();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
@@ -532,11 +563,13 @@ final class PtableScreen {
                     }
                     dragging = false;
                     scaledThisGesture = false;
+                    multiTouch = false;
                     scheduleChromeHide();
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
                     scaledThisGesture = false;
+                    multiTouch = false;
                     scheduleChromeHide();
                     return true;
                 default:

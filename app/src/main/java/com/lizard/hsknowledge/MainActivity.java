@@ -6922,6 +6922,10 @@ public class MainActivity extends Activity {
         private ScaleGestureDetector scaleDet;
         private GestureDetector gestureDet;
         private boolean inited = false;
+        /** 本次手势里出现过双指：直到所有手指都抬起，都不再响应 onScroll。
+         *  安卓的 GestureDetector 在双指抬起一根后，会用「按下时的起点」和「最后的位置」
+         *  算一次跨整个手势的 onScroll，把图片猛拉一下（用户 2026-12-22 报的闪一下）。 */
+        private boolean twoFinger;
 
         ZoomPanView(Context c) {
             super(c);
@@ -6946,7 +6950,7 @@ public class MainActivity extends Activity {
                 public boolean onDown(MotionEvent e) { return true; }
                 @Override
                 public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                    if (scaleDet.isInProgress()) return false;   // 双指缩放时不平移
+                    if (scaleDet.isInProgress() || twoFinger) return false;   // 双指缩放/双指抬起尾巴：不平移
                     matrix.postTranslate(-dx, -dy);
                     clamp();
                     setImageMatrix(matrix);
@@ -6978,6 +6982,10 @@ public class MainActivity extends Activity {
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
             scaleDet.onTouchEvent(ev);
+            int act = ev.getActionMasked();
+            // 记下「这次手势出现过双指」：从第二根手指按下，到最后一根手指抬起为止
+            if (act == MotionEvent.ACTION_POINTER_DOWN || ev.getPointerCount() > 1) twoFinger = true;
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) twoFinger = false;
             gestureDet.onTouchEvent(ev);
             return true;
         }
