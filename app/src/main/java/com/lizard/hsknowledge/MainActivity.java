@@ -7445,6 +7445,14 @@ public class MainActivity extends Activity {
 
     private static String readArg(String s, int pos, int[] used) {
         int n = s.length();
+        // 跳过空白（2026-12-22）：\frac{a} {\sqrt{2}} 这种写法，空格不能被当成第二个参数，
+        // 否则分母成了空格，真正的 {\sqrt{2}} 落到分式外当普通文本、花括号原样显示
+        // （问 AI 界面里嵌套分式渲染异常的根因）。
+        while (pos < n) {
+            char ws = s.charAt(pos);
+            if (ws == ' ' || ws == '\n' || ws == '\t' || ws == '\r') pos++;
+            else break;
+        }
         if (pos >= n) { used[0] = pos; return ""; }
         if (s.charAt(pos) == '{') {
             int depth = 0, i = pos;
@@ -7709,6 +7717,15 @@ public class MainActivity extends Activity {
             return x;
         }
 
+        /** type 10：上下标对（同一基底的 ^ 和 _ 紧挨着，如 C_6^2、_{Z}^{A}X）：
+         *  两个脚本水平居中到同一个中心（用户 2026-12-22 选了「全对齐」）。kids: [上标, 下标]。 */
+        static Inl supSub(String sup, String sub) {
+            Inl x = new Inl(10);
+            x.kids.add(Inl.script(1, sup));
+            x.kids.add(Inl.script(2, sub));
+            return x;
+        }
+
         /** 把列表包成一个组；空列表给空文本，单元素直接返回。 */
         static Inl group(List<Inl> list) {
             if (list.isEmpty()) return Inl.txt("");
@@ -7774,6 +7791,11 @@ public class MainActivity extends Activity {
                 i = e + 1;
             } else if (c == '^' || c == '_') {
                 int j = i + 1;
+                while (j < n) {
+                    char ws = s.charAt(j);
+                    if (ws == ' ' || ws == '\n' || ws == '\t' || ws == '\r') j++;
+                    else break;
+                }
                 if (j >= n) { buf.append(c); i++; continue; }
                 String arg;
                 int next;
@@ -7966,6 +7988,17 @@ public class MainActivity extends Activity {
             float w = size * (ARROW_W + ARROW_PAD * 2f);
             return new float[]{w, size * 0.42f, size * 0.16f};
         }
+        if (grp.type == 10) {
+            // 上下标对：宽度取两者最大，高取上标的上扩 + 下标的下扩（各自只扩一次）
+            float s2 = size * SUB_SCALE;
+            p.setTextSize(s2);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            float up = Math.max(1f, -fm.ascent), dn = Math.max(1f, fm.descent);
+            Inl sup = grp.kids.get(0), sub = grp.kids.get(1);
+            float sw = p.measureText(sup.s), bw = p.measureText(sub.s);
+            float shiftUp = size * 0.34f, shiftDn = size * 0.20f;
+            return new float[]{Math.max(sw, bw), up + shiftUp, dn + shiftDn};
+        }
         float w = 0f, asc = 1f, desc = 1f;
         for (Inl k : grp.kids) {
             float[] m = measList(k, p, size);
@@ -8156,6 +8189,20 @@ public class MainActivity extends Activity {
             }
             p.setStyle(oldStyle);
             p.setStrokeCap(oldCap);
+        } else if (t.type == 10) {
+            // 上下标对：两者水平居中到同一中心（同一基底的 ^ 和 _ 紧挨着）
+            float s2 = size * SUB_SCALE;
+            Inl sup = t.kids.get(0), sub = t.kids.get(1);
+            p.setTextSize(s2);
+            float sw = p.measureText(sup.s), bw = p.measureText(sub.s);
+            float w = Math.max(sw, bw);
+            float cx = x + w / 2f;
+            p.setColor(color);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setStyle(Paint.Style.FILL);
+            c.drawText(sup.s, cx, base - size * 0.34f, p);
+            c.drawText(sub.s, cx, base + size * 0.20f, p);
+            p.setTextAlign(Paint.Align.LEFT);
         } else {
             drawList(c, p, t, x, base, size, color);
         }
@@ -8486,7 +8533,8 @@ public class MainActivity extends Activity {
     /** 把 EquationParser 的 token 转成 Span；块内容仍交给 parseInl 画分数/根号。 */
     private void renderToks(SpannableStringBuilder ssb, java.util.List<EquationParser.Tok> toks,
                             boolean hl) {
-        for (EquationParser.Tok t : toks) {
+        for (int ti = 0; ti < toks.size(); ti++) {
+            EquationParser.Tok t = toks.get(ti);
             if (t.kind == EquationParser.TEXT) {
                 ssb.append(t.text);
             } else if (t.kind == EquationParser.CODE) {
@@ -8512,6 +8560,24 @@ public class MainActivity extends Activity {
                 ssb.setSpan(new InlineSpan(root, t.script, hl), st, ssb.length(),
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
+                // 上下标对齐（2026-12-22，用户选「全对齐」）：紧挨着的一对 SUP+SUB（或 SUB+SUP）
+                // 合成一个自绘块，两个脚本水平居中到同一中心。原来分开挂 SuperscriptSpan /
+                // SubscriptSpan 按字符顺序左右排，C_6^2 的 6 和 2 就错开了。
+                if ((t.kind == EquationParser.SUP || t.kind == EquationParser.SUB)
+                        && ti + 1 < toks.size()) {
+                    EquationParser.Tok nx = toks.get(ti + 1);
+                    if ((t.kind == EquationParser.SUP && nx.kind == EquationParser.SUB)
+                            || (t.kind == EquationParser.SUB && nx.kind == EquationParser.SUP)) {
+                        String sup = t.kind == EquationParser.SUP ? t.text : nx.text;
+                        String sub = t.kind == EquationParser.SUB ? t.text : nx.text;
+                        int st = ssb.length();
+                        ssb.append('\u200B');
+                        ssb.setSpan(new InlineSpan(Inl.supSub(sup, sub), 0, hl), st, ssb.length(),
+                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        ti++;   // 跳过下一个 token（for 循环还会 +1）
+                        continue;
+                    }
+                }
                 int st = ssb.length();
                 ssb.append(t.text);
                 if (t.kind == EquationParser.SUP) {

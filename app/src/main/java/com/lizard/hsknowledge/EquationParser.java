@@ -115,6 +115,13 @@ final class EquationParser {
             if ((c == '^' || c == '_') && i + 1 < n) {
                 boolean sup = (c == '^');
                 int j = i + 1;
+                // 跳过 ^ / _ 后的空白（C_6 ^{2} 这种写法）：否则把空格当参数
+                while (j < n) {
+                    char ws = s.charAt(j);
+                    if (ws == ' ' || ws == '\n' || ws == '\t' || ws == '\r') j++;
+                    else break;
+                }
+                if (j >= n) { buf.append(c); i++; continue; }
                 String inner;
                 int next;
                 if (s.charAt(j) == '{') {

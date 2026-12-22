@@ -154,11 +154,13 @@ final class PtableScreen {
         private float scale = 1f;
         private boolean scaledThisGesture;   // 本次手势里发生过缩放：抬手时不能再当点击
         private boolean multiTouch;          // 双指手势还没结束（一根手指抬早了另一根还在）
-        // 自己按两指距离判断缩放，不用 ScaleGestureDetector：
-        // 系统的 config_minScalingSpan 默认 27mm，手表屏幕才 ~40mm，手指并拢时
-        // 根本够不到这个门槛（反馈 #76：要拉开到一定距离才被认为是缩放）。
-        private float lastSpan = 0f;         // 上次两指距离
-        private boolean zooming = false;
+        // 自己按两指距离判断缩放（不用 ScaleGestureDetector：它的 config_minScalingSpan 默认 27mm，
+        // 手表屏才 ~40mm 够不到，反馈 #76）。但门槛还是要的——按屏幕短边算：
+        // 手机 ~400dp → 108dp、手表 ~180dp → 49dp，大小屏都够得到又防抖。
+        private float minSpan = 0f;          // 进入缩放需要两指距离达到多少（屏幕短边 × 0.27）
+        private float spanStart = 0f;        // 本次缩放开始时的两指距离
+        private float scaleStart = 1f;       // 本次缩放开始时的倍率
+        private boolean zooming = false;     // 已过门槛、进入缩放中
         private float downX, downY;          // 按下位置（屏幕坐标，用于判断点击）
         private float lastX, lastY;          // 上一次移动位置
         private boolean dragging;
@@ -171,6 +173,9 @@ final class PtableScreen {
             super(activity);
             this.a = activity;
             touchSlop = ViewConfiguration.get(activity).getScaledTouchSlop();
+            // 缩放门槛按屏幕短边算（27mm ≈ 短边 0.27）：手机和手表都够得到、都防抖
+            android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+            minSpan = Math.min(dm.widthPixels, dm.heightPixels) * 0.27f;
             txt.setColor(a.C_TEXT);
             txt.setTextAlign(Paint.Align.CENTER);
             small.setColor(a.C_SUB);
@@ -199,31 +204,44 @@ final class PtableScreen {
         }
 
         /**
-         * 双指缩放：自己按两指距离变化算倍率（不设 27mm 门槛，手指多近都能缩）。
+         * 双指缩放：两指距离要先达到 minSpan 才「进入缩放」（门槛按屏幕短边算，
+         * 大屏小屏都够得到）；进入后倍率按「相对起点」算——
+         * scale = scaleStart × (span / spanStart)，不逐帧累乘（累乘在手机上会被放大成跳变）。
          * 锚点是两指中点，该点下面的内容不动。
          */
         private void zoomBy(MotionEvent ev) {
             float span = spanOf(ev);
             if (span <= 0f) return;
-            if (lastSpan > 0f) {
-                float f = span / lastSpan;
-                float ns = scale * f;
-                if (ns < MIN_SCALE || ns > MAX_SCALE) {
-                    ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, ns));
-                }
-                if (ns != scale) {
-                    float fx = focusXOf(ev), fy = focusYOf(ev);
-                    float cx = (fx - panX) / scale;
-                    float cy = (fy - panY) / scale;
-                    scale = ns;
-                    panX = fx - cx * scale;
-                    panY = fy - cy * scale;
-                    clampPan();
-                    invalidate();
-                    scaledThisGesture = true;
-                }
+            if (!zooming) {
+                if (span < minSpan) return;     // 没到门槛：只算按住，不缩放
+                zooming = true;
+                spanStart = span;
+                scaleStart = scale;
+                return;
             }
-            lastSpan = span;
+            if (spanStart <= 0f) return;
+            float ns = scaleStart * (span / spanStart);
+            if (ns < MIN_SCALE || ns > MAX_SCALE) {
+                ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, ns));
+            }
+            if (ns != scale) {
+                float fx = focusXOf(ev), fy = focusYOf(ev);
+                float cx = (fx - panX) / scale;
+                float cy = (fy - panY) / scale;
+                scale = ns;
+                panX = fx - cx * scale;
+                panY = fy - cy * scale;
+                clampPan();
+                invalidate();
+                scaledThisGesture = true;
+            }
+        }
+
+        /** 清掉本次缩放的起点状态（新双指手势开始 / 手势结束时都要清）。 */
+        private void resetZoom() {
+            zooming = false;
+            spanStart = 0f;
+            scaleStart = 1f;
         }
 
         void setChrome(View v, Handler h, Runnable hide) {
@@ -494,24 +512,15 @@ final class PtableScreen {
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
             int action = ev.getActionMasked();
-            // 双指：自己按两指距离缩放（不走 ScaleGestureDetector 的 27mm 门槛，见反馈 #76）
-            if (ev.getPointerCount() > 1) {
-                if (action == MotionEvent.ACTION_POINTER_DOWN) {
-                    lastSpan = spanOf(ev);       // 第二根手指按下：记下初始距离
-                    dragging = false;
-                } else if (action == MotionEvent.ACTION_MOVE) {
-                    zoomBy(ev);
-                }
-                return true;
-            }
-            // 双指手势还没结束（抬起一根手指、另一根还在）：剩下的手指不能当平移也不能当点击。
-            // 安卓在 ACTION_POINTER_UP 时 getPointerCount() 已经是 1，所以这个判断必须在
-            // 「只剩一指」的状态下继续成立，否则下面拿旧的 lastX/lastY 算位移会跳一下
-            // （用户 2026-12-22 报的「先抬一边手指就闪一下」）。
+            // **先**处理 ACTION_POINTER_UP：安卓在这个事件里 getPointerCount() 仍然是 2
+            // （事件还带着正在离开的那根手指），所以如果先判「pointerCount > 1」会把它当双指，
+            // 下一帧 ACTION_MOVE 用「离开的手指」算 span → 距离突变 → 画面猛跳一下
+            // （用户 2026-12-22 报的「抬一只手指会突然位移」就是这里没修对）。
             if (action == MotionEvent.ACTION_POINTER_UP) {
                 multiTouch = true;
                 dragging = false;
-                lastSpan = 0f;
+                zooming = false;
+                spanStart = 0f;
                 int idx = ev.getActionIndex();
                 int keep = (idx == 0) ? 1 : 0;      // 剩下的那根手指
                 if (keep < ev.getPointerCount()) {
@@ -521,12 +530,22 @@ final class PtableScreen {
                 scheduleChromeHide();
                 return true;
             }
+            // 双指：自己按两指距离缩放（门槛 minSpan 按屏幕短边算，见反馈 #76）
+            if (ev.getPointerCount() > 1) {
+                if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                    resetZoom();             // 第二根手指按下：清掉上一次缩放的状态
+                    dragging = false;
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    zoomBy(ev);
+                }
+                return true;
+            }
+            // 双指手势的尾巴：抬起一根、另一根还在——等最后一根手指抬起前不算拖动/点击
             if (multiTouch) {
-                // 双指手势的尾巴：等最后一根手指抬起才结束，期间一律不算拖动/点击
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     multiTouch = false;
                     scaledThisGesture = false;
-                    lastSpan = 0f;
+                    resetZoom();
                     scheduleChromeHide();
                 }
                 return true;
@@ -540,6 +559,7 @@ final class PtableScreen {
                     dragging = false;
                     scaledThisGesture = false;
                     multiTouch = false;
+                    resetZoom();
                     showChrome();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
