@@ -22,6 +22,9 @@ final class FormulaWrap {
     static final int MODE_INLINE = 1;
 
     private static final char NBSP = '\u00A0';
+    /** WORD JOINER：零宽、禁止在它两侧断行（U+2060）。公式片段内部插它，TextView 就不会
+     *  在 \frac 的花括号之间、x_{i} 的括号中间把公式断成两截。 */
+    private static final char WJ = '\u2060';
 
     /** 紧跟数字后面、应当与之粘在一起的常见单位。小写比较。 */
     private static final String[] UNITS = {
@@ -75,7 +78,9 @@ final class FormulaWrap {
                         j++;
                     }
                 }
-                String whole = src.substring(i, j);
+                // MODE_INLINE 下，命令连同它的参数是一段公式：内部插 WORD JOINER 防止
+                // TextView 在 \frac{a}{b} 的花括号之间断开（知识点正文里「公式被换行截断」）。
+                String whole = (mode == MODE_INLINE) ? keepInline(src.substring(i, j)) : src.substring(i, j);
                 if (op) {
                     trimTrailingSpace(sb);
                     if (sb.length() > 0) sb.append(NBSP);
@@ -87,6 +92,8 @@ final class FormulaWrap {
                 } else {
                     sb.append(whole);
                 }
+                // 紧跟其后、属同一公式的上下标组也一起保护：x_{i} p_{i}、^{2} 等
+                j = keepScriptGroups(src, j, sb, mode);
                 i = j;
                 continue;
             }
@@ -121,6 +128,59 @@ final class FormulaWrap {
             i++;
         }
         return sb.toString();
+    }
+
+    /**
+     * 把一段公式（命令 + 参数）的字符之间插 WORD JOINER：公式内部不允许断行。
+     * 同时把普通空格换成 NBSP（空格本来就是可以断的，这里不能）。
+     * **命令名本身（\ 后的连续字母）之间不能插**：WJ 会把 latexToText 的命令名扫描截断
+     * （\frac 变成 \f + 残字）。参数内容（花括号里的）可以插。
+     */
+    private static String keepInline(String s) {
+        if (s == null || s.length() == 0) return "";
+        StringBuilder b = new StringBuilder(s.length() * 2);
+        int i = 0, n = s.length();
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                int j = i + 1;
+                while (j < n && Character.isLetter(s.charAt(j))) j++;
+                b.append(s, i, j);              // 命令名原样，不插 WJ
+                i = j;
+                continue;
+            }
+            b.append(c == ' ' ? NBSP : c);
+            // 下一个不是命令名的一部分 → 插入 WJ
+            if (i + 1 < n && s.charAt(i + 1) != '\\') b.append(WJ);
+            i++;
+        }
+        return b.toString();
+    }
+
+    /**
+     * 从 j 开始，把紧跟着的 `_{...}` / `^{...}` 上下标组整体接上（内部空格换 NBSP），
+     * 返回新的位置。这些是公式的一部分，中间不能被 TextView 断开。
+     */
+    private static int keepScriptGroups(String src, int j, StringBuilder sb, int mode) {
+        while (j + 1 < src.length()
+                && (src.charAt(j) == '_' || src.charAt(j) == '^')
+                && src.charAt(j + 1) == '{') {
+            int d = 0, k = j;
+            while (k < src.length()) {
+                char cc = src.charAt(k);
+                if (cc == '{') d++;
+                else if (cc == '}') { d--; if (d == 0) { k++; break; } }
+                k++;
+            }
+            String grp = src.substring(j, k);
+            if (mode == MODE_INLINE) {
+                sb.append(keepInline(grp));        // 上下标组同样不许断开
+            } else {
+                sb.append(grp);
+            }
+            j = k;
+        }
+        return j;
     }
 
     /** 末尾若是数字或小数点（含上标闭合），判断后一个词是不是单位，是就不让断。 */

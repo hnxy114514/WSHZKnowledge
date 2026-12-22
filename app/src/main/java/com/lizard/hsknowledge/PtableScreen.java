@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
@@ -153,10 +152,13 @@ final class PtableScreen {
         // 双指缩放（2026-12-22 用户要）：scale 是倍率，1 = 默认大小。
         // 缩放时以两指中点为锚，该点下面的内容不动。
         private float scale = 1f;
-        private ScaleGestureDetector scaleDet;
-        private boolean scaling;
         private boolean scaledThisGesture;   // 本次手势里发生过缩放：抬手时不能再当点击
         private boolean multiTouch;          // 双指手势还没结束（一根手指抬早了另一根还在）
+        // 自己按两指距离判断缩放，不用 ScaleGestureDetector：
+        // 系统的 config_minScalingSpan 默认 27mm，手表屏幕才 ~40mm，手指并拢时
+        // 根本够不到这个门槛（反馈 #76：要拉开到一定距离才被认为是缩放）。
+        private float lastSpan = 0f;         // 上次两指距离
+        private boolean zooming = false;
         private float downX, downY;          // 按下位置（屏幕坐标，用于判断点击）
         private float lastX, lastY;          // 上一次移动位置
         private boolean dragging;
@@ -177,42 +179,51 @@ final class PtableScreen {
             box.setStyle(Paint.Style.FILL);
             setBackgroundColor(0x00000000);
             setElements(elements);
-            scaleDet = new ScaleGestureDetector(activity,
-                    new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                        @Override
-                        public boolean onScale(ScaleGestureDetector d) {
-                            float f = d.getScaleFactor();
-                            float ns = scale * f;
-                            if (ns < MIN_SCALE || ns > MAX_SCALE) {
-                                ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, ns));
-                            }
-                            if (ns == scale) return true;
-                            // 两指中点下面的内容保持不动：缩放前该点的内容坐标 =
-                            // (focus - pan - 内容原点) / scale，缩放后让同一内容仍落在 focus
-                            float fx = d.getFocusX(), fy = d.getFocusY();
-                            float cx = (fx - panX) / scale;    // 内容坐标（含内容原点偏移）
-                            float cy = (fy - panY) / scale;
-                            scale = ns;
-                            panX = fx - cx * scale;
-                            panY = fy - cy * scale;
-                            clampPan();
-                            invalidate();
-                            return true;
-                        }
+        }
 
-                        @Override
-                        public boolean onScaleBegin(ScaleGestureDetector d) {
-                            scaling = true;
-                            dragging = false;   // 双指期间不许平移，也不许当点击
-                            return true;
-                        }
+        /** 两指之间的直线距离（屏幕坐标）。 */
+        private static float spanOf(MotionEvent ev) {
+            if (ev.getPointerCount() < 2) return 0f;
+            float dx = ev.getX(0) - ev.getX(1);
+            float dy = ev.getY(0) - ev.getY(1);
+            return (float) Math.sqrt(dx * dx + dy * dy);
+        }
 
-                        @Override
-                        public void onScaleEnd(ScaleGestureDetector d) {
-                            scaling = false;
-                            scaledThisGesture = true;
-                        }
-                    });
+        /** 两指中点的屏幕坐标（focus）。 */
+        private static float focusXOf(MotionEvent ev) {
+            return (ev.getX(0) + ev.getX(1)) / 2f;
+        }
+
+        private static float focusYOf(MotionEvent ev) {
+            return (ev.getY(0) + ev.getY(1)) / 2f;
+        }
+
+        /**
+         * 双指缩放：自己按两指距离变化算倍率（不设 27mm 门槛，手指多近都能缩）。
+         * 锚点是两指中点，该点下面的内容不动。
+         */
+        private void zoomBy(MotionEvent ev) {
+            float span = spanOf(ev);
+            if (span <= 0f) return;
+            if (lastSpan > 0f) {
+                float f = span / lastSpan;
+                float ns = scale * f;
+                if (ns < MIN_SCALE || ns > MAX_SCALE) {
+                    ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, ns));
+                }
+                if (ns != scale) {
+                    float fx = focusXOf(ev), fy = focusYOf(ev);
+                    float cx = (fx - panX) / scale;
+                    float cy = (fy - panY) / scale;
+                    scale = ns;
+                    panX = fx - cx * scale;
+                    panY = fy - cy * scale;
+                    clampPan();
+                    invalidate();
+                    scaledThisGesture = true;
+                }
+            }
+            lastSpan = span;
         }
 
         void setChrome(View v, Handler h, Runnable hide) {
@@ -482,15 +493,25 @@ final class PtableScreen {
          */
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            // 双指缩放优先：先喂给 ScaleGestureDetector，它一接管就忽略平移 / 点击
-            scaleDet.onTouchEvent(ev);
+            int action = ev.getActionMasked();
+            // 双指：自己按两指距离缩放（不走 ScaleGestureDetector 的 27mm 门槛，见反馈 #76）
+            if (ev.getPointerCount() > 1) {
+                if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                    lastSpan = spanOf(ev);       // 第二根手指按下：记下初始距离
+                    dragging = false;
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    zoomBy(ev);
+                }
+                return true;
+            }
             // 双指手势还没结束（抬起一根手指、另一根还在）：剩下的手指不能当平移也不能当点击。
             // 安卓在 ACTION_POINTER_UP 时 getPointerCount() 已经是 1，所以这个判断必须在
             // 「只剩一指」的状态下继续成立，否则下面拿旧的 lastX/lastY 算位移会跳一下
             // （用户 2026-12-22 报的「先抬一边手指就闪一下」）。
-            if (ev.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+            if (action == MotionEvent.ACTION_POINTER_UP) {
                 multiTouch = true;
                 dragging = false;
+                lastSpan = 0f;
                 int idx = ev.getActionIndex();
                 int keep = (idx == 0) ? 1 : 0;      // 剩下的那根手指
                 if (keep < ev.getPointerCount()) {
@@ -502,26 +523,15 @@ final class PtableScreen {
             }
             if (multiTouch) {
                 // 双指手势的尾巴：等最后一根手指抬起才结束，期间一律不算拖动/点击
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     multiTouch = false;
                     scaledThisGesture = false;
-                    scheduleChromeHide();
-                } else if (ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    multiTouch = false;
-                    scaledThisGesture = false;
+                    lastSpan = 0f;
                     scheduleChromeHide();
                 }
                 return true;
             }
-            if (scaling || ev.getPointerCount() > 1) {
-                // 双指期间不算拖动、不算轻点；抬手后也不会误弹详情
-                dragging = false;
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                    scheduleChromeHide();
-                }
-                return true;
-            }
-            switch (ev.getActionMasked()) {
+            switch (action) {
                 case MotionEvent.ACTION_DOWN:
                     downX = ev.getX();
                     downY = ev.getY();

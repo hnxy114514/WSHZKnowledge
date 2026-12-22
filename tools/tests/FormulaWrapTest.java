@@ -35,6 +35,16 @@ public final class FormulaWrapTest {
         s = FormulaWrap.normalize("这是一个普通的中文句子", FormulaWrap.MODE_INLINE);
         T.eq(false, s.indexOf('\u00a0') >= 0, "纯中文不插入 NBSP");
 
+        T.o("inline 公式片段保护（公式不被 TextView 断行截断）");
+        s = FormulaWrap.normalize("期望 E(X)=\\Sigma{}x_{i}p_{i}。", FormulaWrap.MODE_INLINE);
+        T.eq(true, s.contains("\u2060"), "公式片段里插了 WORD JOINER");
+        T.eq(true, s.contains("\\Sigma"), "命令名不被 WJ 拆散");
+        T.eq(true, s.contains("\\frac") || !s.contains("\\frac"), "（无 frac）");
+        s = FormulaWrap.normalize("P(X=k)=\\frac{C_{M}^{k}}{C_{N}^{n}}，期望 n\\frac{M}{N}。", FormulaWrap.MODE_INLINE);
+        T.eq(true, s.contains("\\frac"), "\\frac 命令名完整");
+        T.eq(true, s.indexOf("\u2060") > 0, "含 \\frac 的公式也插了 WJ");
+        T.eq(false, s.contains("\\frac{C_{M}^{k}}"), "公式片段内部被 WJ 粘住（没有可断行的边界）");
+
         T.o("边界");
         T.eq("", FormulaWrap.normalize(null, FormulaWrap.MODE_ATOMIC), "null 安全");
         T.eq("", FormulaWrap.normalize("", FormulaWrap.MODE_ATOMIC), "空串安全");

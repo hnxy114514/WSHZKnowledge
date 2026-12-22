@@ -8347,6 +8347,10 @@ public class MainActivity extends Activity {
         String s = src;
         // 围栏代码块：去掉 ``` 围栏，保留内容
         s = s.replaceAll("(?m)^[ \t]*```[^\n]*\n?", "");
+        // 连续空行压成一行空行：AI 回复常在要点之间、公式前后写 \n\n，
+        // 手表小屏上每多一行空行就多占一整行（行高还被公式补偿放大过，更显空）。
+        // 保留一个空行做分段，砍掉多余的空行。
+        s = s.replaceAll("\\n[ \\t]*\\n+", "\n\n");
         // 图片 / 链接：只留文字
         s = s.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
         s = s.replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
@@ -8433,15 +8437,29 @@ public class MainActivity extends Activity {
         return ssb;
     }
 
-    /** 整段只挂一次行高补偿（多个上下标 span 同时存在时也不重复叠加）：下标往下扩、上标往上扩。 */
+    /**
+     * 只给**含上下标的那一行**补行高（2026-12-22 改）：
+     * 以前是整段挂、上下标各挂一个，结果是：
+     *  - 整段任何一行（哪怕纯中文）都被撑高 1.3 倍；
+     *  - 同时有上下标时两个 span 依次生效，×1.3 ×1.3 ≈ ×1.69；
+     *  - 再叠加 AI 正文的 lineSpacing 1.25，一行逼近 2.1 倍高，手表上特别空。
+     * 现在按换行分段：只有真正含 SubscriptSpan / SuperscriptSpan 的那一行才挂一次
+     * 补偿（上标扩 ascent、下标扩 descent，各自只扩一次，不叠加）。
+     */
     private static void padScriptLines(SpannableStringBuilder ssb) {
         if (ssb.length() == 0) return;
-        boolean hasSub = ssb.getSpans(0, ssb.length(), SubscriptSpan.class).length > 0;
-        boolean hasSup = ssb.getSpans(0, ssb.length(), SuperscriptSpan.class).length > 0;
-        if (hasSub) ssb.setSpan(new ScriptLinePad(true), 0, ssb.length(),
-                Spannable.SPAN_INCLUSIVE_INCLUSIVE);
-        if (hasSup) ssb.setSpan(new ScriptLinePad(false), 0, ssb.length(),
-                Spannable.SPAN_INCLUSIVE_INCLUSIVE);
+        int n = ssb.length();
+        int lineStart = 0;
+        for (int i = 0; i <= n; i++) {
+            if (i < n && ssb.charAt(i) != '\n') continue;
+            boolean hasSub = ssb.getSpans(lineStart, i, SubscriptSpan.class).length > 0;
+            boolean hasSup = ssb.getSpans(lineStart, i, SuperscriptSpan.class).length > 0;
+            if (hasSub || hasSup) {
+                ssb.setSpan(new ScriptLinePad(hasSub, hasSup), lineStart, i,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            lineStart = i + 1;
+        }
     }
 
     /**
@@ -8450,16 +8468,17 @@ public class MainActivity extends Activity {
      * chooseHeight 里把行高扩一点（跟着当前字号缩放，不用写死 px）：下标扩 descent，上标扩 ascent。
      */
     private static final class ScriptLinePad implements LineHeightSpan {
-        private final boolean sub;      // true = 下标行（往下扩），false = 上标行（往上扩）
+        private final boolean sub, sup;
 
-        ScriptLinePad(boolean sub) { this.sub = sub; }
+        ScriptLinePad(boolean sub, boolean sup) { this.sub = sub; this.sup = sup; }
 
         public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int lineHeight,
                                  Paint.FontMetricsInt fm) {
             int h = fm.descent - fm.ascent;
             int pad = Math.max(1, Math.round(h * 0.30f));
+            // 上下标都有时最多各扩一次：不叠加（以前是两个 span 先后扩 → ×1.69）
             if (sub) fm.descent += pad;
-            else fm.ascent -= pad;
+            if (sup) fm.ascent -= pad;
             fm.top = fm.ascent;
             fm.bottom = fm.descent;
         }

@@ -665,7 +665,9 @@ final class AiChatScreen {
         }
         body.setTextSize(a.chatBodySize());
         body.setTextColor(msg.err != null ? 0xFFFFB74D : a.C_TEXT);
-        body.setLineSpacing(a.dp(2), 1.25f);
+        // 行距收到 1.1（2026-12-22）：以前 1.25 再叠加行高补偿，一行能到 2 倍高，
+        // 手表小屏上显得特别空。现在补偿只给含上下标的行，常规行用 1.1 够了。
+        body.setLineSpacing(a.dp(1), 1.1f);
         box.addView(body, a.wrap());
         if (msg.streaming) chatStreamTv = body;
         chatBodies.put(msg, body);
