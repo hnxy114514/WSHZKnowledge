@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
@@ -132,6 +133,9 @@ final class PtableScreen {
      * 手指怎么拖表格就怎么动（x、y 同时算），手指就是移动的窗口。
      */
     private static final class PtableGrid extends View {
+        /** 缩放范围：1 = 默认大小（整张表基本放得下）；放大到 3 倍看单个元素，缩小到 0.5 看全表。 */
+        private static final float MIN_SCALE = 0.5f;
+        private static final float MAX_SCALE = 3f;
         private final MainActivity a;
         private List<PtableData.Element> els;
         private final Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -146,6 +150,12 @@ final class PtableScreen {
         private final boolean[][] occupied = new boolean[10][PtableData.COLS];
         private String[] groupLabels;       // 顶部 18 个族号
         private float panX, panY;            // 表格左上角相对视口的偏移（≤0）
+        // 双指缩放（2026-12-22 用户要）：scale 是倍率，1 = 默认大小。
+        // 缩放时以两指中点为锚，该点下面的内容不动。
+        private float scale = 1f;
+        private ScaleGestureDetector scaleDet;
+        private boolean scaling;
+        private boolean scaledThisGesture;   // 本次手势里发生过缩放：抬手时不能再当点击
         private float downX, downY;          // 按下位置（屏幕坐标，用于判断点击）
         private float lastX, lastY;          // 上一次移动位置
         private boolean dragging;
@@ -166,6 +176,42 @@ final class PtableScreen {
             box.setStyle(Paint.Style.FILL);
             setBackgroundColor(0x00000000);
             setElements(elements);
+            scaleDet = new ScaleGestureDetector(activity,
+                    new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        @Override
+                        public boolean onScale(ScaleGestureDetector d) {
+                            float f = d.getScaleFactor();
+                            float ns = scale * f;
+                            if (ns < MIN_SCALE || ns > MAX_SCALE) {
+                                ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, ns));
+                            }
+                            if (ns == scale) return true;
+                            // 两指中点下面的内容保持不动：缩放前该点的内容坐标 =
+                            // (focus - pan - 内容原点) / scale，缩放后让同一内容仍落在 focus
+                            float fx = d.getFocusX(), fy = d.getFocusY();
+                            float cx = (fx - panX) / scale;    // 内容坐标（含内容原点偏移）
+                            float cy = (fy - panY) / scale;
+                            scale = ns;
+                            panX = fx - cx * scale;
+                            panY = fy - cy * scale;
+                            clampPan();
+                            invalidate();
+                            return true;
+                        }
+
+                        @Override
+                        public boolean onScaleBegin(ScaleGestureDetector d) {
+                            scaling = true;
+                            dragging = false;   // 双指期间不许平移，也不许当点击
+                            return true;
+                        }
+
+                        @Override
+                        public void onScaleEnd(ScaleGestureDetector d) {
+                            scaling = false;
+                            scaledThisGesture = true;
+                        }
+                    });
         }
 
         void setChrome(View v, Handler h, Runnable hide) {
@@ -178,6 +224,7 @@ final class PtableScreen {
         void resetPan() {
             // 初始位置：左上角，但把表格左边 / 上边放进圆屏安全区（否则第一列 / 第一行被圆弧裁掉）。
             // 用 clampPan 统一收敛，方屏 safe=0 时等于 0,0。
+            scale = 1f;                       // 每次进来都回到默认大小
             int safe = a.m == null ? 0 : a.m.roundSafe;
             panX = Math.max(0, safe);
             panY = Math.max(0, safe);
@@ -246,15 +293,18 @@ final class PtableScreen {
             // 这样最左 / 最右 / 最上 / 最下的元素都能滑到不被裁的位置。
             // 数值复用 Metrics.roundSafe（短边 × 0.146），方屏为 0，与看图页同一套。
             int safe = a.m == null ? 0 : a.m.roundSafe;
+            // 边界按「缩放后的尺寸」算：放大后表格更大，能拖的范围也跟着变。
+            float tw = tableW * scale;
+            float th = tableH * scale;
             // 右 / 下界的极限：表格右（下）边最多退到「视口 - safe」；
             // 左 / 上界：表格左边最多进到 safe。仍保证表格比视口大时不会被拖出太多。
-            float maxX = Math.min(0, vw - tableW - safe);
-            float maxY = Math.min(0, vh - tableH - safe);
+            float maxX = Math.min(0, vw - tw - safe);
+            float maxY = Math.min(0, vh - th - safe);
             float minX = Math.max(0, safe);
             float minY = Math.max(0, safe);
             // 若表格比「视口 - 2*safe」还小（极端情况），就居中处理，避免来回跳
-            if (tableW <= vw - 2 * safe) { minX = 0; maxX = vw - tableW; }
-            if (tableH <= vh - 2 * safe) { minY = 0; maxY = vh - tableH; }
+            if (tw <= vw - 2 * safe) { minX = 0; maxX = vw - tw; }
+            if (th <= vh - 2 * safe) { minY = 0; maxY = vh - th; }
             if (panX > minX) panX = minX;
             if (panX < maxX) panX = maxX;
             if (panY > minY) panY = minY;
@@ -275,7 +325,10 @@ final class PtableScreen {
             placeholder.setTextSize(phSize);
             txt.setTypeface(Typeface.DEFAULT_BOLD);
             c.save();
+            // 先平移到表格左上角，再按 scale 缩放：屏幕坐标 = pan + scale × 内容坐标。
+            // 字号 / 格子 / 圆角 / 图例全都用内容坐标画，所以放大后自动跟着变大。
             c.translate(panX, panY);
+            c.scale(scale, scale);
             // 先画空白格的极淡底 + 中间小点：滑到 H 和 He 之间那段时，
             // 能看到一排淡淡的格子和小点在移动，不会觉得「滑了没反应」
             drawEmptyCells(c);
@@ -428,6 +481,16 @@ final class PtableScreen {
          */
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
+            // 双指缩放优先：先喂给 ScaleGestureDetector，它一接管就忽略平移 / 点击
+            scaleDet.onTouchEvent(ev);
+            if (scaling || ev.getPointerCount() > 1) {
+                // 双指期间不算拖动、不算轻点；抬手后也不会误弹详情
+                dragging = false;
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                    scheduleChromeHide();
+                }
+                return true;
+            }
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = ev.getX();
@@ -435,11 +498,13 @@ final class PtableScreen {
                     lastX = downX;
                     lastY = downY;
                     dragging = false;
+                    scaledThisGesture = false;
                     showChrome();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
-                    float dx = ev.getX() - lastX;
-                    float dy = ev.getY() - lastY;
+                    // 屏幕上的位移 → 内容坐标下的位移要除以 scale
+                    float dx = (ev.getX() - lastX) / scale;
+                    float dy = (ev.getY() - lastY) / scale;
                     if (!dragging) {
                         float tx = ev.getX() - downX;
                         float ty = ev.getY() - downY;
@@ -458,7 +523,7 @@ final class PtableScreen {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                    if (!dragging) {
+                    if (!dragging && !scaledThisGesture) {
                         float tx = ev.getX() - downX;
                         float ty = ev.getY() - downY;
                         if (tx * tx + ty * ty <= (float) touchSlop * touchSlop) {
@@ -466,10 +531,12 @@ final class PtableScreen {
                         }
                     }
                     dragging = false;
+                    scaledThisGesture = false;
                     scheduleChromeHide();
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
+                    scaledThisGesture = false;
                     scheduleChromeHide();
                     return true;
                 default:
@@ -498,9 +565,10 @@ final class PtableScreen {
         /** 点中格子就弹详情；只用按下时的表格位置换算。 */
         private void hitTest(float sx, float sy) {
             if (els == null) return;
-            // 屏幕坐标 → 表格内容坐标（去掉左侧周期号列 / 顶部族号行）
-            float x = sx - panX - a.dp(1) - gutterW;
-            float y = sy - panY - a.dp(1) - labelH;
+            // 屏幕坐标 → 表格内容坐标：先减 pan、再除以 scale（缩放后要一起换算），
+            // 最后去掉左侧周期号列 / 顶部族号行。
+            float x = (sx - panX) / scale - a.dp(1) - gutterW;
+            float y = (sy - panY) / scale - a.dp(1) - labelH;
             if (x < 0 || y < 0) return;
             int col = (int) (x / cw);
             int row = (int) (y / ch);

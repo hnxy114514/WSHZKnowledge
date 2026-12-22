@@ -6,6 +6,10 @@
         <item name="android:colorAccent">#FF4FC3F7</item>
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
+        <!-- 禁用系统自带的「右滑退出」：否则和 App 自己的右滑返回抢手势，
+             周期表这类自绘页面一滑就直接被系统退出软件（用户 2026-12-22 反馈）。
+             右滑返回改由 MainActivity.dispatchTouchEvent 自己处理。 -->
+        <item name="android:windowSwipeToDismiss">false</item>
     </style>
 
     <!-- 启动主题：窗口背景直接是品牌底图，Activity 还没画出来时也不黑屏。
