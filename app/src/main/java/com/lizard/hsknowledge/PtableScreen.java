@@ -255,6 +255,9 @@ final class PtableScreen {
             // 初始位置：左上角，但把表格左边 / 上边放进圆屏安全区（否则第一列 / 第一行被圆弧裁掉）。
             // 用 clampPan 统一收敛，方屏 safe=0 时等于 0,0。
             scale = 1f;                       // 每次进来都回到默认大小
+            resetZoom();                      // 连缩放起点状态一起清：不然上次没抬手就切页，
+                                              // zooming/spanStart 还是旧值，回来一次双指会拿旧起点算
+                                              // scaleStart×(span/spanStart) → 一次跳变
             int safe = a.m == null ? 0 : a.m.roundSafe;
             panX = Math.max(0, safe);
             panY = Math.max(0, safe);

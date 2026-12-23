@@ -8437,39 +8437,29 @@ public class MainActivity extends Activity {
                 .replace('\uE005', ' ').replace('\uE006', ' ');
     }
 
-    /** 记一条诊断（和公式异常共用 render.log，限 4KB），用来查「空回复」这类现象。 */
-    void noteDiag(String text) {
+    /** 往 render.log 追加一行（超 4KB 先清空重来）：诊断和公式异常共用，别各写一遍。 */
+    private void appendRenderLog(String line) {
         try {
-            String line = "· " + text + "\n";
             java.io.File f = new java.io.File(getFilesDir(), "render.log");
-            if (!f.exists() || f.length() > 4096) {
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(f, false);
-                fos.write((line).getBytes(StandardCharsets.UTF_8));
-                fos.close();
-            } else {
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);
+            boolean truncate = !f.exists() || f.length() > 4096;
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, !truncate);
+            try {
                 fos.write(line.getBytes(StandardCharsets.UTF_8));
+            } finally {
                 fos.close();
             }
         } catch (Throwable ignored) { }
     }
 
+    /** 记一条诊断（和公式异常共用 render.log，限 4KB），用来查「空回复」这类现象。 */
+    void noteDiag(String text) {
+        appendRenderLog("· " + text + "\n");
+    }
+
     /** 记一笔公式排版错误（最多留 4KB）：这些错误现在不崩了，但要留下线索。 */
     private void noteRenderError(Throwable t, String raw) {
-        try {
-            String line = t.getClass().getSimpleName() + "："
-                    + (raw == null ? "" : (raw.length() > 120 ? raw.substring(0, 120) : raw)) + "\n";
-            java.io.File f = new java.io.File(getFilesDir(), "render.log");
-            if (!f.exists() || f.length() > 4096) {
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(f, false);
-                fos.write(line.getBytes(StandardCharsets.UTF_8));
-                fos.close();
-            } else {
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);
-                fos.write(line.getBytes(StandardCharsets.UTF_8));
-                fos.close();
-            }
-        } catch (Throwable ignored) { }
+        appendRenderLog(t.getClass().getSimpleName() + "："
+                + (raw == null ? "" : (raw.length() > 120 ? raw.substring(0, 120) : raw)) + "\n");
     }
 
     SpannableStringBuilder applyMarkup(String src) {
@@ -13943,6 +13933,23 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /**
+     * 把 getFilesDir() 下的一个小文件（render.log / crash.log）作为 <details> 块
+     * 附到反馈正文里。文件不存在或为空返回空串。
+     */
+    private String attachFileToFeedback(String name, String title) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), name);
+            String s = readFileQuiet(f);
+            if (s.length() == 0) return "";
+            return "\n\n---\n\n<details><summary>" + title + "</summary>\n\n```\n"
+                    + (s.length() > 3000 ? s.substring(s.length() - 3000) : s)
+                    + "\n```\n</details>\n";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private void submitFeedback() {
         final String desc = fbDesc.getText().toString().trim();
         if (desc.length() < 5) {
@@ -13971,20 +13978,8 @@ public class MainActivity extends Activity {
                     }
                     // 公式排版/崩溃的记录单独存了两个小文件，跟着反馈一起带上，省得让用户找
                     if (fbAttachLog) {
-                        java.io.File rf = new java.io.File(getFilesDir(), "render.log");
-                        String rl = readFileQuiet(rf);
-                        if (rl.length() > 0) {
-                            body += "\n\n---\n\n<details><summary>公式排版异常记录</summary>\n\n```\n"
-                                    + (rl.length() > 3000 ? rl.substring(rl.length() - 3000) : rl)
-                                    + "\n```\n</details>\n";
-                        }
-                        java.io.File cf = new java.io.File(getFilesDir(), "crash.log");
-                        String cl = readFileQuiet(cf);
-                        if (cl.length() > 0) {
-                            body += "\n\n---\n\n<details><summary>上次崩溃记录</summary>\n\n```\n"
-                                    + (cl.length() > 3000 ? cl.substring(cl.length() - 3000) : cl)
-                                    + "\n```\n</details>\n";
-                        }
+                        body += attachFileToFeedback("render.log", "公式排版异常记录");
+                        body += attachFileToFeedback("crash.log", "上次崩溃记录");
                     }
                     payload.put("body", body);
                     JSONObject o = new JSONObject(httpPost(GH_ISSUES, payload.toString(),
