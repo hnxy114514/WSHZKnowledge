@@ -180,11 +180,12 @@ final class DevToolsScreen {
         card.setTextColor(MainActivity.C_SUB);
         card.setBackground(a.pill(MainActivity.C_PILL));
         card.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-        new android.app.AlertDialog.Builder(a)
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(a)
                 .setTitle("同步状态")
                 .setView(card)
                 .setPositiveButton("好", null)
-                .show();
+                .create();
+        a.showDialog(d);
     }
 
     private void clearLogs() {

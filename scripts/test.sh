@@ -32,7 +32,7 @@ echo "== 编译 =="
 "$JAVAC" --release 8 -encoding UTF-8 -nowarn -d "$OUT" \
   -cp "$AND;$JAR" \
   "$SRC/WordProgress.java" "$SRC/WordDayStats.java" "$SRC/WordSession.java" \
-  "$SRC/Semver.java" "$SRC/ReviewQueue.java" "$SRC/Rhythm.java" "$SRC/UpdatePolicy.java" \
+  "$SRC/Semver.java" "$SRC/ReviewQueue.java" "$SRC/Rhythm.java" "$SRC/BubbleQueue.java" "$SRC/UpdatePolicy.java" \
   "$SRC/SyncPolicy.java" "$SRC/DictFiles.java" "$SRC/ContentValidator.java" \
   "$SRC/EquationParser.java" "$SRC/LatexNorm.java" "$SRC/FormulaWrap.java" "$SRC/FormulaData.java" "$SRC/ChemEqData.java" "$SRC/PtableData.java" "$SRC/SubjectEntryPolicy.java" \
   "$SRC/Eta.java" "$SRC/RoundState.java" \
@@ -47,7 +47,7 @@ fi
 
 FAIL=0
 ABSOUT="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
-for t in SemverTest ReviewQueueTest RhythmTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest LatexNormTest FormulaWrapTest FormulaDataTest ChemEqDataTest PtableDataTest SubjectEntryPolicyTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest StarGateTest AboutInfoTest CrownScrollTest HttpRetryTest; do
+for t in SemverTest ReviewQueueTest RhythmTest BubbleQueueTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest EquationParserTest LatexNormTest FormulaWrapTest FormulaDataTest ChemEqDataTest PtableDataTest SubjectEntryPolicyTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest StarGateTest AboutInfoTest CrownScrollTest HttpRetryTest; do
   echo "== $t =="
   "$JAVA" -cp "$ABSOUT;$JAR;$AND" "com.lizard.hsknowledge.$t"
   if [ $? -ne 0 ]; then FAIL=1; fi

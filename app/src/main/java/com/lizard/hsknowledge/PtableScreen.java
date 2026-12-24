@@ -716,7 +716,7 @@ final class PtableScreen {
             final android.app.AlertDialog d = new android.app.AlertDialog.Builder(a).setView(boxV).create();
             d.setCancelable(true);
             a.tuneDialogWindow(d);
-            d.show();
+        a.showDialog(d);
             a.sizeDialog(d, 0.9f);
             close.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {

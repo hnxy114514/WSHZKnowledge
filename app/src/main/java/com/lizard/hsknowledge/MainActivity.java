@@ -524,7 +524,17 @@ public class MainActivity extends Activity {
     private LinearLayout bootSplash;      // 启动开屏（数据就绪后淡出移除）
     private FrameLayout bootHost;         // 开屏与主界面共用的容器
     private boolean skipPageAnim = false; // 启动首屏不做淡入（开屏还盖着）
-    private TextView bubbleView;          // 唯一的提示气泡（全局复用，避免叠加）
+    private TextView bubbleView;          // 当前这一条提示的 View（重用时只换字，不重叠）
+    private final BubbleQueue bubbleQueue = new BubbleQueue();
+    private boolean bubbleShowing = false;
+    private long bubbleDeadline = 0L;
+    private final Handler bubbleHandler = new Handler(Looper.getMainLooper());
+    private final DialogStack dialogStack = new DialogStack();
+    private static final long PAGE_LOADING_MIN_MS = 320L;
+    private View pageLoadingOverlay;
+    private TextView pageLoadingText;
+    private long pageLoadingStart = 0L;
+    private int pageReloadToken = 0;
     private long bootStart = 0;
     private String loadError = null;   // 下一刻进入该页时回到离开时的位置（只有「返回上一级」才置）
 
@@ -908,6 +918,7 @@ public class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         long tBuild = System.currentTimeMillis();
         buildUi();               // 有开屏容器时，root 是垫在开屏下面加进去的
+        resumeBubbleAfterRebuild();
         long tBuildEnd = System.currentTimeMillis();
         boolean tuned = prefs.getBoolean("display_tuned", false);
         if (!tuned) tuningFirstRun = true;
@@ -957,19 +968,25 @@ public class MainActivity extends Activity {
         }, 5200);
     }
 
+    /** 新老用户都只在第一次打开时弹一次（用新 key，别被 pre6 的旧气泡已读标记挡住）。 */
     private void maybeSubjectDownloadHint() {
-        if (prefs.getBoolean("subject_download_hint", false)) return;
+        if (prefs.getBoolean("subject_download_prompt_v1", false)) return;
         if (subjectCatalog.size() <= 3) return;
         for (SubjectStore.Entry e : subjectCatalog) {
             if (!e.bundled && subjectMap.containsKey(e.key)) {
-                prefs.edit().putBoolean("subject_download_hint", true).apply();
-                return;
+                prefs.edit().putBoolean("subject_download_prompt_v1", true).apply();
+                return;       // 已经自己下载过扩展科目的人，不再教他去哪下
             }
         }
-        if (screen != S_SUBJECT) return;
-        if (updateDialog != null && updateDialog.isShowing()) return;
-        prefs.edit().putBoolean("subject_download_hint", true).apply();
-        showBubble("物理、化学等 6 科可按需下载：设置 → 科目管理");
+        prefs.edit().putBoolean("subject_download_prompt_v1", true).apply();
+        confirmAction("还有 6 科可以按需下载",
+                "物理、化学、生物、政治、历史、地理可在「科目管理」里选择下载。\n"
+                        + "不用时也可以删掉，省空间。",
+                "去科目管理", C_PRIMARY, new Runnable() {
+                    public void run() {
+                        showScreen(S_ORDER);
+                    }
+                });
     }
 
     /**
@@ -1788,7 +1805,7 @@ public class MainActivity extends Activity {
         // 窗口背景透明：弹窗以外完全不遮内容；像素格式也要带透明，否则滚动会留残影。
         tuneDialogWindow(updateDialog);
         sizeDialog(updateDialog, 0.9f);
-        updateDialog.show();
+        showDialog(updateDialog);
     }
 
     private void dismissUpdateDialog() {
@@ -2278,9 +2295,7 @@ public class MainActivity extends Activity {
         return (prefix == null || prefix.length() == 0) ? "直连" : hostOf(prefix);
     }
 
-    /** 屏幕下方浮出一个小气泡，淡入停留后自动淡出移除，不拦截任何操作。 */
-    /** 全局唯一的提示气泡：底部圆角卡片、白字、淡入淡出。
-     *  toast / 启动问候 / 服务器状态 / 更新结果 全部走这里，界面上只存在一种提示样式。 */
+    /** 屏幕下方的小提示：入队后按顺序显示，不再覆盖上一条。 */
     private void showBubble(final String text) {
         if (text == null || text.length() == 0) return;
         runOnUiThread(new Runnable() {
@@ -2292,56 +2307,101 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) { }
                     return;
                 }
-                if (bubbleView == null) {
-                    TextView tv = new TextView(MainActivity.this);
-                    tv.setTextSize(m.subtitleSize - 1f);
-                    tv.setTextColor(C_TEXT);
-                    tv.setGravity(Gravity.CENTER);
-                    tv.setPadding(dp(14), dp(8), dp(14), dp(8));
-                    tv.setBackgroundDrawable(pill(C_CARD));
-                    tv.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.86f));
-                    tv.setClickable(false);
-                    tv.setFocusable(false);
-                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                    lp.bottomMargin = dp(18);
-                    tv.setLayoutParams(lp);
-                    bubbleView = tv;
-                    root.addView(tv);
-                }
-                // 已经在弹的：换文字、重新计时，不叠加第二个气泡；
-                // 已经可见的就不要再从透明淡入一次，否则连续提示会闪。
-                boolean visible = bubbleView.getAlpha() > 0.9f;
-                bubbleView.setText(text);
-                bubbleView.animate().cancel();
-                if (!visible) {
-                    bubbleView.setAlpha(0f);
-                    bubbleView.animate().alpha(1f).setDuration(160).start();
-                } else {
-                    bubbleView.setAlpha(1f);
-                }
-                bubbleView.removeCallbacks(bubbleHide);
-                bubbleView.postDelayed(bubbleHide, 1900);
+                enqueueBubble(text);
             }
         });
     }
 
-    /** 到点淡出并移除；被新的提示打断时会被 removeCallbacks 取消。 */
-    private final Runnable bubbleHide = new Runnable() {
+    /** 只允许主线程调用；队列逻辑在 BubbleQueue（纯 Java），这里管 View 和计时。 */
+    private void enqueueBubble(String text) {
+        if (bubbleQueue.add(text)) {
+            // add 返回 true = 加入后超过 10 条，队头（当前显示中的）已被丢弃；
+            // 立即切到新的队头，不等它把剩余时间走完。
+            bubbleShowing = false;
+            bubbleHandler.removeCallbacks(bubbleTimeout);
+            showNextBubbleNow();
+            return;
+        }
+        if (!bubbleShowing) {
+            showNextBubbleNow();
+            return;
+        }
+        // 总数一到 5 条（含当前显示这条），当前这条也要在 1 秒内关掉。
+        if (bubbleQueue.size() >= BubbleQueue.FAST_AT) {
+            long limit = SystemClock.uptimeMillis() + BubbleQueue.FAST_MS;
+            if (bubbleDeadline > limit) {
+                bubbleDeadline = limit;
+                bubbleHandler.removeCallbacks(bubbleTimeout);
+                bubbleHandler.postDelayed(bubbleTimeout, BubbleQueue.FAST_MS);
+            }
+        }
+    }
+
+    private void showNextBubbleNow() {
+        bubbleHandler.removeCallbacks(bubbleTimeout);
+        if (bubbleQueue.isEmpty() || root == null) {
+            bubbleShowing = false;
+            return;
+        }
+        if (bubbleView == null) {
+            TextView tv = new TextView(MainActivity.this);
+            tv.setTextSize(m.subtitleSize - 1f);
+            tv.setTextColor(C_TEXT);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+            tv.setBackgroundDrawable(pill(C_CARD));
+            tv.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.86f));
+            tv.setClickable(false);
+            tv.setFocusable(false);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.bottomMargin = dp(18);
+            tv.setLayoutParams(lp);
+            bubbleView = tv;
+            root.addView(tv);
+        }
+        bubbleView.animate().cancel();
+        bubbleView.setText(bubbleQueue.current());
+        if (bubbleView.getAlpha() < 0.05f || bubbleView.getVisibility() != View.VISIBLE) {
+            bubbleView.setVisibility(View.VISIBLE);
+            bubbleView.setAlpha(0f);
+            bubbleView.animate().alpha(1f).setDuration(160).start();
+        } else {
+            bubbleView.setAlpha(1f);
+        }
+        bubbleShowing = true;
+        long ms = bubbleQueue.currentDurationMs();
+        bubbleDeadline = SystemClock.uptimeMillis() + ms;
+        bubbleHandler.postDelayed(bubbleTimeout, ms);
+    }
+
+    /** 到点后只移除当前队头；下一条如果已经在排队，立刻接着显示。 */
+    private final Runnable bubbleTimeout = new Runnable() {
         public void run() {
-            if (bubbleView == null) return;
-            bubbleView.animate().cancel();
-            bubbleView.animate().alpha(0f).setDuration(280).withEndAction(new Runnable() {
-                public void run() {
-                    if (bubbleView != null && bubbleView.getParent() instanceof ViewGroup) {
-                        ((ViewGroup) bubbleView.getParent()).removeView(bubbleView);
-                    }
-                    bubbleView = null;
-                }
-            }).start();
+            if (!bubbleShowing) return;
+            bubbleShowing = false;
+            bubbleQueue.removeCurrent();
+            if (!bubbleQueue.isEmpty()) {
+                showNextBubbleNow();
+            } else if (bubbleView != null) {
+                bubbleView.animate().cancel();
+                bubbleView.animate().alpha(0f).setDuration(160).start();
+            }
         }
     };
+
+    /** 整棵树重建后旧 bubbleView 跟着没了；队头没变的话重新挂一个，队列内容不丢。 */
+    private void resumeBubbleAfterRebuild() {
+        bubbleHandler.removeCallbacks(bubbleTimeout);
+        bubbleShowing = false;
+        if (!bubbleQueue.isEmpty()) showNextBubbleNow();
+    }
+
+    /** 所有 AlertDialog 都从这里 show：后弹的盖在最上面，关掉一个只移除它自己，不连带底下那层。 */
+    void showDialog(AlertDialog d) {
+        dialogStack.show(d);
+    }
 
     private void requestInstallPermission() {
         try {
@@ -2781,7 +2841,7 @@ public class MainActivity extends Activity {
         final AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
         d.setCancelable(true);
         tuneDialogWindow(d);
-        d.show();
+        showDialog(d);
 
         cancel.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -2825,7 +2885,10 @@ public class MainActivity extends Activity {
     private void buildUi() {
         getWindow().setBackgroundDrawable(new ColorDrawable(C_BG));
         java.util.Arrays.fill(screenBuilt, false);   // 新树里所有页面都要重新按需构建
-        bubbleView = null;        // 旧 root 连同旧气泡一起被替换，这里只清引用
+        // 旧 root 连同旧气泡一起被替换：定时器先停，新 root 建好后 resumeBubbleAfterRebuild() 会重新挂队头。
+        bubbleHandler.removeCallbacks(bubbleTimeout);
+        bubbleShowing = false;
+        bubbleView = null;
         root = new FrameLayout(this);
         root.setBackgroundColor(C_BG);
         if (bootHost != null) {
@@ -4532,7 +4595,7 @@ public class MainActivity extends Activity {
         AlertDialog d = new AlertDialog.Builder(this).setView(sc).create();
         dh[0] = d;
         tuneDialogWindow(d);
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.9f);
     }
 
@@ -4771,7 +4834,7 @@ public class MainActivity extends Activity {
         tuneDialogWindow(d);  // 必须 show() 之前：否则窗口按不透明格式建，滚动会留残影
         tuneDialogInput(d);   // 键盘弹出时弹窗不跳，内容不被顶走
         tuneEditScroll(ed, box);
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.86f);
     }
 
@@ -5232,7 +5295,7 @@ public class MainActivity extends Activity {
         });
 
         tuneDialogWindow(d);
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.86f);
     }
 
@@ -9214,6 +9277,31 @@ public class MainActivity extends Activity {
         // 行自己不画底色、也不留行距：圆角底由 renderOrder 的外层容器统一给。
         // 每行各画一个圆角卡片会排成一摞独立胶囊，上下又不相连，看着很碎。
 
+        // 删除放最左，红色细字；内置科用同宽占位，保证所有行的名字与 ▲▼ 对齐。
+        // 右端永远以 ▲ ▼ 结束，不再出现“三主科最右是 ▼、下载科最右是删除”的不对称。
+        TextView del = new TextView(this);
+        del.setText(bundled ? "" : "删除");
+        del.setTextSize(m.subtitleSize - 1f);
+        del.setGravity(Gravity.CENTER);
+        del.setPadding(dp(8), dp(6), dp(8), dp(6));
+        del.setMinWidth(dp(42));
+        if (!bundled) {
+            del.setTextColor(0xFFFF6B6B);
+            del.setBackgroundDrawable(pill(0xFF2A1717));
+            del.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    vibrate();
+                    confirmDeleteSubject(key, name);
+                }
+            });
+        } else {
+            del.setAlpha(0f);        // 维持占位但不可见
+        }
+        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        delLp.rightMargin = dp(4);
+        row.addView(del, delLp);
+
         TextView nm = new TextView(this);
         nm.setText((idx + 1) + ". " + name + (bundled ? "  · 内置" : "  · 已下载"));
         nm.setTextSize(m.backSize);
@@ -9241,17 +9329,6 @@ public class MainActivity extends Activity {
         row.addView(nm);
         row.addView(up);
         row.addView(dn);
-        if (!bundled) {
-            TextView del = orderBtn("删", true, new View.OnClickListener() {
-                public void onClick(View v) {
-                    confirmDeleteSubject(key, name);
-                }
-            });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            dlp.leftMargin = dp(4);
-            row.addView(del, dlp);
-        }
         return row;
     }
 
@@ -9768,6 +9845,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         log("APP", "onDestroy");
+        bubbleHandler.removeCallbacksAndMessages(null);
         dismissCodeDialog();
         dismissUpdateDialog();
         cancelAiGestureTasks();
@@ -9794,6 +9872,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (pageLoadingOverlay != null) return;   // 过场 loading 期间别让返回键穿透切页
         if (fullscreenView != null) { closeFullscreen(); return; }
         if (screen == S_SUBJECT) { super.onBackPressed(); return; }
         handleBack();
@@ -13142,7 +13221,7 @@ public class MainActivity extends Activity {
         outer.addView(btnRow, brp);
 
         tuneDialogWindow(d);   // 必须 show() 之前
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.9f);
     }
 
@@ -13339,6 +13418,7 @@ public class MainActivity extends Activity {
                             });
                     prefs.edit().putString("subject_sha_" + key, e.sha256).apply();
                     zip.delete();
+                    showPageLoadingAndWait("正在载入「" + name + "」…");
                     File cache = kbCacheFile();
                     if (cache.exists()) cache.delete();       // 本地合并缓存里有旧科目集，必须作废重建
                     loadData();
@@ -13356,6 +13436,7 @@ public class MainActivity extends Activity {
                         subjectDlStage = "";
                         subjectDlView = null;
                         if (fe != null) {
+                            hidePageLoading();
                             subjectDlMsg = "下载失败：" + fe.getMessage();
                             toast("下载失败：" + fe.getMessage());
                             renderOrder();
@@ -13394,6 +13475,7 @@ public class MainActivity extends Activity {
                                 try {
                                     SubjectStore.deleteTree(SubjectStore.dir(MainActivity.this, key));
                                     prefs.edit().remove("subject_sha_" + key).apply();
+                                    showPageLoadingAndWait("正在删除「" + name + "」…");
                                     File cache = kbCacheFile();
                                     if (cache.exists()) cache.delete();
                                     loadData();
@@ -13403,6 +13485,7 @@ public class MainActivity extends Activity {
                                 runOnUiThread(new Runnable() {
                                     public void run() {
                                         if (fe != null) {
+                                            hidePageLoading();
                                             subjectDlMsg = "删除失败：" + fe.getMessage();
                                             toast(subjectDlMsg);
                                             renderOrder();
@@ -13521,11 +13604,116 @@ public class MainActivity extends Activity {
         rebuildUi(backTo);
     }
 
-    /** 就地重建整个界面（不销毁 Activity）：几毫秒完成，屏幕不会黑。 */
+    /**
+     * 就地重建整个界面（不销毁 Activity）。数据已经准备好时也走同一套“渐变遮罩 + 加载动画
+     * → 新页面淡入”的过场；下载/删除会在后台 loadData 之前先调 showPageLoading，这里会沿用
+     * 已经开始的那次，不会重来一遍。所有会闪一下的整页重建都从这一个入口走。
+     */
     private void rebuildUi(final int backTo) {
-        buildUi();                  // 内部 setContentView(root)，旧树被替换
-        resetLazyContentMarks();    // 新树里的列表容器都是空的，统一把「已填充」标记打回
-        showScreen(backTo);         // 切页动画自带淡入，这里不再叠加第二层
+        if (root == null) { doRebuildUiNow(backTo); return; }
+        showPageLoading("正在更新界面…");
+        final int token = ++pageReloadToken;
+        long wait = PAGE_LOADING_MIN_MS - (SystemClock.uptimeMillis() - pageLoadingStart);
+        if (wait < 0) wait = 0;
+        root.postDelayed(new Runnable() {
+            public void run() {
+                if (token != pageReloadToken || isFinishing() || isDestroyed()) return;
+                doRebuildUiNow(backTo);
+            }
+        }, wait);
+    }
+
+    /** 主线程：在旧 root 上盖一层渐变遮罩与转圈，点不穿；还没到最少展示时间就等一下再重建。 */
+    private void showPageLoading(String text) {
+        if (root == null) return;
+        // 已挂上（例如后台刚以“正在载入物理…”挂上，随后 rebuildUi 又调一次）就沿用原遮罩和原文字，
+        // 不重置计时、不改文案。
+        if (pageLoadingOverlay != null && pageLoadingOverlay.getParent() == root) return;
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { }
+        });
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xF2000000, 0xFF000000});
+        overlay.setBackgroundDrawable(bg);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        ProgressBar pb = new ProgressBar(this);
+        try { pb.setIndeterminateTintList(ColorStateList.valueOf(C_PRIMARY)); } catch (Throwable ignored) { }
+        box.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(m.subtitleSize - 1f);
+        tv.setTextColor(C_TEXT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(6), dp(10), dp(6), 0);
+        box.addView(tv, wrap());
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.CENTER;
+        overlay.addView(box, blp);
+        overlay.setAlpha(0f);
+        root.addView(overlay, fp());
+        overlay.animate().alpha(1f).setDuration(180).start();
+        pageLoadingOverlay = overlay;
+        pageLoadingText = tv;
+        pageLoadingStart = SystemClock.uptimeMillis();
+    }
+
+    private void hidePageLoading() {
+        final View ov = pageLoadingOverlay;
+        pageLoadingOverlay = null;
+        pageLoadingText = null;
+        pageLoadingStart = 0L;
+        pageReloadToken++;
+        if (ov != null) {
+            ov.animate().cancel();
+            ov.animate().alpha(0f).setDuration(160).withEndAction(new Runnable() {
+                public void run() {
+                    if (ov.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) ov.getParent()).removeView(ov);
+                    }
+                }
+            }).start();
+        }
+    }
+
+    /** 后台线程用：先在主线程挂上过场遮罩，等它真的挂上（最多 300ms）再继续耗时的 loadData。 */
+    private void showPageLoadingAndWait(final String text) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showPageLoading(text);
+            return;
+        }
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(new Runnable() {
+            public void run() {
+                showPageLoading(text);
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(300, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) { }
+    }
+
+    /** 真正换树：buildUi 内部 setContentView(root)，旧 root（连同遮罩）被替换。 */
+    private void doRebuildUiNow(final int backTo) {
+        buildUi();
+        resetLazyContentMarks();
+        showScreen(backTo);
+        resumeBubbleAfterRebuild();
+        pageLoadingOverlay = null;
+        pageLoadingText = null;
+        pageLoadingStart = 0L;
+        if (root != null) {
+            root.setAlpha(0f);
+            root.animate().alpha(1f).setDuration(220).start();
+        }
     }
 
     /**
@@ -14645,7 +14833,7 @@ public class MainActivity extends Activity {
         codeDialog.setCancelable(false);
         codeDialog.setCanceledOnTouchOutside(false);
         tuneDialogWindow(codeDialog);   // 必须在 show() 之前
-        codeDialog.show();
+        showDialog(codeDialog);
         try {
             Window w = codeDialog.getWindow();
             int sw = getResources().getDisplayMetrics().widthPixels;
@@ -15159,7 +15347,7 @@ public class MainActivity extends Activity {
         // 顺序要紧：窗口格式与输入法策略都要在 show() 之前设好，之后再设就无效了
         tuneDialogWindow(editIssueDlg);
         tuneDialogInput(editIssueDlg);
-        editIssueDlg.show();
+        showDialog(editIssueDlg);
         sizeDialog(editIssueDlg, 0.90f);
     }
 
@@ -15559,7 +15747,7 @@ public class MainActivity extends Activity {
             }
         });
         tuneDialogWindow(d);
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.86f);
     }
 
@@ -15640,7 +15828,7 @@ public class MainActivity extends Activity {
             }
         });
         tuneDialogWindow(d);   // 必须在 show() 之前
-        d.show();
+        showDialog(d);
         sizeDialog(d, 0.86f);
     }
 

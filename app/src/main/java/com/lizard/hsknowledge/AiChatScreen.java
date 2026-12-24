@@ -921,7 +921,7 @@ final class AiChatScreen {
 
         a.tuneDialogWindow(d);
         a.tuneDialogInput(d);
-        d.show();
+        a.showDialog(d);
         a.sizeDialog(d, 0.86f);
     }
 
@@ -1567,7 +1567,7 @@ final class AiChatScreen {
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(a).setView(sc).create();
         dh[0] = d;
         a.tuneDialogWindow(d);   // 必须在 show() 之前：show 后窗口已按不透明格式建好，滚动会留影
-        d.show();
+        a.showDialog(d);
         a.sizeDialog(d, 0.9f);
     }
 

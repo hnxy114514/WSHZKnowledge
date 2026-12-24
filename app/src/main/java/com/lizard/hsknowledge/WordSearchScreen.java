@@ -946,6 +946,6 @@ final class WordSearchScreen {
         dh[0] = d;
         a.tuneDialogWindow(d);   // 必须 show() 之前：否则窗口按不透明格式建，滚动会留残影
         a.sizeDialog(d, 0.9f);
-        d.show();
+        a.showDialog(d);
     }
 }

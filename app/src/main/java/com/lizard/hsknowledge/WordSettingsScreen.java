@@ -592,7 +592,7 @@ final class WordSettingsScreen {
         box.addView(no, a.wrap());
 
         a.tuneDialogWindow(d);   // 必须 show() 之前：否则窗口按不透明格式建，滚动会留残影
-        d.show();
+        a.showDialog(d);
         a.sizeDialog(d, 0.9f);
     }
 

@@ -297,7 +297,7 @@ final class WordSyncScreen {
         a.tuneDialogWindow(d);
         a.sizeDialog(d, 0.9f);
         holder[0] = d;
-        d.show();
+        a.showDialog(d);
     }
 
     private EditText makeCloudInput(String hint, boolean password) {
