@@ -15,7 +15,7 @@
 
 ## img_gen/ —— 重新生成配图
 
-App 里 58 张知识配图（`app/src/main/assets/img/*.png`）大部分是这里画出来的：
+App 里 58 张知识配图（`app/src/main/assets/img/<科目key>/*.png`，一科一个目录）大部分是这里画出来的：
 其中 56 张在 `gen_all.py` 的 `ACTIVE` 清单里，另有 2 张是原图直接放进去的
 （`化学_5.2_周期表.png`、`地理_4.4_洋流分布.png`），本目录没有对应脚本。
 
@@ -34,7 +34,8 @@ python gen_all.py       # 全部重画
 注意：
 
 - 依赖 `Pillow`。字体写死 Windows 路径（`C:/Windows/Fonts/msyh.ttc`），换系统要改 `common.py` 顶部的 `FONT_R/FONT_B`。
-- 输出目录由 `common.py` 自动向上找仓库根推出（`<root>/app/src/main/assets/img`），目录移动过也不会写错。
+- 输出目录由 `common.py` 自动向上找仓库根推出（`<root>/app/src/main/assets/img/<科目key>`）；
+  科目由图片名开头的「数学_ / 物理_ / 化学_ …」决定，新图片名必须带科目前缀。
 - 脚本生成的图**是生成物，不要手改 png**；改图就改脚本再跑，改完 `git status` 看一眼是否只有预期的那几张变了。
 
 ## make_icon.py —— 重新生成应用图标

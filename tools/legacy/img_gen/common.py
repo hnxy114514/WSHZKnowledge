@@ -3,7 +3,8 @@
 统一风格：640x470 白底、深蓝标题、黑线示意图、底部公式说明。
 公式用与 App 相同的数学语法：^{上标}、_{下标}、\\frac{分子}{分母}、\\sqrt{内容}，
 由 t/rich 绘制成真正的上下标、上下分数与带横线的根式。
-输出：app/src/main/assets/img/*.png
+输出：app/src/main/assets/img/<科目键>/*.png
+      （按图片名开头的「数学_ / 物理_ / ...」找科目目录，和 App 的题库目录一一对应）
 """
 import os
 import re
@@ -19,6 +20,11 @@ while ROOT != os.path.dirname(ROOT) and not (
         os.path.isdir(os.path.join(ROOT, "app")) and os.path.isdir(os.path.join(ROOT, "tools"))):
     ROOT = os.path.dirname(ROOT)
 OUT = os.path.join(ROOT, "app", "src", "main", "assets", "img")
+SUBJECT_DIRS = {
+    "语文": "chinese", "数学": "math", "英语": "english", "物理": "physics",
+    "化学": "chem", "生物": "bio", "政治": "politics", "历史": "history",
+    "地理": "geography",
+}
 FONT_R = "C:/Windows/Fonts/msyh.ttc"
 FONT_B = "C:/Windows/Fonts/msyhbd.ttc"
 _fc = {}
@@ -372,9 +378,14 @@ class C(object):
         self.rich(W // 2, y or H - 40, s, 21, False, (40, 40, 70), "ma")
 
     def save(self, name):
-        if not os.path.isdir(OUT):
-            os.makedirs(OUT)
-        p = os.path.join(OUT, name + ".png")
+        prefix = name.split("_", 1)[0]
+        key = SUBJECT_DIRS.get(prefix)
+        if not key:
+            raise ValueError("配图名必须以科目前缀开头（数学_ / 物理_ / 化学_ ...）：" + name)
+        out_dir = os.path.join(OUT, key)
+        if not os.path.isdir(out_dir):
+            os.makedirs(out_dir)
+        p = os.path.join(out_dir, name + ".png")
         self.im.convert("P", palette=Image.ADAPTIVE, colors=64).save(p, optimize=True)
         return p, os.path.getsize(p)
 

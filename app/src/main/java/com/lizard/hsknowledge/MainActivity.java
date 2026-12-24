@@ -170,7 +170,9 @@ public class MainActivity extends Activity {
     // 叶子只有一段正文（body 字符串），数据里没有分节、没有第二种正文结构。
     // 附加内容块：例题、译文等**共用同一套结构**，按钮名与每行标签都由数据给出，
     // 界面不认识「例题」「译文」，只认识「块 → 若干组 → 每组若干行」。
-    static class ExtraLine { String tag, text, tone; }        // tag 可空；tone = head / body / note
+    static class ExtraLine { String tag, text, tone;         // tag 可空；tone = head / body / note
+        List<String> imgs = new ArrayList<String>();         // 图片路径（相对 assets），可空
+    }
     static class ExtraItem { List<ExtraLine> lines = new ArrayList<ExtraLine>(); }
     static class ExtraBlock {
         String name = "", unit = "";                          // 例：「例题」+「道」、「译文」+「句」
@@ -1090,7 +1092,7 @@ public class MainActivity extends Activity {
     // 把整棵树按固定顺序写成二进制，下次启动跳过词法分析直接建对象。
     // 换版本（versionCode 变）或读失败都回退到 JSON，最坏只是慢，不会崩。
 
-    private static final int CACHE_MAGIC = 0x485a4b34;   // "HZK4"（正文/附加内容存字节，懒解码）
+    private static final int CACHE_MAGIC = 0x485a4b35;   // "HZK5"（正文/附加内容存字节，懒解码；例题行带图片）
 
     private File kbCacheFile() {
         return new File(getFilesDir(), "kb_cache.bin");
@@ -1227,6 +1229,8 @@ public class MainActivity extends Activity {
                     l.tag = rStr(in);
                     l.text = rStr(in);
                     l.tone = rStr(in);
+                    int inum = in.readInt();
+                    for (int q = 0; q < inum; q++) l.imgs.add(rStr(in));
                     it.lines.add(l);
                 }
                 b.items.add(it);
@@ -1304,6 +1308,8 @@ public class MainActivity extends Activity {
                     wStr(d, l.tag);
                     wStr(d, l.text);
                     wStr(d, l.tone);
+                    d.writeInt(l.imgs.size());
+                    for (String p : l.imgs) wStr(d, p);
                 }
             }
         }
@@ -1384,7 +1390,14 @@ public class MainActivity extends Activity {
                                     ln.tag = lo.optString("tag", "");
                                     ln.text = lo.optString("text", "");
                                     ln.tone = lo.optString("tone", "body");
-                                    if (ln.text.length() > 0) it.lines.add(ln);
+                                    JSONArray ims = lo.optJSONArray("imgs");
+                                    if (ims != null) {
+                                        for (int z = 0; z < ims.length(); z++) {
+                                            String p = ims.optString(z, "");
+                                            if (p.length() > 0) ln.imgs.add(p);
+                                        }
+                                    }
+                                    if (ln.text.length() > 0 || !ln.imgs.isEmpty()) it.lines.add(ln);
                                 }
                                 if (!it.lines.isEmpty()) b.items.add(it);
                             }
@@ -6786,40 +6799,68 @@ public class MainActivity extends Activity {
         return 0xFFBA68C8;
     }
 
-    // ================= 配图（详情缩略图 + 双击全屏） =================
+    // ================= 配图（详情缩略图 / 例题图 + 单击全屏） =================
     private void addFigure(String path) {
+        addAssetImage(detailInner, path, 0);
+    }
+
+    /** assets 路径的图片 → 视图：单击放大；maxH>0 时只是预览限高，点开仍看全图。 */
+    private void addAssetImage(LinearLayout parent, String path, int maxH) {
+        if (path == null || path.trim().length() == 0) return;
+        final String assetPath = path.trim();
+        final int screenW = getResources().getDisplayMetrics().widthPixels;
+        final Bitmap preview = decodeAssetScaled(assetPath, screenW);
+        if (preview == null) return;
+        ImageView iv = new ImageView(this);
+        iv.setImageBitmap(preview);
+        iv.setAdjustViewBounds(true);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (maxH > 0) iv.setMaxHeight(maxH);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(dp(8));
+        iv.setBackgroundDrawable(bg);
+        iv.setPadding(dp(2), dp(2), dp(2), dp(2));
+        // 用普通 OnClickListener：它要求按下后没有超过 touchSlop，滑动时 ScrollView 会拦截并发 CANCEL，
+        // 不会像 onTouchEvent 那样在滑动尾巴上误触。比双击好发现，也不抢滚动。
+        iv.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                Bitmap big = decodeAssetScaled(assetPath, screenW * 3);
+                showFullscreen(big == null ? preview : big);
+            }
+        });
+        iv.setContentDescription("点击放大");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(5);
+        lp.bottomMargin = dp(8);
+        parent.addView(iv, lp);
+    }
+
+    /** 配图都在 assets 里（img/<科目>/...）。先只读边界，再按需要降采样，避免整张大图进内存。 */
+    private Bitmap decodeAssetScaled(String path, int maxW) {
+        InputStream is = null;
         try {
-            InputStream is = getAssets().open(path);
-            final Bitmap bm = BitmapFactory.decodeStream(is);
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            is = getAssets().open(path);
+            BitmapFactory.decodeStream(is, null, probe);
             is.close();
-            if (bm == null) return;
-            ImageView iv = new ImageView(this);
-            iv.setImageBitmap(bm);
-            iv.setAdjustViewBounds(true);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFFFFFFF);
-            bg.setCornerRadius(dp(8));
-            iv.setBackgroundDrawable(bg);
-            iv.setPadding(dp(2), dp(2), dp(2), dp(2));
-            final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-                @Override
-                public boolean onDown(MotionEvent e) { return true; }
-                @Override
-                public boolean onDoubleTap(MotionEvent e) {
-                    showFullscreen(bm);
-                    return true;
-                }
-            });
-            iv.setOnTouchListener(new View.OnTouchListener() {
-                public boolean onTouch(View v, MotionEvent ev) { return gd.onTouchEvent(ev); }
-            });
-            iv.setContentDescription("双击全屏查看");
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(8);
-            detailInner.addView(iv, lp);
-        } catch (Exception ignored) { }
+            is = null;
+            if (probe.outWidth <= 0 || probe.outHeight <= 0) return null;
+            int sample = 1;
+            while (probe.outWidth / (sample * 2) >= maxW) sample *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            is = getAssets().open(path);
+            return BitmapFactory.decodeStream(is, null, o);
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            if (is != null) try { is.close(); } catch (Throwable ignored) { }
+        }
     }
 
     private void showFullscreen(final Bitmap bm) {
@@ -7326,13 +7367,20 @@ public class MainActivity extends Activity {
                     tlp.bottomMargin = dp(5);
                     card.addView(tag, tlp);
                 }
-                TextView body = new TextView(this);
-                body.setText(applyMarkup(FormulaWrap.normalize(ln.text, FormulaWrap.MODE_INLINE)));
-                body.setTextSize(toneTextSize(ln.tone));
-                body.setTextColor(toneTextColor(ln.tone));
-                if ("head".equals(ln.tone)) body.setTypeface(Typeface.DEFAULT_BOLD);
-                body.setLineSpacing(dp(3), 1.3f);
-                card.addView(body, wrap());
+                if (ln.text != null && ln.text.length() > 0) {
+                    TextView body = new TextView(this);
+                    body.setText(applyMarkup(FormulaWrap.normalize(ln.text, FormulaWrap.MODE_INLINE)));
+                    body.setTextSize(toneTextSize(ln.tone));
+                    body.setTextColor(toneTextColor(ln.tone));
+                    if ("head".equals(ln.tone)) body.setTypeface(Typeface.DEFAULT_BOLD);
+                    body.setLineSpacing(dp(3), 1.3f);
+                    card.addView(body, wrap());
+                }
+                if (ln.imgs != null && !ln.imgs.isEmpty()) {
+                    // 例题长图（尤其整题截图）预览限高，点开全屏后仍可双指放大看细节
+                    int maxH = getResources().getDisplayMetrics().heightPixels * 3 / 5;
+                    for (String imgPath : ln.imgs) addAssetImage(card, imgPath, maxH);
+                }
                 first = false;
             }
 
@@ -7346,11 +7394,13 @@ public class MainActivity extends Activity {
                 if (ln.tag != null && ln.tag.indexOf("解析") >= 0) aa = ln.text;
                 sb.append(ln.text).append('\n');
             }
-            java.util.Map<String, String> vars = AiScene.vars(scene, title,
-                    curSubject == null ? "" : curSubject.name, title, sb.toString(), src, dst, q, aa,
-                    null, null, null, null);
-            addAiRow(card, scene, title + " · " + b.name, vars,
-                    curSubject == null ? null : curSubject.aiTemplate);
+            if (sb.toString().trim().length() > 0) {   // 纯图片题没有可发给 AI 的题干，不摆空按钮
+                java.util.Map<String, String> vars = AiScene.vars(scene, title,
+                        curSubject == null ? "" : curSubject.name, title, sb.toString(), src, dst, q, aa,
+                        null, null, null, null);
+                addAiRow(card, scene, title + " · " + b.name, vars,
+                        curSubject == null ? null : curSubject.aiTemplate);
+            }
 
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

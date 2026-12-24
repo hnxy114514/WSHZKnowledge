@@ -8,27 +8,14 @@ try:                                  # Windows 控制台默认 GBK，样例里�
 except Exception:
     pass
 
+from latex_spec import audit_text
+import formulas as formula_mod
+import equations as equation_mod
+import ptable as ptable_mod
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # tools/check_data.py -> 仓库根
 DATA = os.path.join(ROOT, "app", "src", "main", "assets", "data")
-
-# ---- 渲染器认识的 LaTeX 命令（与 MainActivity 的 LX / LX_ACC / LX_WRAP 保持一致）----
-LX = """alpha beta gamma Gamma delta Delta epsilon varepsilon zeta eta theta Theta iota kappa lambda Lambda
-mu nu xi Xi pi Pi rho sigma Sigma tau upsilon Upsilon phi varphi Phi chi psi Psi omega Omega
-times cdot div pm mp ast star circ bullet oplus otimes sum prod int oint partial nabla hbar ell infty
-le leq leqslant ge geq geqslant ne neq approx equiv sim simeq propto ll gg in notin ni subset subseteq
-subsetneqq supset supseteq cup cap emptyset varnothing complement forall exists nexists neg land lor
-to rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow implies iff
-longlongrightarrow longrightarrow longleftarrow Longleftarrow Longrightarrow uparrow downarrow updownarrow
-nearrow searrow mapsto angle perp parallel therefore because degree prime ldots dots cdots vdots ddots
-rightleftharpoons leftrightharpoons rightleftarrows leftrightarrows rightleftharpoonup
-triangle odot square bigcirc arc backslash mid nmid
-sin cos tan cot sec csc arcsin arccos arctan log ln lg lim exp max min sup inf det gcd quad qquad""".split()
-
-LX_ACC = "overline bar hat widehat tilde widetilde dot ddot underline".split()
-LX_WRAP = "text textrm mathrm mathbf mathit operatorname mbox mathbb mathcal mathfrak mathsf mathtt ce chem".split()
-NOARG = ("left right displaystyle textstyle limits nolimits big Big bigl bigr Bigl Bigr "
-         "begin end frac dfrac tfrac binom dbinom tbinom sqrt vec overrightarrow").split()
-KNOWN = set(LX) | set(LX_ACC) | set(LX_WRAP) | set(NOARG)
+ASSETS = os.path.join(ROOT, "app", "src", "main", "assets")
 
 SUBJ_CODE = {"chinese":"CH","math":"MA","english":"EN","physics":"PH","chem":"CM",
              "bio":"BI","politics":"PL","history":"HI","geography":"GE"}
@@ -39,11 +26,6 @@ problems = collections.OrderedDict()
 def add(kind, msg):
     problems.setdefault(kind, []).append(msg)
 
-# ---- 非规范写法（P2-A 先统计；P2-B 数据迁移完成后把 STRICT_LATEX 改 True 转严格）----
-GREEK_CHARS = set("αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩϑϕϖϱς")
-UNI_OPERATORS = "×÷≤≥≠±∓"
-BARE_FUNC_RE = re.compile(
-    r"(?<![\\A-Za-z])(arcsin|arccos|arctan|sin|cos|tan|cot|sec|csc|log|ln|lg|lim|exp|max|min|sup|inf|det|gcd)(?![A-Za-z])")
 # P2-B 数据迁移已完成（Unicode 希腊字母 / ×÷≤≥≠±∓ / 裸函数名 → LaTeX 命令），转严格检查
 STRICT_LATEX = True
 latex_stats = collections.OrderedDict()
@@ -55,24 +37,6 @@ def note_latex(kind, where, snip):
     if STRICT_LATEX:
         add(kind, '%s：%s' % (where, (snip or '').replace('\n', '\\n')))
 
-def braces_ok(s):
-    """忽略 \\{ \\} 后的花括号配平"""
-    d = 0
-    i = 0
-    while i < len(s):
-        c = s[i]
-        if c == '\\':
-            i += 2
-            continue
-        if c == '{':
-            d += 1
-        elif c == '}':
-            d -= 1
-            if d < 0:
-                return False
-        i += 1
-    return d == 0
-
 def check_text(where, s):
     if not s:
         return
@@ -80,75 +44,8 @@ def check_text(where, s):
     if s.count('**') % 2 == 1:
         add('加粗标记未配对', '%s：%s' % (where, s[:70]))
         return  # 后面判定不稳，跳过
-    # 2) 花括号配平
-    if not braces_ok(s):
-        add('花括号不配平', '%s：%s' % (where, s[:70]))
-    # 3) 不认识的 LaTeX 命令（会原样显示成 \xxx）
-    for m in re.finditer(r'\\([A-Za-z]+)', s):
-        cmd = m.group(1)
-        if cmd not in KNOWN:
-            add('未支持的 LaTeX 命令', '%s：\\%s ｜ %s' % (where, cmd, s[:60]))
-    # 4) 裸 ^ 或 _ 后面没跟 { 也没跟单个字符（渲染成上/下标失败）
-    for m in re.finditer(r'(?<!\\)[\^_](?!\{|\w)', s):
-        add('上/下标写法异常', '%s：%s' % (where, s[:70]))
-        break
-    # 5) \frac 必须有两个参数
-    for m in re.finditer(r'\\(?:frac|dfrac|tfrac)\s*\{', s):
-        i = m.end() - 1
-        cnt = 0
-        n1 = n2 = False
-        j, d = i, 0
-        while j < len(s):
-            if s[j] == '\\':
-                j += 2; continue
-            if s[j] == '{': d += 1
-            elif s[j] == '}':
-                d -= 1
-                if d == 0:
-                    cnt += 1
-                    j += 1
-                    break
-            j += 1
-        n1 = cnt == 1
-        # 第二组必须紧挨着第一组（中间只允许空格）。原来是从第一组结束后「往后随便找一个 {…}」，
-        # 于是 \frac{a^{m}{n}}=ⁿ\sqrt{a^{m}} 这种漏写一组的会被后面 \sqrt 的花括号蒙混过关
-        # （v3.12.8 实测漏掉了这一条，故收紧）。
-        while j < len(s) and s[j] == ' ':
-            j += 1
-        d = 0
-        if j < len(s) and s[j] == '{':
-            while j < len(s):
-                if s[j] == '\\':
-                    j += 2; continue
-                if s[j] == '{': d += 1
-                elif s[j] == '}':
-                    d -= 1
-                    if d == 0:
-                        n2 = True
-                        break
-                j += 1
-        if not (n1 and n2):
-            add('frac 参数不完整', '%s：%s' % (where, s[:70]))
-    # 6) 残留未转换的上标字符（说明 latexify 没跑到或手写了奇怪字符）
-    if re.search(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]', s):
-        add('残留上标字符', '%s：%s' % (where, s[:70]))
-    # 7) 连续空行 / 行尾反斜杠
-    if s.rstrip().endswith('\\'):
-        add('行尾多余反斜杠', '%s：%s' % (where, s[-40:]))
-    if '\n\n\n' in s:
-        add('连续空行', '%s' % where)
-    # 8) 希腊字母后直接跟数字：多半是漏了 _{}，渲染出来角标不会下降（issue #73）
-    for m in re.finditer(r'[α-ωΑ-Ω][0-9]', s):
-        add('疑似下标漏写', '%s：%s' % (where, s[max(0, m.start() - 20):m.end() + 10]))
-        break
-    # 9) 非规范 LaTeX 写法（P2-A 统计；P2-B 迁移后 STRICT_LATEX=True 转严格）
-    for idx, ch in enumerate(s):
-        if ch in GREEK_CHARS:
-            note_latex('Unicode 希腊字母', where, s[max(0, idx - 15):idx + 15])
-        if ch in UNI_OPERATORS:
-            note_latex('Unicode 运算符', where, s[max(0, idx - 15):idx + 15])
-    for m in BARE_FUNC_RE.finditer(s):
-        note_latex('裸函数名', where, s[max(0, m.start() - 15):m.end() + 15])
+    # 2)~9) 共享 LaTeX 体检：括号 / 命令白名单 / 上下标 / frac / 非规范写法等
+    audit_text(where, s, add, note_latex)
 
 def norm(t):
     """标题归一化：去空格/标点/LaTeX，用来找近似重复"""
@@ -165,6 +62,12 @@ all_ids = {}
 all_titles = collections.defaultdict(list)   # 科目|归一化标题 -> [(父路径, 标题)]
 groups = 0
 leaves = 0
+formula_groups = 0
+formula_items = 0
+equation_groups = 0
+equation_items = 0
+ptable_count = 0
+image_refs = set()
 
 # v3 编号：分组 <科目码>-<序号>…；叶子 <日期YYMMDD>-<科目码>-<序号>…（日期在最前）
 # 正文里的注音是「字（拼音）」，译文页的原文行不带拼音（读音放在注释里），
@@ -174,6 +77,28 @@ PINYIN_RE = re.compile(r'（[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ
 
 def strip_pinyin(t):
     return PINYIN_RE.sub('', t or '')
+
+
+def check_image_ref(where, p, subj):
+    """配图引用必须落在本科目目录，文件真实存在；导入自定义内容也按这个约定找图。"""
+    if not isinstance(p, str) or not p.strip():
+        add('配图路径为空', where)
+        return
+    if '\\' in p or p.startswith('/') or '..' in p.split('/'):
+        add('配图路径写法不规范', '%s：%s' % (where, p))
+        return
+    prefix = 'img/%s/' % subj
+    if not p.startswith(prefix):
+        add('配图不在本科目目录', '%s：%s（应为 %s...）' % (where, p, prefix))
+        return
+    if os.path.splitext(p)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
+        add('配图格式不支持', '%s：%s' % (where, p))
+        return
+    fp = os.path.join(ASSETS, p.replace('/', os.sep))
+    if not os.path.isfile(fp):
+        add('引用的配图文件不存在', '%s：%s' % (where, p))
+        return
+    image_refs.add(p)
 
 
 GROUP_RE = re.compile(r'^[A-Z]{2}(-\d+)+$')
@@ -238,6 +163,8 @@ def walk(nodes, subj, path):
                 add('正文为空', where)
             check_text(where, body)
             check_text(where + '（标题）', name)
+            if n.get('img'):
+                check_image_ref(where, n['img'], subj)
 
             # 原文页不许出现圈号角标：角标只属于译文页那一行原文（课本习惯）
             if re.search(r'\^\{[\u2460-\u2473]', body):
@@ -260,6 +187,15 @@ def walk(nodes, subj, path):
                             add('附加行 tone 非法', '%s：%s / %r' % (where, bn, ln.get('tone')))
                         check_text('%s（%s·%s）' % (where, bn, ln.get('tag') or '-'),
                                    ln.get('text') or '')
+                        imgs = ln.get('imgs') or []
+                        if not isinstance(imgs, list):
+                            add('附加行 imgs 不是数组', '%s：%s / %r' % (where, bn, imgs))
+                            continue
+                        for p in imgs:
+                            check_image_ref('%s（%s·%s）' % (where, bn, ln.get('tag') or '-'),
+                                            p, subj)
+                        if not (ln.get('text') or '').strip() and not imgs:
+                            add('附加行既无文字也无图片', '%s：%s / %s' % (where, bn, ln.get('tag') or '-'))
 
                 # 译文块：每条原文去掉角标后，必须能在正文里按顺序找到，防止切句漏句/错位。
                 # 正文的 \n 只是排版（诗词可逐句换行），比对时必须忽略，否则换个换行方式就误报。
@@ -319,6 +255,45 @@ for oe in order_list:
         add('数据格式不对', '%s：nodes.json 没有 nodes 字段' % subj)
         continue
     walk(nodes, subj, [])
+    # 公式汇总（可选文件）：复用 formulas.py 的同一套校验
+    ffp = os.path.join(ddir, 'formulas.json')
+    if os.path.isfile(ffp):
+        try:
+            fo = json.load(open(ffp, encoding='utf-8'))
+        except Exception as e:
+            add('公式文件不是合法 JSON', '%s：%s' % (subj, e))
+        else:
+            formula_mod.validate_output(subj, fo, add, note_latex)
+            if isinstance(fo, dict) and isinstance(fo.get('groups'), list):
+                formula_groups += len(fo['groups'])
+                for g in fo['groups']:
+                    if isinstance(g, dict) and isinstance(g.get('items'), list):
+                        formula_items += len(g['items'])
+    # 化学方程式（可选文件）：复用 equations.py 的同一套校验
+    efp = os.path.join(ddir, 'equations.json')
+    if os.path.isfile(efp):
+        try:
+            eo = json.load(open(efp, encoding='utf-8'))
+        except Exception as e:
+            add('方程式文件不是合法 JSON', '%s：%s' % (subj, e))
+        else:
+            equation_mod.validate_output(subj, eo, add, note_latex)
+            if isinstance(eo, dict) and isinstance(eo.get('groups'), list):
+                equation_groups += len(eo['groups'])
+                for g in eo['groups']:
+                    if isinstance(g, dict) and isinstance(g.get('items'), list):
+                        equation_items += len(g['items'])
+    # 元素周期表（可选文件）：复用 ptable.py 的同一套校验
+    pfp = os.path.join(ddir, 'ptable.json')
+    if os.path.isfile(pfp):
+        try:
+            po = json.load(open(pfp, encoding='utf-8'))
+        except Exception as e:
+            add('周期表文件不是合法 JSON', '%s：%s' % (subj, e))
+        else:
+            ptable_mod.validate_output(po, add, note_latex)
+            if isinstance(po, dict) and isinstance(po.get('elements'), list):
+                ptable_count += len(po['elements'])
 
 # 同一科目里同一个标题出现在不同父路径下：可能是重复录入
 for key, lst in all_titles.items():
@@ -329,9 +304,27 @@ for key, lst in all_titles.items():
             add('同科目内重复标题', '%s：「%s」出现在 %d 个不同位置'
                 % (subj, lst[0][1], len(parents)))
 
+# 图片按科目归档后，不允许再出现根目录散图或本科目目录里没人引用的图（导入按目录打包）
+img_root = os.path.join(ASSETS, 'img')
+orphans = []
+for dp, _dirs, fns in os.walk(img_root):
+    for fn in fns:
+        rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
+        if rel not in image_refs:
+            orphans.append(rel)
+if orphans:
+    add('配图未被任何知识点引用', '、'.join(sorted(orphans)[:20]))
+
 print('分组节点：%d' % groups)
 print('叶子节点：%d' % leaves)
 print('编号总数：%d' % len(all_ids))
+if formula_groups or formula_items:
+    print('公式：%d 组 / %d 条' % (formula_groups, formula_items))
+if equation_groups or equation_items:
+    print('方程式：%d 组 / %d 条' % (equation_groups, equation_items))
+if ptable_count:
+    print('元素周期表：%d 条元素' % ptable_count)
+print('引用配图：%d 张' % len(image_refs))
 if latex_stats:
     print('\n非规范 LaTeX 写法统计（%s）：' % (
         '严格检查' if STRICT_LATEX else 'P2-B 迁移前只统计，不计入问题'))

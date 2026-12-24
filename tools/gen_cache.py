@@ -6,7 +6,7 @@
 App 启动时直接按固定顺序读二进制、建对象，首次安装也能快。
 
 格式（大端，与 MainActivity 的 writeNodeToCache / readNodeFromCache 严格一一对应）：
-    int32 magic = 0x485a4b32 ("HZK2")
+    int32 magic = 0x485a4b35 ("HZK5")
     int32 versionCode          # 与 APK 一致；不一致时 App 自动作废走 JSON
     int32 subjectCount
     每个科目: str key, str name, int32 featureCount, feature*, str aiTemplate, int32 rootCount, node*
@@ -14,7 +14,7 @@ App 启动时直接按固定顺序读二进制、建对象，首次安装也能�
         叶子: str body, str daily, int32 star, str img, str d, int32 blockCount, block*
               block: str name, str unit, str mark, int32 itemCount, item*
                      item: int32 lineCount, line*
-                           line: str tag, str text, str tone
+                           line: str tag, str text, str tone, int32 imgCount, str imgPath*
         分组: int32 childCount, node*
     str: int32 字节长度 + UTF-8 字节（不用 writeUTF：它的 modified UTF-8 在 \\0 和增补字符上不一致）
 
@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'data')
 MAN = os.path.join(ROOT, 'app', 'src', 'main', 'AndroidManifest.xml')
 OUT = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'kb_cache.bin')
-MAGIC = 0x485a4b34
+MAGIC = 0x485a4b35
 
 
 def w_int(out, n):
@@ -72,6 +72,10 @@ def extras_bytes(n):
                 w_str(buf, ln.get('tag', ''))
                 w_str(buf, ln.get('text', ''))
                 w_str(buf, ln.get('tone', 'body'))
+                imgs = ln.get('imgs') or []
+                w_int(buf, len(imgs))
+                for p in imgs:
+                    w_str(buf, p)
     return buf.getvalue()
 
 

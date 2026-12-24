@@ -9,6 +9,9 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 DATA_VERSION = 16
 sys.path.insert(0, TOOLS)
 import latex_migrate as LM
+import formulas as FM
+import equations as EQ
+import ptable as PT
 
 # ---------- LaTeX 标准化（数据层，UI 只负责渲染，二者解耦） ----------
 SUP_MAP = {'⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
@@ -60,6 +63,8 @@ def to_extra_block(b):
     """附加内容块：例题、译文共用一套结构，这里只做公式规范化，文案一个字不改。
 
     name/unit/mark 都是数据给的（「例题」+「道」+「例」），构建脚本不认识具体内容。
+    每行除了文字，还可以带 imgs：图片路径列表（相对 assets，格式 img/<科目>/...）。
+    允许一行只有图、没有字（图片题或图片解析）。
     """
     out = {"name": b.get("name", ""), "unit": b.get("unit", "")}
     if b.get("mark"):
@@ -69,10 +74,14 @@ def to_extra_block(b):
         lines = []
         for ln in it.get("lines", []):
             text = latexify(LM.normalize_text(ln.get("text", "")))
-            if not text:
+            imgs = [str(p).strip() for p in (ln.get("imgs") or []) if str(p).strip()]
+            if not text and not imgs:
                 continue
-            lines.append({"tag": ln.get("tag", ""), "text": text,
-                          "tone": ln.get("tone", "body")})
+            row = {"tag": ln.get("tag", ""), "text": text,
+                   "tone": ln.get("tone", "body")}
+            if imgs:
+                row["imgs"] = imgs
+            lines.append(row)
         if lines:
             items.append({"lines": lines})
     if items:
@@ -136,26 +145,84 @@ def to_subject(key, data):
 
 
 def load_subject(key):
-    """读取 tools/subjects/<科目>.py 的递归 TREE（新格式，唯一格式）。"""
+    """读取科目源：优先 tools/subjects/<key>/ 包（__init__ / tree.py / formulas.py），
+    回退旧的单文件 tools/subjects/<key>.py。"""
+    pkg = os.path.join(TOOLS, "subjects", key)
+    if os.path.isdir(pkg):
+        init = load_module("subjects/" + key + "/__init__.py")
+        tree_mod = load_module("subjects/" + key + "/tree.py")
+        name = getattr(init, "NAME", key)
+        tree = getattr(tree_mod, "TREE", [])
+        feats = list(getattr(init, "FEATURES", []))
+        fp = os.path.join(pkg, "formulas.py")
+        formulas = None
+        if os.path.isfile(fp):
+            formulas = getattr(load_module("subjects/" + key + "/formulas.py"), "FORMULAS", None)
+        ep = os.path.join(pkg, "equations.py")
+        equations = None
+        if os.path.isfile(ep):
+            equations = getattr(load_module("subjects/" + key + "/equations.py"), "EQUATIONS", None)
+        pp = os.path.join(pkg, "ptable.py")
+        ptable = None
+        if os.path.isfile(pp):
+            ptable = getattr(load_module("subjects/" + key + "/ptable.py"), "PTABLE", None)
+        return {"name": name, "nodes": tree, "features": feats, "formulas": formulas,
+                "equations": equations, "ptable": ptable}
     mod = load_module("subjects/" + key + ".py")
     name = getattr(mod, "NAME", key)
     tree = getattr(mod, "TREE", [])
     feats = list(getattr(mod, "FEATURES", []))
-    return {"name": name, "nodes": tree, "features": feats}
+    return {"name": name, "nodes": tree, "features": feats,
+            "formulas": getattr(mod, "FORMULAS", None),
+            "equations": getattr(mod, "EQUATIONS", None),
+            "ptable": getattr(mod, "PTABLE", None)}
 
 
 subjects = []
+formulas_by_subject = {}
+equations_by_subject = {}
+ptable_by_subject = {}
 extra_total = 0
 for key in subjects_order:
     fp = os.path.join(TOOLS, "subjects", key + ".py")
-    if not os.path.exists(fp):
+    pkg_dir = os.path.join(TOOLS, "subjects", key)
+    if not os.path.isdir(pkg_dir) and not os.path.exists(fp):
         print("! 缺少科目文件:", fp)
         continue
-    subjects.append(to_subject(key, load_subject(key)))
+    raw = load_subject(key)
+    formulas_by_subject[key] = raw.get("formulas")
+    equations_by_subject[key] = raw.get("equations")
+    ptable_by_subject[key] = raw.get("ptable")
+    subjects.append(to_subject(key, raw))
 
 # 按固定科目顺序排列
 by_key = {s["s"]: s for s in subjects}
 ordered = [by_key[k] for k in subjects_order if k in by_key]
+
+formula_problems = FM.validate_all(formulas_by_subject, [s["s"] for s in ordered])
+if formula_problems:
+    print("公式汇总校验不通过：")
+    for k, v in formula_problems.items():
+        print("【%s】%d 处" % (k, len(v)))
+        for x in v[:40]:
+            print("  -", x)
+    raise SystemExit(1)
+equation_problems = EQ.validate_all(equations_by_subject, [s["s"] for s in ordered])
+if equation_problems:
+    print("方程式汇总校验不通过：")
+    for k, v in equation_problems.items():
+        print("【%s】%d 处" % (k, len(v)))
+        for x in v[:40]:
+            print("  -", x)
+    raise SystemExit(1)
+ptable_problems = PT.validate_all(ptable_by_subject, [s["s"] for s in ordered])
+if ptable_problems:
+    print("周期表校验不通过：")
+    for k, v in ptable_problems.items():
+        print("【%s】%d 处" % (k, len(v)))
+        for x in v[:40]:
+            print("  -", x)
+    raise SystemExit(1)
 
 # ---------- 重复知识点合并（同科目内） ----------
 def _norm_title(t):
@@ -1004,7 +1071,7 @@ def apply_images(ordered):
         if target is None:
             print("! 配图未匹配:", key, ckw, "/", ikw, "->", img)
             continue
-        target["img"] = "img/%s.png" % img
+        target["img"] = "img/%s/%s.png" % (key, img)
         bound += 1
     return bound
 
@@ -1166,6 +1233,19 @@ old_fp = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "knowledge.js
 old_fp = os.path.abspath(old_fp)
 if os.path.exists(old_fp):
     os.remove(old_fp)
+# 公式汇总：没有 FORMULAS 的科目会清掉旧的 formulas.json
+formula_stats = FM.write_outputs(data_dir, formulas_by_subject, [s["s"] for s in ordered])
+formula_parts = ["%s %d组/%d条" % (s, g, i) for s, (g, i) in formula_stats.items() if g]
+if formula_parts:
+    print("公式汇总:", "；".join(formula_parts))
+equation_stats = EQ.write_outputs(data_dir, equations_by_subject, [s["s"] for s in ordered])
+equation_parts = ["%s %d组/%d条" % (s, g, i) for s, (g, i) in equation_stats.items() if g]
+if equation_parts:
+    print("方程式汇总:", "；".join(equation_parts))
+ptable_stats = PT.write_outputs(data_dir, ptable_by_subject, [s["s"] for s in ordered])
+ptable_parts = ["%s %d条元素" % (s, n) for s, n in ptable_stats.items() if n]
+if ptable_parts:
+    print("元素周期表:", "；".join(ptable_parts))
 
 n_group = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if not is_leaf(_n))
 n_item = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if is_leaf(_n))
