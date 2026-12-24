@@ -494,8 +494,6 @@ def main():
             continue
         if r.get("tag_name") == tag:
             continue
-        if is_pre and not r.get("tag_name", "").startswith("v" + base_of(new_ver) + "pre"):
-            continue
         delete_release_and_tag(token, r)
 
     print("== 自动核对（已用 %.1fs）==" % (time.time() - t0))
