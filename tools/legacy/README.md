@@ -15,7 +15,7 @@
 
 ## img_gen/ —— 重新生成配图
 
-App 里 58 张知识配图（`app/src/main/assets/data/<科目key>/img/*.png`，在科目文件夹的 img/ 里）大部分是这里画出来的：
+App 里 58 张知识配图（`app/src/main/assets/data/<科目key>/knowledge/img/*.png`，在科目文件夹的 knowledge/img/ 里）大部分是这里画出来的：
 其中 56 张在 `gen_all.py` 的 `ACTIVE` 清单里，另有 2 张是原图直接放进去的
 （`化学_5.2_周期表.png`、`地理_4.4_洋流分布.png`），本目录没有对应脚本。
 
@@ -34,7 +34,7 @@ python gen_all.py       # 全部重画
 注意：
 
 - 依赖 `Pillow`。字体写死 Windows 路径（`C:/Windows/Fonts/msyh.ttc`），换系统要改 `common.py` 顶部的 `FONT_R/FONT_B`。
-- 输出目录由 `common.py` 自动向上找仓库根推出（`<root>/app/src/main/assets/data/<科目key>/img`）；
+- 输出目录由 `common.py` 自动向上找仓库根推出（`<root>/app/src/main/assets/data/<科目key>/knowledge/img`）；
   科目由图片名开头的「数学_ / 物理_ / 化学_ …」决定，新图片名必须带科目前缀。
 - 脚本生成的图**是生成物，不要手改 png**；改图就改脚本再跑，改完 `git status` 看一眼是否只有预期的那几张变了。
 
@@ -78,7 +78,7 @@ python tools/legacy/hl_kit.py apply  <科目key> [--write]    # 把标注结果�
 
 **坑（这是归档的真正原因）**：这三份文件长得像数据源，`apply_trans.py` 甚至还能正常跑完并打印
 「已写入 N 篇」，但 `build_authored.py` 只按 9 个科目名取源、`chinese.py` 也不加载它们，
-所以**App 里不会有任何变化**，而 `check_data.py` 读的是 `assets/data/<s>/nodes.json`，同样不会报错。
+所以**App 里不会有任何变化**，而 `check_data.py` 读的是 `assets/data/<s>/knowledge/nodes.json`（+ examples/examples.json），同样不会报错。
 照着旧文档补译文，就是「写完、校验通过、装上一看没变」。
 改语文内容只认 `tools/subjects/chinese.py`。
 

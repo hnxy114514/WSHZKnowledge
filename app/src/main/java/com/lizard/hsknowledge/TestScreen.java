@@ -358,7 +358,7 @@ final class TestScreen {
                     total++;
                     try {
                         JSONObject so = readAssetJson("data/" + f + "/subject.json");
-                        JSONObject nd = readAssetJson("data/" + f + "/nodes.json");
+                        JSONObject nd = readAssetJson("data/" + f + "/knowledge/nodes.json");
                         JSONArray ns = nd.optJSONArray("nodes");
                         if (f.equals(so.optString("s", "")) && ns != null && ns.length() > 0) ok++;
                     } catch (Throwable ignored) { }
@@ -459,7 +459,7 @@ final class TestScreen {
                 if (!ok) return "失败：english/subject.json 没声明 wordbook 按钮";
                 return "通过：英语按钮已声明";
             } else if ("E017".equals(code)) {
-                JSONObject d = readAssetJson("data/chinese/nodes.json");
+                JSONObject d = readAssetJson("data/chinese/knowledge/nodes.json");
                 JSONObject found = findNode(d.optJSONArray("nodes"), "CH-04-03-03");
                 if (found == null) return "失败：语文树里没有每日一句节点";
                 JSONArray kids = found.optJSONArray("children");

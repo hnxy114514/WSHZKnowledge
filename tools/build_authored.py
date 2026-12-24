@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""把 tools/subjects/<科目>.py 的递归节点树合成为 App 用的分科数据（assets/data/<s>/subject.json + nodes.json）。
+"""把 tools/subjects/<科目>.py 的递归节点树合成为 App 用的分科数据
+（assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json + modules/）。
 源文件只写内容：分组节点 = name + children，叶子 = name + body；层级可以任意深。
 编号 / 日期 / 星级由本脚本按层级路径自动生成，源文件不写。"""
 import json, os, importlib.util, sys, re, difflib
 from collections import Counter
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-DATA_VERSION = 16
+DATA_VERSION = 17
 sys.path.insert(0, TOOLS)
 import latex_migrate as LM
 import formulas as FM
@@ -1173,6 +1174,44 @@ def to_output_subject(s):
     return out
 
 
+def stable_node_key(nid):
+    """叶子稳定编号：去掉最前面的 6 位日期段（与 App.stableKey 同义）。"""
+    if len(nid) > 7 and nid[6] == "-" and nid[:6].isdigit():
+        return nid[7:]
+    return nid
+
+
+def split_out_examples(nodes):
+    """把 name=='例题' 的 extra 块从输出节点摘出来 → examples.json 的 blocks。
+
+    每块加 node=叶子稳定编号（日期段变了也能挂上），其余字段原样。
+    当前数据里有例题的节点顺序均为「译文 ｜ 例题」或只有「例题」，摘除后挂回末尾顺序不变。
+    """
+    blocks = []
+    def rec(ns):
+        for n in ns:
+            if "children" in n:
+                rec(n["children"])
+                continue
+            ex = n.get("extra") or []
+            if not ex:
+                continue
+            keep = []
+            for b in ex:
+                if (b.get("name") or "") == "例题":
+                    nb = {"node": stable_node_key(n.get("id", ""))}
+                    nb.update(b)
+                    blocks.append(nb)
+                else:
+                    keep.append(b)
+            if keep:
+                n["extra"] = keep
+            else:
+                n.pop("extra", None)
+    rec(nodes)
+    return blocks
+
+
 def migrate_ordered(ordered):
     """输出前统一把标题 / 正文 / 例题译文里的 Unicode 写法迁成 LaTeX 命令（P2-B）。
     必须在 assign_ids 之后做：编号用的路径名和收藏匹配仍按老写法，命中后再迁移显示文本。"""
@@ -1202,7 +1241,7 @@ hl_total, hl_miss = apply_highlights(ordered)
 id_g, id_i = assign_ids(ordered)
 latex_n = migrate_ordered(ordered)
 
-# 分科输出：每科一个文件夹（subject.json 描述 + nodes.json 知识点树）+ order.json 索引
+# 分科输出：每科一个文件夹（subject.json + knowledge/nodes.json + examples/examples.json + modules/）+ order.json 索引
 data_dir = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data")
 data_dir = os.path.abspath(data_dir)
 if not os.path.isdir(data_dir):
@@ -1210,17 +1249,29 @@ if not os.path.isdir(data_dir):
 for s in ordered:
     subj = to_output_subject(s)
     nodes = subj.pop("nodes")
+    ex_blocks = split_out_examples(nodes)
     sdir = os.path.join(data_dir, s["s"])
     os.makedirs(sdir, exist_ok=True)
+    kdir = os.path.join(sdir, "knowledge")
+    edir = os.path.join(sdir, "examples")
+    os.makedirs(kdir, exist_ok=True)
     # 不留任何缩进和空格：这是 App 的产物、没人手改，但每多一个空格都要在手表上多解析一会儿。
     # 原来 indent=1 让文件里约 12% 是空白，去掉后体积和解析时间一起降。
     with open(os.path.join(sdir, "subject.json"), "w", encoding="utf-8") as f:
         desc = {"v": DATA_VERSION}
         desc.update(subj)            # s / name / features（有的话），与格式规范一致
         json.dump(desc, f, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(sdir, "nodes.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(kdir, "nodes.json"), "w", encoding="utf-8") as f:
         json.dump({"v": DATA_VERSION, "nodes": nodes},
                   f, ensure_ascii=False, separators=(",", ":"))
+    ex_fp = os.path.join(edir, "examples.json")
+    if ex_blocks:
+        os.makedirs(edir, exist_ok=True)
+        with open(ex_fp, "w", encoding="utf-8") as f:
+            json.dump({"v": DATA_VERSION, "blocks": ex_blocks},
+                      f, ensure_ascii=False, separators=(",", ":"))
+    elif os.path.exists(ex_fp):
+        os.remove(ex_fp)          # 例题全删走后不留空文件
     old_fp = os.path.join(data_dir, s["s"] + ".json")
     if os.path.exists(old_fp):
         os.remove(old_fp)            # 旧的「每科一个文件」布局：迁移后清掉
@@ -1249,7 +1300,7 @@ if ptable_parts:
 
 n_group = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if not is_leaf(_n))
 n_item = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if is_leaf(_n))
-print("已生成分科数据 assets/data/<科目>/（subject.json + nodes.json）+ order.json")
+print("已生成分科数据 assets/data/<科目>/（subject.json + knowledge/nodes.json + examples/examples.json + modules/）+ order.json")
 print("科目:", [s["name"] for s in ordered])
 print("分组数:", n_group, " 叶子数:", n_item)
 print("配图绑定:", img_total, " 分数化节数:", frac_n, " 人工标重点:", hl_total, "未匹配:", hl_miss)

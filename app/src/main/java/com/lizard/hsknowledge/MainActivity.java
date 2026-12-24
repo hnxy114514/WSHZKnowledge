@@ -1363,7 +1363,7 @@ public class MainActivity extends Activity {
             n.daily = no.optString("daily", "");
             n.action = no.optString("action", "");
             n.star = no.optInt("star", 2);
-            n.img = subjectImg(s.key, no.optString("img", ""));
+            n.img = subjectImg(s.key, "knowledge", no.optString("img", ""));
             n.d = no.optString("d", "");
             try {
                 JSONArray blks = no.optJSONArray("extra");
@@ -1375,6 +1375,8 @@ public class MainActivity extends Activity {
                         b.name = bo.optString("name", "");
                         b.unit = bo.optString("unit", "");
                         b.mark = bo.optString("mark", "");
+                        // examples.json 合进来的块带 node（稳定编号），图片相对 examples/；其余 extra 相对 knowledge/
+                        String imgKind = bo.optString("node", "").length() > 0 ? "examples" : "knowledge";
                         JSONArray its = bo.optJSONArray("items");
                         if (its != null) {
                             for (int j = 0; j < its.length(); j++) {
@@ -1393,7 +1395,7 @@ public class MainActivity extends Activity {
                                     if (ims != null) {
                                         for (int z = 0; z < ims.length(); z++) {
                                             String p = ims.optString(z, "");
-                                            if (p.length() > 0) ln.imgs.add(subjectImg(s.key, p));
+                                            if (p.length() > 0) ln.imgs.add(subjectImg(s.key, imgKind, p));
                                         }
                                     }
                                     if (ln.text.length() > 0 || !ln.imgs.isEmpty()) it.lines.add(ln);
@@ -1413,11 +1415,53 @@ public class MainActivity extends Activity {
         return n;
     }
 
-    /** nodes.json 里 img/imgs 写的是相对本科目文件夹的 img/...；进内存统一补成 assets 路径 data/<key>/img/...。 */
-    static String subjectImg(String key, String rel) {
+    /** knowledge/nodes.json 的 img 和 extra.imgs 相对 knowledge/，examples.json 的 imgs 相对 examples/；
+     *  进内存统一补成 assets 路径 data/<key>/<kind>/img/...。 */
+    static String subjectImg(String key, String kind, String rel) {
         if (rel == null || rel.length() == 0) return "";
         if (rel.startsWith("data/")) return rel;   // 兼容已经传完整资源路径的旧数据/缓存
-        return "data/" + key + "/" + rel;
+        return "data/" + key + "/" + kind + "/" + rel;
+    }
+
+    /** 把 examples/examples.json 的 blocks 按稳定编号挂回知识点 JSON（与 build/gen_cache 的合并一致）。 */
+    private static void mergeExamples(JSONObject nodesFile, JSONObject exFile) {
+        if (nodesFile == null || exFile == null) return;
+        JSONArray blocks = exFile.optJSONArray("blocks");
+        JSONArray roots = nodesFile.optJSONArray("nodes");
+        if (blocks == null || roots == null) return;
+        java.util.HashMap<String, JSONObject> byKey = new java.util.HashMap<String, JSONObject>();
+        indexNodesByStable(roots, byKey);
+        for (int i = 0; i < blocks.length(); i++) {
+            JSONObject bo = blocks.optJSONObject(i);
+            if (bo == null) continue;
+            JSONObject n = byKey.get(bo.optString("node", ""));
+            if (n == null) continue;
+            JSONArray ex = n.optJSONArray("extra");
+            try {
+                if (ex == null) {
+                    ex = new JSONArray();
+                    n.put("extra", ex);
+                }
+                ex.put(bo);
+            } catch (Exception ignored) {
+                // 坏块跳过：不能因为一条坏的 examples 记录让整科读不出来
+            }
+        }
+    }
+
+    private static void indexNodesByStable(JSONArray nodes, java.util.HashMap<String, JSONObject> out) {
+        if (nodes == null) return;
+        for (int i = 0; i < nodes.length(); i++) {
+            JSONObject n = nodes.optJSONObject(i);
+            if (n == null) continue;
+            JSONArray kids = n.optJSONArray("children");
+            if (kids != null) {
+                indexNodesByStable(kids, out);
+            } else {
+                String id = n.optString("id", "");
+                out.put(stableKey(id), n);
+            }
+        }
     }
 
     /** 全量解析：把整科文件读成 JSONObject 再递归建 Node。
@@ -1490,9 +1534,14 @@ public class MainActivity extends Activity {
                     String key = oe.optString("s", "");
                     String name = oe.optString("name", key);
                     JSONObject so = readJsonAsset("data/" + key + "/subject.json");
-                    JSONObject nodesFile = readJsonAsset("data/" + key + "/nodes.json");
+                    JSONObject nodesFile = readJsonAsset("data/" + key + "/knowledge/nodes.json");
                     JSONArray ns = nodesFile.optJSONArray("nodes");
                     if (ns == null) continue;
+                    JSONObject exFile = null;
+                    try {
+                        exFile = readJsonAsset("data/" + key + "/examples/examples.json");
+                    } catch (Exception ignored) { }
+                    mergeExamples(nodesFile, exFile);
                     so.put("nodes", ns);
                     so.put("s", key);
                     so.put("name", name);

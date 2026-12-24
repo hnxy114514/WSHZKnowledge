@@ -3,7 +3,7 @@
 统一风格：640x470 白底、深蓝标题、黑线示意图、底部公式说明。
 公式用与 App 相同的数学语法：^{上标}、_{下标}、\\frac{分子}{分母}、\\sqrt{内容}，
 由 t/rich 绘制成真正的上下标、上下分数与带横线的根式。
-输出：app/src/main/assets/data/<科目键>/img/*.png
+输出：app/src/main/assets/data/<科目键>/knowledge/img/*.png
       （按图片名开头的「数学_ / 物理_ / ...」找科目目录，和 App 的题库目录一一对应）
 """
 import os
@@ -382,7 +382,7 @@ class C(object):
         key = SUBJECT_DIRS.get(prefix)
         if not key:
             raise ValueError("配图名必须以科目前缀开头（数学_ / 物理_ / 化学_ ...）：" + name)
-        out_dir = os.path.join(OUT, key, "img")
+        out_dir = os.path.join(OUT, key, "knowledge", "img")
         if not os.path.isdir(out_dir):
             os.makedirs(out_dir)
         p = os.path.join(out_dir, name + ".png")

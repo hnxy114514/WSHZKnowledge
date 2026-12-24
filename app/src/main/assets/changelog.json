@@ -2,6 +2,15 @@
  "version": 1,
  "log": [
   {
+   "v": "5.5.6pre5",
+   "d": "12-24",
+   "items": [
+    "科目数据目录重构：每科拆成 knowledge/（nodes.json + img 知识点配图）、examples/（examples.json + img 例题图）、modules/（formulas.json、equations.json、ptable.json）。整个科目文件夹可直接打包。",
+    "例题从 nodes.json 单独拆到 examples/examples.json，按知识点的稳定编号挂回；知识点配图、例题图片分别归档。",
+    "同步改造构建、缓存、读取、数据体检与文档；界面操作和内容不变。"
+   ]
+  },
+  {
    "v": "5.5.6pre4",
    "d": "12-24",
    "items": [

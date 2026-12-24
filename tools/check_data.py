@@ -68,6 +68,7 @@ equation_groups = 0
 equation_items = 0
 ptable_count = 0
 image_refs = set()
+examples_total = 0
 
 # v3 编号：分组 <科目码>-<序号>…；叶子 <日期YYMMDD>-<科目码>-<序号>…（日期在最前）
 # 正文里的注音是「字（拼音）」，译文页的原文行不带拼音（读音放在注释里），
@@ -79,8 +80,14 @@ def strip_pinyin(t):
     return PINYIN_RE.sub('', t or '')
 
 
-def check_image_ref(where, p, subj):
-    """配图引用写成相对本科目文件夹的 img/...，实际文件在 data/<subj>/img/ 下。"""
+def stable_id(nid):
+    if isinstance(nid, str) and len(nid) > 7 and nid[6] == '-' and nid[:6].isdigit():
+        return nid[7:]
+    return nid or ''
+
+
+def check_image_ref(where, p, subj, kind):
+    """图片引用写相对 knowledge/ 或 examples/ 的 img/...；实际在 data/<subj>/<kind>/img/ 下。"""
     if not isinstance(p, str) or not p.strip():
         add('配图路径为空', where)
         return
@@ -94,11 +101,11 @@ def check_image_ref(where, p, subj):
     if os.path.splitext(p)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
         add('配图格式不支持', '%s：%s' % (where, p))
         return
-    fp = os.path.join(ASSETS, 'data', subj, p.replace('/', os.sep))
+    fp = os.path.join(ASSETS, 'data', subj, kind, p.replace('/', os.sep))
     if not os.path.isfile(fp):
         add('引用的配图文件不存在', '%s：%s' % (where, p))
         return
-    image_refs.add('data/%s/%s' % (subj, p))
+    image_refs.add('data/%s/%s/%s' % (subj, kind, p))
 
 
 GROUP_RE = re.compile(r'^[A-Z]{2}(-\d+)+$')
@@ -164,7 +171,7 @@ def walk(nodes, subj, path):
             check_text(where, body)
             check_text(where + '（标题）', name)
             if n.get('img'):
-                check_image_ref(where, n['img'], subj)
+                check_image_ref(where, n['img'], subj, 'knowledge')
 
             # 原文页不许出现圈号角标：角标只属于译文页那一行原文（课本习惯）
             if re.search(r'\^\{[\u2460-\u2473]', body):
@@ -173,6 +180,9 @@ def walk(nodes, subj, path):
             # 附加内容块：例题、译文共用同一套结构，这里只校验结构完整性
             for b in (n.get('extra') or []):
                 bn = b.get('name') or ''
+                if '例题' in bn and b.get('_origin') != 'examples':
+                    add('例题块仍在 knowledge/nodes.json 里', where)
+                img_kind = 'examples' if b.get('_origin') == 'examples' else 'knowledge'
                 if not bn.strip():
                     add('附加块缺 name（按钮文案来自这里）', where)
                 items = b.get('items') or []
@@ -193,7 +203,7 @@ def walk(nodes, subj, path):
                             continue
                         for p in imgs:
                             check_image_ref('%s（%s·%s）' % (where, bn, ln.get('tag') or '-'),
-                                            p, subj)
+                                            p, subj, img_kind)
                         if not (ln.get('text') or '').strip() and not imgs:
                             add('附加行既无文字也无图片', '%s：%s / %s' % (where, bn, ln.get('tag') or '-'))
 
@@ -231,7 +241,7 @@ for oe in order_list:
         continue
     ddir = os.path.join(DATA, subj)
     sfp = os.path.join(ddir, 'subject.json')
-    nfp = os.path.join(ddir, 'nodes.json')
+    nfp = os.path.join(ddir, 'knowledge', 'nodes.json')
     if not os.path.isfile(sfp):
         add('缺 subject.json', '%s（%s）' % (subj, sfp))
         continue
@@ -254,9 +264,50 @@ for oe in order_list:
     if nodes is None:
         add('数据格式不对', '%s：nodes.json 没有 nodes 字段' % subj)
         continue
+    # 例题在 examples/examples.json，按 node 稳定编号挂回叶子后一起检查（不改源文件）。
+    leaf_by_key = {}
+    def index_leaves(ns, out):
+        for n in ns:
+            if not isinstance(n, dict):
+                continue
+            kids = n.get('children')
+            if kids:
+                index_leaves(kids, out)
+            else:
+                out[stable_id(n.get('id', ''))] = n
+    index_leaves(nodes, leaf_by_key)
+    exp_fp = os.path.join(ddir, 'examples', 'examples.json')
+    if os.path.isfile(exp_fp):
+        try:
+            exo = json.load(open(exp_fp, encoding='utf-8'))
+        except Exception as e:
+            add('例题文件不是合法 JSON', '%s：%s' % (subj, e))
+        else:
+            blks = exo.get('blocks') if isinstance(exo, dict) else None
+            if not isinstance(blks, list):
+                add('例题文件缺 blocks 数组', '%s：%s' % (subj, exp_fp))
+            else:
+                for b in blks:
+                    if not isinstance(b, dict):
+                        add('例题条目不是对象', subj)
+                        continue
+                    nk = b.get('node', '')
+                    target = leaf_by_key.get(nk)
+                    if target is None:
+                        add('例题挂靠的知识点不存在', '%s：node=%r' % (subj, nk))
+                        continue
+                    bb = dict(b)
+                    bb.pop('node', None)
+                    bb['_origin'] = 'examples'
+                    extra = target.get('extra')
+                    if not isinstance(extra, list):
+                        extra = []
+                    extra.append(bb)
+                    target['extra'] = extra
+                    examples_total += len(bb.get('items') or [])
     walk(nodes, subj, [])
     # 公式汇总（可选文件）：复用 formulas.py 的同一套校验
-    ffp = os.path.join(ddir, 'formulas.json')
+    ffp = os.path.join(ddir, 'modules', 'formulas.json')
     if os.path.isfile(ffp):
         try:
             fo = json.load(open(ffp, encoding='utf-8'))
@@ -270,7 +321,7 @@ for oe in order_list:
                     if isinstance(g, dict) and isinstance(g.get('items'), list):
                         formula_items += len(g['items'])
     # 化学方程式（可选文件）：复用 equations.py 的同一套校验
-    efp = os.path.join(ddir, 'equations.json')
+    efp = os.path.join(ddir, 'modules', 'equations.json')
     if os.path.isfile(efp):
         try:
             eo = json.load(open(efp, encoding='utf-8'))
@@ -284,7 +335,7 @@ for oe in order_list:
                     if isinstance(g, dict) and isinstance(g.get('items'), list):
                         equation_items += len(g['items'])
     # 元素周期表（可选文件）：复用 ptable.py 的同一套校验
-    pfp = os.path.join(ddir, 'ptable.json')
+    pfp = os.path.join(ddir, 'modules', 'ptable.json')
     if os.path.isfile(pfp):
         try:
             po = json.load(open(pfp, encoding='utf-8'))
@@ -310,17 +361,15 @@ if os.path.exists(old_img_root):
     add('旧的顶层 assets/img 目录还在', old_img_root)
 orphans = []
 data_root = os.path.join(ASSETS, 'data')
-for subj_name in sorted(os.listdir(data_root)):
-    img_root = os.path.join(data_root, subj_name, 'img')
-    if not os.path.isdir(img_root):
-        continue
-    for dp, _dirs, fns in os.walk(img_root):
-        for fn in fns:
-            rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
-            if rel not in image_refs:
-                orphans.append(rel)
+for dp, _dirs, fns in os.walk(data_root):
+    for fn in fns:
+        if os.path.splitext(fn)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
+            continue
+        rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
+        if rel not in image_refs:
+            orphans.append(rel)
 if orphans:
-    add('配图未被任何知识点引用', '、'.join(sorted(orphans)[:20]))
+    add('配图未被任何知识点/例题引用', '、'.join(sorted(orphans)[:20]))
 
 print('分组节点：%d' % groups)
 print('叶子节点：%d' % leaves)
@@ -332,6 +381,7 @@ if equation_groups or equation_items:
 if ptable_count:
     print('元素周期表：%d 条元素' % ptable_count)
 print('引用配图：%d 张' % len(image_refs))
+print('例题：%d 道' % examples_total)
 if latex_stats:
     print('\n非规范 LaTeX 写法统计（%s）：' % (
         '严格检查' if STRICT_LATEX else 'P2-B 迁移前只统计，不计入问题'))

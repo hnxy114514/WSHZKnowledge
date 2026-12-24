@@ -320,7 +320,7 @@ final class FormulaScreen {
     private String loadJson(String key) {
         if (key == null || key.length() == 0) return null;
         try {
-            InputStream is = a.getAssets().open("data/" + key + "/formulas.json");
+        InputStream is = a.getAssets().open("data/" + key + "/modules/formulas.json");
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;

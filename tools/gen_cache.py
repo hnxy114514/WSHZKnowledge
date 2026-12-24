@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""把 assets/data/<s>/subject.json + nodes.json 预编译成 App 直接读的二进制缓存（assets/kb_cache.bin）。
+"""把 assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json
+预编译成 App 直接读的二进制缓存（assets/kb_cache.bin）。examples 的块在写缓存前挂回对应叶子
+（和旧版 nodes.json 内嵌 extra 时的二进制内容一致），界面读取路径完全不变。
 
 为什么要有这个：手表上解析 1.47 MB JSON 要 2.6 秒（org.json 是主要开销），
 而建 1914 个 Node 对象只要几百毫秒。把「词法分析」这一步挪到构建期，
@@ -53,13 +55,13 @@ def marks_of(n):
     return '/'.join(seen)
 
 
-def asset_img(subj, p):
-    """nodes.json 里的 img/imgs 相对科目文件夹（img/...）；缓存里存 App 直接 open 的 assets 路径。"""
+def asset_img(subj, kind, p):
+    """数据里的 img/imgs 相对 knowledge/ 或 examples/（img/...）；缓存里存 App 直接 open 的 assets 路径。"""
     if not p:
         return ''
     if p.startswith('data/'):
         return p
-    return 'data/%s/%s' % (subj, p)
+    return 'data/%s/%s/%s' % (subj, kind, p)
 
 
 def extras_bytes(n, subj):
@@ -69,6 +71,7 @@ def extras_bytes(n, subj):
     blocks = n.get('extra', []) or []
     w_int(buf, len(blocks))
     for b in blocks:
+        kind = 'examples' if b.get('_origin') == 'examples' else 'knowledge'
         w_str(buf, b.get('name', ''))
         w_str(buf, b.get('unit', ''))
         w_str(buf, b.get('mark', ''))
@@ -84,7 +87,7 @@ def extras_bytes(n, subj):
                 imgs = ln.get('imgs') or []
                 w_int(buf, len(imgs))
                 for p in imgs:
-                    w_str(buf, asset_img(subj, p))
+                    w_str(buf, asset_img(subj, kind, p))
     return buf.getvalue()
 
 
@@ -102,12 +105,42 @@ def w_node(out, n, subj):
     w_str(out, n.get('body', ''))
     w_str(out, n.get('daily', ''))
     w_int(out, n.get('star', 2))
-    w_str(out, asset_img(subj, n.get('img', '')))
+    w_str(out, asset_img(subj, 'knowledge', n.get('img', '')))
     w_str(out, n.get('d', ''))
     w_str(out, marks_of(n))          # 列表行标记，构建时算好，App 不必为它解析附加内容
     ex = extras_bytes(n, subj)       # 附加内容整段打包：App 启动只存字节，进详情页才解析
     w_int(out, len(ex))
     out.write(ex)
+
+
+def stable_key(nid):
+    """与 App.stableKey 同义：去掉叶子 id 最前面的 6 位日期段。"""
+    if len(nid) > 7 and nid[6] == '-' and nid[:6].isdigit():
+        return nid[7:]
+    return nid
+
+
+def merge_examples(nodes, ex):
+    """把 examples.json['blocks'] 按 node 稳定编号挂回对应叶子的 extra 末尾（只在内存合并）。"""
+    blocks = (ex or {}).get('blocks') or []
+    if not blocks:
+        return
+    by_key = {}
+    def walk(ns):
+        for n in ns:
+            if 'children' in n:
+                walk(n['children'])
+            else:
+                by_key[stable_key(n.get('id', ''))] = n
+    walk(nodes.get('nodes') or [])
+    for b in blocks:
+        n = by_key.get(b.get('node', ''))
+        if n is None:
+            print('! 例题挂靠的知识点不存在:', b.get('node', ''))
+            continue
+        nb = {k: v for k, v in b.items() if k != 'node'}
+        nb['_origin'] = 'examples'
+        n.setdefault('extra', []).append(nb)
 
 
 def main():
@@ -127,7 +160,11 @@ def main():
         for o in order:
             sdir = os.path.join(DATA, o['s'])
             sub = json.load(open(os.path.join(sdir, 'subject.json'), encoding='utf-8'))
-            nodes = json.load(open(os.path.join(sdir, 'nodes.json'), encoding='utf-8'))
+            nodes = json.load(open(os.path.join(sdir, 'knowledge', 'nodes.json'), encoding='utf-8'))
+            ex_fp = os.path.join(sdir, 'examples', 'examples.json')
+            if os.path.isfile(ex_fp):
+                ex = json.load(open(ex_fp, encoding='utf-8'))
+                merge_examples(nodes, ex)
             w_str(out, o['s'])
             w_str(out, sub.get('name', o.get('name', o['s'])))
             feats = sub.get('features') or []

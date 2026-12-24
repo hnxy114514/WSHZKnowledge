@@ -115,7 +115,7 @@ final class PtableScreen {
 
     private String loadJson() {
         try {
-            InputStream is = a.getAssets().open("data/chem/ptable.json");
+        InputStream is = a.getAssets().open("data/chem/modules/ptable.json");
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
