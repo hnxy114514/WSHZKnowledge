@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """能量流动与营养级 配图生成脚本。
-单独运行：python b_ecosys.py  （只生成这一张，写入 app/src/main/assets/img/b_ecosys.png）
+单独运行：python b_ecosys.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

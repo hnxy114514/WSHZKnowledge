@@ -80,25 +80,25 @@ def strip_pinyin(t):
 
 
 def check_image_ref(where, p, subj):
-    """配图引用必须落在本科目目录，文件真实存在；导入自定义内容也按这个约定找图。"""
+    """配图引用写成相对本科目文件夹的 img/...，实际文件在 data/<subj>/img/ 下。"""
     if not isinstance(p, str) or not p.strip():
         add('配图路径为空', where)
         return
     if '\\' in p or p.startswith('/') or '..' in p.split('/'):
         add('配图路径写法不规范', '%s：%s' % (where, p))
         return
-    prefix = 'img/%s/' % subj
+    prefix = 'img/'
     if not p.startswith(prefix):
-        add('配图不在本科目目录', '%s：%s（应为 %s...）' % (where, p, prefix))
+        add('配图不在本科目 img/ 目录', '%s：%s（应为 img/...）' % (where, p))
         return
     if os.path.splitext(p)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
         add('配图格式不支持', '%s：%s' % (where, p))
         return
-    fp = os.path.join(ASSETS, p.replace('/', os.sep))
+    fp = os.path.join(ASSETS, 'data', subj, p.replace('/', os.sep))
     if not os.path.isfile(fp):
         add('引用的配图文件不存在', '%s：%s' % (where, p))
         return
-    image_refs.add(p)
+    image_refs.add('data/%s/%s' % (subj, p))
 
 
 GROUP_RE = re.compile(r'^[A-Z]{2}(-\d+)+$')
@@ -304,14 +304,21 @@ for key, lst in all_titles.items():
             add('同科目内重复标题', '%s：「%s」出现在 %d 个不同位置'
                 % (subj, lst[0][1], len(parents)))
 
-# 图片按科目归档后，不允许再出现根目录散图或本科目目录里没人引用的图（导入按目录打包）
-img_root = os.path.join(ASSETS, 'img')
+# 图片在各科数据文件夹的 img/ 里，不允许出现没人引用的图（导入按科目文件夹整包打包）
+old_img_root = os.path.join(ASSETS, 'img')
+if os.path.exists(old_img_root):
+    add('旧的顶层 assets/img 目录还在', old_img_root)
 orphans = []
-for dp, _dirs, fns in os.walk(img_root):
-    for fn in fns:
-        rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
-        if rel not in image_refs:
-            orphans.append(rel)
+data_root = os.path.join(ASSETS, 'data')
+for subj_name in sorted(os.listdir(data_root)):
+    img_root = os.path.join(data_root, subj_name, 'img')
+    if not os.path.isdir(img_root):
+        continue
+    for dp, _dirs, fns in os.walk(img_root):
+        for fn in fns:
+            rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
+            if rel not in image_refs:
+                orphans.append(rel)
 if orphans:
     add('配图未被任何知识点引用', '、'.join(sorted(orphans)[:20]))
 

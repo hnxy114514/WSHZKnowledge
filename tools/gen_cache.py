@@ -53,7 +53,16 @@ def marks_of(n):
     return '/'.join(seen)
 
 
-def extras_bytes(n):
+def asset_img(subj, p):
+    """nodes.json 里的 img/imgs 相对科目文件夹（img/...）；缓存里存 App 直接 open 的 assets 路径。"""
+    if not p:
+        return ''
+    if p.startswith('data/'):
+        return p
+    return 'data/%s/%s' % (subj, p)
+
+
+def extras_bytes(n, subj):
     """附加内容序列化成一段字节，格式与 Java 的 readExtrasFrom 对应。"""
     import io as _io
     buf = _io.BytesIO()
@@ -75,11 +84,11 @@ def extras_bytes(n):
                 imgs = ln.get('imgs') or []
                 w_int(buf, len(imgs))
                 for p in imgs:
-                    w_str(buf, p)
+                    w_str(buf, asset_img(subj, p))
     return buf.getvalue()
 
 
-def w_node(out, n):
+def w_node(out, n, subj):
     w_str(out, n.get('id', ''))
     w_str(out, n.get('name', ''))
     kids = n.get('children')
@@ -87,16 +96,16 @@ def w_node(out, n):
         out.write(b'\x00')
         w_int(out, len(kids))
         for c in kids:
-            w_node(out, c)
+            w_node(out, c, subj)
         return
     out.write(b'\x01')
     w_str(out, n.get('body', ''))
     w_str(out, n.get('daily', ''))
     w_int(out, n.get('star', 2))
-    w_str(out, n.get('img', ''))
+    w_str(out, asset_img(subj, n.get('img', '')))
     w_str(out, n.get('d', ''))
     w_str(out, marks_of(n))          # 列表行标记，构建时算好，App 不必为它解析附加内容
-    ex = extras_bytes(n)             # 附加内容整段打包：App 启动只存字节，进详情页才解析
+    ex = extras_bytes(n, subj)       # 附加内容整段打包：App 启动只存字节，进详情页才解析
     w_int(out, len(ex))
     out.write(ex)
 
@@ -129,7 +138,7 @@ def main():
             roots = nodes.get('nodes', []) or []
             w_int(out, len(roots))
             for n in roots:
-                w_node(out, n)
+                w_node(out, n, o['s'])
     os.replace(tmp, OUT)
     print('kb_cache.bin %d 字节（versionCode %d，%d 科）' % (os.path.getsize(OUT), ver, len(order)))
 

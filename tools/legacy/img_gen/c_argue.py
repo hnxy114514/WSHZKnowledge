@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """议论文结构 配图生成脚本。
-单独运行：python c_argue.py  （只生成这一张，写入 app/src/main/assets/img/c_argue.png）
+单独运行：python c_argue.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """中国近代史时间轴 配图生成脚本。
-单独运行：python h_modern.py  （只生成这一张，写入 app/src/main/assets/img/h_modern.png）
+单独运行：python h_modern.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

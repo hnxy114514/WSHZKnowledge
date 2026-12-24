@@ -30,8 +30,8 @@ TREE = [
 **判断技巧：先看轴的含义，再看斜率与面积的物理意义**，这是图象题的唯一入口。""",
              "extra": [{"name": "例题", "unit": "道", "mark": "例",
                 "items": [{"lines": [
-                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/physics/ex_2024_xkb_7_stem.png"]},
-                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/physics/ex_2024_xkb_7_sol.png"]}]}]}]},
+                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/ex_2024_xkb_7_stem.png"]},
+                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/ex_2024_xkb_7_sol.png"]}]}]}]},
             {"name": '位移、速度与加速度的关系',
              "body": """位移是矢量，表示位置变化；路程是标量，表示轨迹长度；**只有单向直线运动时位移大小才等于路程**。
 速度是位移的变化率（v=\\frac{\\Delta{}x}{\\Delta{}t}）；加速度是速度的变化率（a=\\frac{\\Delta{}v}{\\Delta{}t}），两者不同。
@@ -75,8 +75,8 @@ a 与 v 反向时，物体先减速到零再反向加速，这类题的坑在于
              "body": '弹力产生条件：接触且有弹性形变。\n支持力、压力方向垂直接触面；绳的拉力沿绳指向绳收缩方向。\n轻杆的弹力方向不一定沿杆，要由受力分析确定。\n**胡克定律 F=kx（x 为形变量，不是长度）**。\n弹簧串联 k 变小，并联 k 变大。',
              "extra": [{"name": "例题", "unit": "道", "mark": "例",
                 "items": [{"lines": [
-                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/physics/ex_2023_sd_2_stem.png"]},
-                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/physics/ex_2023_sd_2_sol.png"]}]}]}]},
+                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/ex_2023_sd_2_stem.png"]},
+                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/ex_2023_sd_2_sol.png"]}]}]}]},
             {"name": '摩擦力的方向判断与突变',
              "body": '**摩擦力方向与相对运动或相对运动趋势方向相反，不是与运动方向相反**。\n静摩擦力大小由平衡条件或牛顿第二定律决定，范围是 0\\le{}f\\le{}f_{\\max}。\n滑动摩擦力 f=\\mu{}N，其中 N 是接触面间的正压力，不一定等于重力。\n摩擦力可以突变：静摩擦力在物体刚要滑动时达到最大值。\n传送带上物块与带同速后，静摩擦力可能为零，也可能继续提供加速度。'},
             {"name": '弹簧弹力的瞬时性问题',

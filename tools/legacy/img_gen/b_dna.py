@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """DNA 双螺旋与中心法则 配图生成脚本。
-单独运行：python b_dna.py  （只生成这一张，写入 app/src/main/assets/img/b_dna.png）
+单独运行：python b_dna.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

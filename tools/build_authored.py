@@ -63,7 +63,7 @@ def to_extra_block(b):
     """附加内容块：例题、译文共用一套结构，这里只做公式规范化，文案一个字不改。
 
     name/unit/mark 都是数据给的（「例题」+「道」+「例」），构建脚本不认识具体内容。
-    每行除了文字，还可以带 imgs：图片路径列表（相对 assets，格式 img/<科目>/...）。
+    每行除了文字，还可以带 imgs：图片路径列表（相对本科目文件夹，格式 img/...）。
     允许一行只有图、没有字（图片题或图片解析）。
     """
     out = {"name": b.get("name", ""), "unit": b.get("unit", "")}
@@ -1071,7 +1071,7 @@ def apply_images(ordered):
         if target is None:
             print("! 配图未匹配:", key, ckw, "/", ikw, "->", img)
             continue
-        target["img"] = "img/%s/%s.png" % (key, img)
+        target["img"] = "img/%s.png" % img
         bound += 1
     return bound
 

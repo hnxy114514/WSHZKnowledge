@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """等高线地形图 配图生成脚本。
-单独运行：python e_contour.py  （只生成这一张，写入 app/src/main/assets/img/e_contour.png）
+单独运行：python e_contour.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

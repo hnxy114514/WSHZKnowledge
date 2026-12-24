@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """单位圆与三角函数线 配图生成脚本。
-单独运行：python m_unit.py  （只生成这一张，写入 app/src/main/assets/img/m_unit.png）
+单独运行：python m_unit.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """基因的分离定律 配图生成脚本。
-单独运行：python b_meiosis.py  （只生成这一张，写入 app/src/main/assets/img/b_meiosis.png）
+单独运行：python b_meiosis.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

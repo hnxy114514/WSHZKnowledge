@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """抛物线 配图生成脚本。
-单独运行：python m_parabola.py  （只生成这一张，写入 app/src/main/assets/img/m_parabola.png）
+单独运行：python m_parabola.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

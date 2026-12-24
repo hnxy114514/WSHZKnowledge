@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """洛伦兹力与圆周运动 配图生成脚本。
-单独运行：python p_lorentz.py  （只生成这一张，写入 app/src/main/assets/img/p_lorentz.png）
+单独运行：python p_lorentz.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """一维碰撞与动量守恒 配图生成脚本。
-单独运行：python p_momentum.py  （只生成这一张，写入 app/src/main/assets/img/p_momentum.png）
+单独运行：python p_momentum.py  （只生成这一张，写入对应科目文件夹的 img/ 目录）
 共享绘制能力见 common.py。
 """
 import os

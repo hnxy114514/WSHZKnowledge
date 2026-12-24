@@ -1332,13 +1332,13 @@ S_{n}=A−Aq^{n} 中，常数项与 q^{n} 项系数互为相反数，可用来�
              "lvl": 3,
              "extra": [{"name": "例题", "unit": "道", "mark": "例",
                 "items": [{"lines": [
-                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/math/ex_2024_xkb1_18_stem.png"]},
+                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/ex_2024_xkb1_18_stem.png"]},
                     {"tag": "答案与解析", "tone": "body", "text": "", "imgs": [
-                        "img/math/ex_2024_xkb1_18_sol1.png",
-                        "img/math/ex_2024_xkb1_18_sol2.png",
-                        "img/math/ex_2024_xkb1_18_sol3.png",
-                        "img/math/ex_2024_xkb1_18_sol4.png",
-                        "img/math/ex_2024_xkb1_18_sol5.png"]}]}]}]},
+                        "img/ex_2024_xkb1_18_sol1.png",
+                        "img/ex_2024_xkb1_18_sol2.png",
+                        "img/ex_2024_xkb1_18_sol3.png",
+                        "img/ex_2024_xkb1_18_sol4.png",
+                        "img/ex_2024_xkb1_18_sol5.png"]}]}]}]},
             {"name": '建系与坐标运算',
              "body": """建系原则：找三条两两垂直的直线作坐标轴（长方体、正棱柱、有一条侧棱垂直底面时最方便）。
 没有现成垂直时，先作辅助线构造垂直（如取中点连中位线、作高）。
@@ -1494,8 +1494,8 @@ d=\\frac{|C_{1}−C_{2}|}{\\sqrt{A^{2}+B^{2}}}
              "body": '离心率 e=\\frac{c}{a}>1，e 越大开口越宽。\n渐近线夹角与 e 的关系：若渐近线斜率为 k，则 e=\\sqrt{1+k²}。\n焦半径：|PF_{1}|=ex_{0}+a，|PF_{2}|=ex_{0}−a（焦点在 x 轴，P 在右支）。\n焦点三角形面积：S=\\frac{b²}{\\tan(\\frac{\\theta}{2})}，\\theta 为 ∠F_{1}PF_{2}。\n**注意双曲线上点到同侧焦点距离最小值为 c−a，到异侧焦点为 c+a**。',
              "extra": [{"name": "例题", "unit": "道", "mark": "例",
                 "items": [{"lines": [
-                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/math/ex_2024_xkb1_12_stem.png"]},
-                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/math/ex_2024_xkb1_12_sol.png"]}]}]}]},
+                    {"tag": "题干", "tone": "head", "text": "", "imgs": ["img/ex_2024_xkb1_12_stem.png"]},
+                    {"tag": "答案与解析", "tone": "body", "text": "", "imgs": ["img/ex_2024_xkb1_12_sol.png"]}]}]}]},
                     ]},
         {"name": '9.5 抛物线', "children": [
             {"name": '抛物线的定义与方程',

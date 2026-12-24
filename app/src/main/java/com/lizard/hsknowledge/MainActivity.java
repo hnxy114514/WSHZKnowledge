@@ -1364,7 +1364,7 @@ public class MainActivity extends Activity {
             n.daily = no.optString("daily", "");
             n.action = no.optString("action", "");
             n.star = no.optInt("star", 2);
-            n.img = no.optString("img", "");
+            n.img = subjectImg(s.key, no.optString("img", ""));
             n.d = no.optString("d", "");
             try {
                 JSONArray blks = no.optJSONArray("extra");
@@ -1394,7 +1394,7 @@ public class MainActivity extends Activity {
                                     if (ims != null) {
                                         for (int z = 0; z < ims.length(); z++) {
                                             String p = ims.optString(z, "");
-                                            if (p.length() > 0) ln.imgs.add(p);
+                                            if (p.length() > 0) ln.imgs.add(subjectImg(s.key, p));
                                         }
                                     }
                                     if (ln.text.length() > 0 || !ln.imgs.isEmpty()) it.lines.add(ln);
@@ -1412,6 +1412,13 @@ public class MainActivity extends Activity {
             nodeById.put(n.id, n);
         }
         return n;
+    }
+
+    /** nodes.json 里 img/imgs 写的是相对本科目文件夹的 img/...；进内存统一补成 assets 路径 data/<key>/img/...。 */
+    static String subjectImg(String key, String rel) {
+        if (rel == null || rel.length() == 0) return "";
+        if (rel.startsWith("data/")) return rel;   // 兼容已经传完整资源路径的旧数据/缓存
+        return "data/" + key + "/" + rel;
     }
 
     /** 全量解析：把整科文件读成 JSONObject 再递归建 Node。
@@ -6838,7 +6845,7 @@ public class MainActivity extends Activity {
         parent.addView(iv, lp);
     }
 
-    /** 配图都在 assets 里（img/<科目>/...）。先只读边界，再按需要降采样，避免整张大图进内存。 */
+    /** 配图已由 parseNode 解析成 assets 路径（data/<科目>/img/...）。先只读边界，再降采样，避免整张大图进内存。 */
     private Bitmap decodeAssetScaled(String path, int maxW) {
         InputStream is = null;
         try {
