@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""把 assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json
+"""把内置科目（assets/data/catalog.json 里 bundled=true 的几科）的
+assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json
 预编译成 App 直接读的二进制缓存（assets/kb_cache.bin）。examples 的块在写缓存前挂回对应叶子
 （和旧版 nodes.json 内嵌 extra 时的二进制内容一致），界面读取路径完全不变。
 
@@ -152,6 +153,13 @@ def main():
     ver = int(m.group(1))
 
     order = json.load(open(os.path.join(DATA, 'order.json'), encoding='utf-8'))['order']
+    cat_fp = os.path.join(DATA, 'catalog.json')
+    if not os.path.isfile(cat_fp):
+        print('缺 assets/data/catalog.json，先跑 python tools/build_subject_packs.py')
+        sys.exit(1)
+    cat = json.load(open(cat_fp, encoding='utf-8'))
+    bundled = {e.get('s') for e in (cat.get('subjects') or []) if e.get('bundled')}
+    order = [o for o in order if o['s'] in bundled]   # 缓存只带内置三科；下载科走 files/ 目录
     tmp = OUT + '.tmp'
     with open(tmp, 'wb') as out:
         w_int(out, MAGIC)

@@ -159,6 +159,11 @@ public class MainActivity extends Activity {
     /** 预发布通道的版本标记：只有发预发布时才有这个文件，正式版会删掉。 */
     private static final String BETA_JSON_RAW =
             "https://raw.githubusercontent.com/" + REPO + "/main/cloud/beta.json";
+    /** 可下载科目整包的 raw 地址前缀与远端目录（build_subject_packs.py 生成）。 */
+    private static final String SUBJECT_PACK_BASE_RAW =
+            "https://raw.githubusercontent.com/" + REPO + "/main/cloud/subject_packs/";
+    private static final String SUBJECT_CATALOG_RAW =
+            "https://raw.githubusercontent.com/" + REPO + "/main/cloud/subject_packs.json";
     private static final String APK_FILE = "update.apk";
     private static final String APK_AUTHORITY = "com.lizard.hsknowledge.fileprovider";
     static final int C_TEXT = 0xFFE8E8E8;    // 正文
@@ -264,6 +269,16 @@ public class MainActivity extends Activity {
 
     final List<Subject> subjects = new ArrayList<Subject>(16);
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
+    /** 科目清单：三科 bundled + 六个下载包的 size/sha256（来自 assets/data/catalog.json，可被远端覆盖）。 */
+    private final List<SubjectStore.Entry> subjectCatalog = new ArrayList<SubjectStore.Entry>();
+    private String subjectDlKey = "";        // 正在下载的 key（空 = 没有）
+    private int subjectDlPct = -1;           // 0~100；-1 = 尚未开始
+    private volatile String subjectDlStage = "下载中";
+    private TextView subjectDlView;
+    private boolean subjectDlCancel = false;
+    private String subjectDlMsg = "";        // 最近一次失败/完成提示（在管理页显示）
+    private volatile boolean subjectCatalogRefreshing = false;
+    private long subjectCatalogCheckedAt = 0;
     final List<Node> allHits = new ArrayList<Node>(1800);   // 叶子约 1572，一次分配够，免得反复扩容
     /** 所有分组节点（有下级的），供全局搜索按标题命中；点进去就是那一层的列表。 */
     final List<Node> allGroups = new ArrayList<Node>(400);  // 分组约 342
@@ -936,6 +951,25 @@ public class MainActivity extends Activity {
                 if (ghToken != null) refreshStarStatus(false);
             }
         }, 4200);
+        // 旧版九科都在；改成按需下载后，首次提示一句去哪找（只提醒一次）。
+        root.postDelayed(new Runnable() {
+            public void run() { maybeSubjectDownloadHint(); }
+        }, 5200);
+    }
+
+    private void maybeSubjectDownloadHint() {
+        if (prefs.getBoolean("subject_download_hint", false)) return;
+        if (subjectCatalog.size() <= 3) return;
+        for (SubjectStore.Entry e : subjectCatalog) {
+            if (!e.bundled && subjectMap.containsKey(e.key)) {
+                prefs.edit().putBoolean("subject_download_hint", true).apply();
+                return;
+            }
+        }
+        if (screen != S_SUBJECT) return;
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        prefs.edit().putBoolean("subject_download_hint", true).apply();
+        showBubble("物理、化学等 6 科可按需下载：设置 → 科目管理");
     }
 
     /**
@@ -1076,7 +1110,7 @@ public class MainActivity extends Activity {
 
     // ================= 数据加载（每科一个文件夹 + order.json 索引） =================
     private JSONObject readJsonAsset(String path) throws Exception {
-        InputStream is = getAssets().open(path);
+        InputStream is = SubjectStore.openPath(this, path);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
@@ -1097,20 +1131,18 @@ public class MainActivity extends Activity {
         return new File(getFilesDir(), "kb_cache.bin");
     }
 
-    /** 读缓存：先读 APK 里预生成的那份（构建时就做好了，首次安装也快），
-     *  再读本地目录（同一版本内解析过一次后落的），都没有才走 JSON。 */
+    /** 读缓存：先本地（含已下载科目，安装/删除科目时会被删掉重写），
+     *  没有再读 APK 里预生成的内置三科缓存；都没有才走 JSON。 */
     private boolean loadFromCache() {
-        try {
-            if (loadCacheFrom(getAssets().open("kb_cache.bin"))) {
-                dropStaleLocalCache();   // APK 里那份能用，本地旧版本的缓存就没必要占 1.35MB
-                return true;
-            }
-        } catch (Throwable ignored) { }
         File f = kbCacheFile();
-        if (!f.exists() || f.length() < 64) return false;
+        if (f.isFile() && f.length() >= 64) {
+            try {
+                if (loadCacheFrom(new FileInputStream(f))) return true;
+            } catch (Throwable ignored) { }
+        }
         try {
-            return loadCacheFrom(new FileInputStream(f));
-        } catch (Throwable e) {
+            return loadCacheFrom(getAssets().open("kb_cache.bin"));
+        } catch (Throwable ignored) {
             return false;
         }
     }
@@ -1514,60 +1546,74 @@ public class MainActivity extends Activity {
 
     private void loadData() {
         try {
+            subjects.clear();
+            subjectMap.clear();
             nodeById.clear();
-            long tStart = System.currentTimeMillis();
-            // 先试二进制缓存：命中就不用碰 JSON（换版本后自动失效）
-            if (loadFromCache()) {
-                loadCustomSubjects();   // 缓存只有内置科目，自定义每次扫描目录
-                buildHits();
-                log("BOOT", "走缓存 " + (System.currentTimeMillis() - tStart) + "ms · 科目 " + subjects.size()
-                        + " · 分组 " + allGroups.size() + " · 叶子 " + allHits.size());
-                return;
+            allHits.clear();
+            allGroups.clear();
+            nodesByDate.clear();
+            subjectCatalog.clear();
+            try {
+                subjectCatalog.addAll(SubjectStore.readBundledCatalog(this));
+            } catch (Exception e) {
+                log("BOOT", "科目清单读取失败：" + e);
             }
-            JSONObject orderObj = readJsonAsset("data/order.json");
-            JSONArray orderArr = orderObj.getJSONArray("order");
-            StringBuilder cost = new StringBuilder();   // 各科解析耗时，写进日志方便定位
-            for (int i = 0; i < orderArr.length(); i++) {
+            long tStart = System.currentTimeMillis();
+            // 先试二进制缓存：优先本地（含已下载科目），其次 APK 里的内置三科
+            boolean cached = loadFromCache();
+            if (!cached) {
+                for (SubjectStore.Entry e : subjectCatalog) {
+                    if (e.bundled) loadSubjectJson(e);
+                }
+            }
+            boolean gotDl = false;
+            for (SubjectStore.Entry e : subjectCatalog) {
+                if (e.bundled || subjectMap.containsKey(e.key)) continue;
+                if (!SubjectStore.isInstalled(this, e.key)) continue;
                 try {
-                    long tOne = System.currentTimeMillis();
-                    JSONObject oe = orderArr.getJSONObject(i);
-                    String key = oe.optString("s", "");
-                    String name = oe.optString("name", key);
-                    JSONObject so = readJsonAsset("data/" + key + "/subject.json");
-                    JSONObject nodesFile = readJsonAsset("data/" + key + "/knowledge/nodes.json");
-                    JSONArray ns = nodesFile.optJSONArray("nodes");
-                    if (ns == null) continue;
-                    JSONObject exFile = null;
-                    try {
-                        exFile = readJsonAsset("data/" + key + "/examples/examples.json");
-                    } catch (Exception ignored) { }
-                    mergeExamples(nodesFile, exFile);
-                    so.put("nodes", ns);
-                    so.put("s", key);
-                    so.put("name", name);
-                    Subject s = parseSubject(so, nodeById);
-                    if (s.roots.isEmpty()) continue;
-                    subjects.add(s);
-                    subjectMap.put(s.key, s);
-                    cost.append(name).append(' ').append(System.currentTimeMillis() - tOne).append("ms ");
+                    if (loadSubjectJson(e)) gotDl = true;
                 } catch (Exception ignored) { }
             }
             long tHits = System.currentTimeMillis();
-            log("BOOT", "各科解析 " + cost);
             // 万一解析逻辑出问题，宁可明确报错也不让用户对着空白主页发愣
             if (subjects.isEmpty()) {
                 loadError = "知识库没读出来（科目 " + subjects.size() + "，条目 " + allHits.size() + "）";
-            } else {
-                writeKbCache();          // 缓存只写内置科目；自定义每次扫描，避免导入后读到旧缓存
-            }
+            } else if (!cached || gotDl) writeKbCache();   // 有下载科目首次解析后，落一份合并缓存
             loadCustomSubjects();
             buildHits();
+            log("BOOT", (cached ? "走缓存 " : "走 JSON ") + (System.currentTimeMillis() - tStart)
+                    + "ms · 科目 " + subjects.size()
+                    + " · 分组 " + allGroups.size() + " · 叶子 " + allHits.size());
             log("BOOT", "buildHits " + (System.currentTimeMillis() - tHits) + "ms");
-            log("BOOT", "解析统计：科目 " + subjects.size() + " · 分组 " + allGroups.size()
-                    + " · 叶子 " + allHits.size());
         } catch (Exception ex) {
             // 现在是在子线程读数据，不能直接弹 Toast（无 Looper），记下来回主线程再提示
             loadError = String.valueOf(ex.getMessage());
+        }
+    }
+
+    /** 读一科 JSON（内置读 assets，下载科读 filesDir/subjects/<key>/），并挂回 examples.json 的块。 */
+    private boolean loadSubjectJson(SubjectStore.Entry e) {
+        try {
+            JSONObject so = readJsonAsset("data/" + e.key + "/subject.json");
+            JSONObject nodesFile = readJsonAsset("data/" + e.key + "/knowledge/nodes.json");
+            JSONArray ns = nodesFile.optJSONArray("nodes");
+            if (ns == null) return false;
+            JSONObject exFile = null;
+            try {
+                exFile = readJsonAsset("data/" + e.key + "/examples/examples.json");
+            } catch (Exception ignored) { }
+            mergeExamples(nodesFile, exFile);
+            so.put("nodes", ns);
+            so.put("s", e.key);
+            so.put("name", e.name);
+            Subject s = parseSubject(so, nodeById);
+            if (s.roots.isEmpty()) return false;
+            subjects.add(s);
+            subjectMap.put(s.key, s);
+            return true;
+        } catch (Exception ex) {
+            log("BOOT", "科目 " + e.key + " JSON 读取失败：" + ex);
+            return false;
         }
     }
 
@@ -6124,9 +6170,10 @@ public class MainActivity extends Activity {
     private void renderFav() {
         final Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
         int found = 0;
+        int missingFav = 0;
         for (String id : favIds) {
             Node n = nodeOf(id);
-            if (n == null) continue;      // 这条已经不在库里了
+            if (n == null) { missingFav++; continue; }   // 所属科目未下载或条目已移除
             found++;
             String subj = (n.subj != null) ? n.subj.name : "其他";
             Integer c = counts.get(subj);
@@ -6135,8 +6182,10 @@ public class MainActivity extends Activity {
         final List<String> subs = new ArrayList<String>(counts.keySet());
         loadDailyStore();
         final int sentCount = dailyFav.size();
-        favTitle.setText((found == 0 && sentCount == 0) ? "还没有收藏"
-                : "我的收藏 · " + (found + sentCount) + " 项");
+        String favCountText = (found == 0 && sentCount == 0) ? "还没有收藏"
+                : "我的收藏 · " + (found + sentCount) + " 项";
+        if (missingFav > 0) favCountText += " · " + missingFav + " 条待下载科目";
+        favTitle.setText(favCountText);
         final int extra = sentCount > 0 ? 1 : 0;
         favList.bind(new RowSource() {
             public int size() { return subs.isEmpty() ? (extra > 0 ? 1 : 1) : subs.size() + extra; }
@@ -6277,14 +6326,17 @@ public class MainActivity extends Activity {
     /** 最近浏览：按时间倒序，最多 50 条（HIST_MAX，超出自动清掉最旧的）。 */
     private void renderHist() {
         final List<Node> rows = new ArrayList<Node>();
+        int missingHist = 0;
         for (String id : histIds) {
             Node n = nodeOf(id);
-            if (n != null) rows.add(n);
+            if (n != null) rows.add(n); else missingHist++;
         }
         loadDailyStore();
         final int sentHist = dailyHist.size();
-        histTitle.setText((rows.isEmpty() && sentHist == 0) ? "还没有浏览记录"
-                : "最近浏览 · " + (rows.size() + sentHist) + " 条");
+        String histCountText = (rows.isEmpty() && sentHist == 0) ? "还没有浏览记录"
+                : "最近浏览 · " + (rows.size() + sentHist) + " 条";
+        if (missingHist > 0) histCountText += " · " + missingHist + " 条待下载科目";
+        histTitle.setText(histCountText);
         final List<Object> items = new ArrayList<Object>();
         items.add("最多保留 50 条，超出自动清除最旧的");
         if (sentHist > 0) items.add("daily");     // 每日一句的浏览记录（另存文本，不占知识点编号）
@@ -6893,13 +6945,14 @@ public class MainActivity extends Activity {
         parent.addView(iv, lp);
     }
 
-    /** 配图已由 parseNode 解析成 assets 路径（data/<科目>/img/...）。先只读边界，再降采样，避免整张大图进内存。 */
+    /** 配图路径是 data/<科目>/<knowledge|examples>/img/...；内置走 assets，下载科目走私有目录。
+     *  先只读边界，再降采样，避免整张大图进内存。 */
     private Bitmap decodeAssetScaled(String path, int maxW) {
         InputStream is = null;
         try {
             BitmapFactory.Options probe = new BitmapFactory.Options();
             probe.inJustDecodeBounds = true;
-            is = getAssets().open(path);
+            is = SubjectStore.openPath(this, path);
             BitmapFactory.decodeStream(is, null, probe);
             is.close();
             is = null;
@@ -6909,7 +6962,7 @@ public class MainActivity extends Activity {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = sample;
             o.inPreferredConfig = Bitmap.Config.RGB_565;
-            is = getAssets().open(path);
+            is = SubjectStore.openPath(this, path);
             return BitmapFactory.decodeStream(is, null, o);
         } catch (Throwable e) {
             return null;
@@ -8868,14 +8921,14 @@ public class MainActivity extends Activity {
                     }
                 }), wrap());
         settingsInner.addView(settingsHint("词书、每天新词数、发音与助记图。", false), wrap());
-        settingsInner.addView(settingsEntry("首页科目排序", "ic_sort", C_PRIMARY, false,
+        settingsInner.addView(settingsEntry("科目管理", "ic_sort", C_PRIMARY, false,
                 new View.OnClickListener() {
                     public void onClick(View v) {
                         vibrate();
                         showScreen(S_ORDER);
                     }
                 }), topGap(6));
-        settingsInner.addView(settingsHint("调整主页科目的先后顺序。", false), wrap());
+        settingsInner.addView(settingsHint("下载科目、调整主页科目的先后顺序。", false), wrap());
 
         settingsInner.addView(sectionHeader("问 AI"), wrap());
         settingsInner.addView(settingsEntry("问 AI", "ic_ai", C_PRIMARY, true,
@@ -9153,6 +9206,7 @@ public class MainActivity extends Activity {
     private View orderRow(final int idx) {
         final String key = orderKeys.get(idx);
         final String name = subjectMap.get(key).name;
+        final boolean bundled = SubjectStore.isBundled(key);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -9161,7 +9215,7 @@ public class MainActivity extends Activity {
         // 每行各画一个圆角卡片会排成一摞独立胶囊，上下又不相连，看着很碎。
 
         TextView nm = new TextView(this);
-        nm.setText((idx + 1) + ". " + name);
+        nm.setText((idx + 1) + ". " + name + (bundled ? "  · 内置" : "  · 已下载"));
         nm.setTextSize(m.backSize);
         nm.setTextColor(C_TEXT);
         nm.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -9187,6 +9241,17 @@ public class MainActivity extends Activity {
         row.addView(nm);
         row.addView(up);
         row.addView(dn);
+        if (!bundled) {
+            TextView del = orderBtn("删", true, new View.OnClickListener() {
+                public void onClick(View v) {
+                    confirmDeleteSubject(key, name);
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            dlp.leftMargin = dp(4);
+            row.addView(del, dlp);
+        }
         return row;
     }
 
@@ -13082,13 +13147,14 @@ public class MainActivity extends Activity {
     }
 
     private void renderOrder() {
+        maybeRefreshSubjectCatalog();
         int keepY = (orderInner.getChildCount() > 0) ? orderScroll.getScrollY() : -1;
         orderInner.removeAllViews();
         orderInner.addView(orderBackBtn, wrapM());
-        orderInner.addView(pageTitle("首页科目排序"), wrap());
-        orderInner.addView(grayTip("点 ▲▼ 调顺序，改完主页立即生效。"), wrap());
+        orderInner.addView(pageTitle("科目管理"), wrap());
+        orderInner.addView(grayTip("已安装的科目显示在首页；点 ▲▼ 调整顺序。内置三科不能删除。"), wrap());
 
-        // 9 行连成一块：外层一个圆角底，行自己不画圆角、不留缝，行间只加一条细分隔线
+        // 已安装的连成一块：外层一个圆角底，行自己不画圆角、不留缝，行间只加一条细分隔线
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundDrawable(pill(C_CARD));
@@ -13099,9 +13165,260 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams blp = wrap();
         blp.topMargin = dp(6);
         orderInner.addView(box, blp);
+
+        ArrayList<SubjectStore.Entry> avail = new ArrayList<SubjectStore.Entry>();
+        for (SubjectStore.Entry e : subjectCatalog) {
+            if (!e.bundled && (!subjectMap.containsKey(e.key) || subjectHasUpdate(e))) avail.add(e);
+        }
+        if (!avail.isEmpty()) {
+            orderInner.addView(sectionHeader("可下载科目"), wrap());
+            LinearLayout dbox = new LinearLayout(this);
+            dbox.setOrientation(LinearLayout.VERTICAL);
+            dbox.setBackgroundDrawable(pill(C_CARD));
+            for (int i = 0; i < avail.size(); i++) {
+                if (i > 0) dbox.addView(orderDivider());
+                dbox.addView(subjectDownloadRow(avail.get(i)));
+            }
+            LinearLayout.LayoutParams dlp = wrap();
+            dlp.topMargin = dp(4);
+            orderInner.addView(dbox, dlp);
+            orderInner.addView(grayTip("下载后自动出现在上面，不需要重启。"), wrap());
+        }
+        if (subjectDlMsg != null && subjectDlMsg.length() > 0) {
+            orderInner.addView(grayTip(subjectDlMsg), wrap());
+        }
         padInner(orderInner);      // 圆屏上下各留 25% 屏高：不放的话最后一行滑不到屏幕中间，点不着
         if (keepY >= 0) scrollToY(orderScroll, keepY);   // 上下挪动后保住位置，不弹回顶端
         else scrollToTop(orderScroll);
+    }
+
+    /** 可下载科目一行：左边名字/大小，右边「下载」或进度。 */
+    private View subjectDownloadRow(final SubjectStore.Entry e) {
+        final boolean dl = e.key.equals(subjectDlKey);
+        final boolean installed = subjectMap.containsKey(e.key);
+        final boolean upd = installed && subjectHasUpdate(e);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(6), dp(8), dp(6));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        TextView nm = new TextView(this);
+        nm.setText(e.name);
+        nm.setTextSize(m.backSize);
+        nm.setTextColor(C_TEXT);
+        left.addView(nm);
+        TextView sub = new TextView(this);
+        sub.setText(dl ? "正在下载" : (upd ? "有新版本 · " : "约 ") + sizeText(e.size));
+        sub.setTextSize(m.subtitleSize - 2f);
+        sub.setTextColor(dl ? C_PRIMARY : C_SUB);
+        left.addView(sub);
+        row.addView(left, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView btn = orderBtn(dl ? subjectDlLabel() : (upd ? "更新" : "下载"), !dl,
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        if (dl) return;
+                        downloadSubject(e);
+                    }
+                });
+        if (dl) subjectDlView = btn;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(6);
+        row.addView(btn, lp);
+        return row;
+    }
+
+    private String subjectDlLabel() {
+        if (subjectDlPct <= 0) return subjectDlStage + "…";
+        return subjectDlStage + " " + subjectDlPct + "%";
+    }
+
+    private boolean subjectHasUpdate(SubjectStore.Entry e) {
+        if (e == null || e.bundled || e.sha256 == null || e.sha256.length() == 0) return false;
+        String cur = prefs.getString("subject_sha_" + e.key, "");
+        return cur.length() > 0 && !cur.equalsIgnoreCase(e.sha256);
+    }
+
+    /** 进科目管理时低频刷新远端 catalog：有新版就显示「更新」，网络失败不影响本地下载列表。 */
+    private void maybeRefreshSubjectCatalog() {
+        if (subjectCatalogRefreshing) return;
+        long now = System.currentTimeMillis();
+        if (now - subjectCatalogCheckedAt < 120000L) return;
+        subjectCatalogCheckedAt = now;
+        subjectCatalogRefreshing = true;
+        new Thread(new Runnable() {
+            public void run() {
+                List<SubjectStore.Entry> got = null;
+                try {
+                    List<String> urls = new ArrayList<String>();
+                    addNoDup(urls, SUBJECT_CATALOG_RAW);
+                    if (rawBase().length() > 0) addNoDup(urls, rawBase() + SUBJECT_CATALOG_RAW);
+                    for (int i = 0; i < MIRRORS.length && i < 3; i++) addNoDup(urls, MIRRORS[i] + SUBJECT_CATALOG_RAW);
+                    for (String u : urls) {
+                        try {
+                            List<SubjectStore.Entry> one =
+                                    SubjectStore.parseCatalog(Http.getText(u, "application/json", 6000, 9000));
+                            if (one.size() >= 9) { got = one; break; }
+                        } catch (Exception ignored) { }
+                    }
+                    if (got != null) {
+                        final List<SubjectStore.Entry> fgot = got;
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                subjectCatalog.clear();
+                                subjectCatalog.addAll(fgot);
+                                if (screen == S_ORDER) renderOrder();
+                            }
+                        });
+                    }
+                } finally {
+                    subjectCatalogRefreshing = false;
+                }
+            }
+        }).start();
+    }
+
+    private void showSubjectDlProgress(final String stage, final int pct) {
+        subjectDlStage = stage;
+        subjectDlPct = pct;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (subjectDlView != null) subjectDlView.setText(subjectDlLabel());
+            }
+        });
+    }
+
+    /** 下载一个可下载科目：选 raw 镜像 → 校验 sha256 → 解压 → 重载数据 → 回到科目管理。 */
+    private void downloadSubject(final SubjectStore.Entry e) {
+        if (e == null || e.bundled) return;
+        if (subjectDlKey.length() > 0) {
+            toast("正在下载「" + subjectNameFor(subjectDlKey) + "」，等它完成");
+            return;
+        }
+        final String key = e.key, name = e.name;
+        subjectDlKey = key;
+        subjectDlPct = 0;
+        subjectDlStage = "下载中";
+        subjectDlMsg = "";
+        subjectDlView = null;
+        subjectDlCancel = false;
+        renderOrder();
+        new Thread(new Runnable() {
+            public void run() {
+                Exception err = null;
+                File zip = new File(SubjectStore.downloadsRoot(MainActivity.this), ".dl_" + key + ".zip");
+                try {
+                    if (!SubjectStore.downloadsRoot(MainActivity.this).isDirectory())
+                        SubjectStore.downloadsRoot(MainActivity.this).mkdirs();
+                    List<String> urls = new ArrayList<String>();
+                    String path = SUBJECT_PACK_BASE_RAW + key + ".zip";
+                    addNoDup(urls, path);
+                    if (rawBase().length() > 0) addNoDup(urls, rawBase() + path);
+                    for (int i = 0; i < MIRRORS.length && i < 3; i++) addNoDup(urls, MIRRORS[i] + path);
+                    Exception last = null;
+                    boolean ok = false;
+                    for (String u : urls) {
+                        try {
+                            DictDownloader.fetchToFile(u, zip, e.size, new DictDownloader.Progress() {
+                                public void onProgress(String stage, int pct) {
+                                    showSubjectDlProgress(stage, pct);
+                                }
+                            });
+                            ok = true;
+                            break;
+                        } catch (Exception ex) { last = ex; }
+                    }
+                    if (!ok) throw (last == null ? new Exception("无法连接下载服务器") : last);
+                    SubjectPackInstaller.install(zip, SubjectStore.dir(MainActivity.this, key), e.sha256,
+                            new SubjectPackInstaller.Progress() {
+                                public void on(String stage, int pct) { showSubjectDlProgress(stage, pct); }
+                            });
+                    prefs.edit().putString("subject_sha_" + key, e.sha256).apply();
+                    zip.delete();
+                    File cache = kbCacheFile();
+                    if (cache.exists()) cache.delete();       // 本地合并缓存里有旧科目集，必须作废重建
+                    loadData();
+                    loadMarks();
+                    if (!subjectMap.containsKey(key)) throw new Exception("下载完成但科目数据没读出来");
+                } catch (Exception ex) {
+                    err = ex;
+                    zip.delete();
+                }
+                final Exception fe = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        subjectDlKey = "";
+                        subjectDlPct = -1;
+                        subjectDlStage = "";
+                        subjectDlView = null;
+                        if (fe != null) {
+                            subjectDlMsg = "下载失败：" + fe.getMessage();
+                            toast("下载失败：" + fe.getMessage());
+                            renderOrder();
+                        } else {
+                            subjectDlMsg = "已下载：" + name;
+                            loadOrderKeys();
+                            saveOrderKeys();
+                            rebuildUi(S_ORDER);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String subjectNameFor(String key) {
+        Subject s = subjectMap.get(key);
+        if (s != null) return s.name;
+        for (SubjectStore.Entry e : subjectCatalog) if (e.key.equals(key)) return e.name;
+        return key;
+    }
+
+    private void confirmDeleteSubject(final String key, final String name) {
+        if (SubjectStore.isBundled(key)) return;
+        if (subjectDlKey.length() > 0) {
+            toast("正在下载「" + subjectNameFor(subjectDlKey) + "」，等它完成");
+            return;
+        }
+        confirmAction("删除「" + name + "」？",
+                "会删除本机的已下载科目文件，腾出空间。收藏和最近浏览会保留，重新下载后可恢复。",
+                "删除", 0xFFFF8A80, new Runnable() {
+                    public void run() {
+                        new Thread(new Runnable() {
+                            public void run() {
+                                Exception err = null;
+                                try {
+                                    SubjectStore.deleteTree(SubjectStore.dir(MainActivity.this, key));
+                                    prefs.edit().remove("subject_sha_" + key).apply();
+                                    File cache = kbCacheFile();
+                                    if (cache.exists()) cache.delete();
+                                    loadData();
+                                    loadMarks();
+                                } catch (Exception ex) { err = ex; }
+                                final Exception fe = err;
+                                runOnUiThread(new Runnable() {
+                                    public void run() {
+                                        if (fe != null) {
+                                            subjectDlMsg = "删除失败：" + fe.getMessage();
+                                            toast(subjectDlMsg);
+                                            renderOrder();
+                                            return;
+                                        }
+                                        if (curSubject != null && key.equals(curSubject.key)) curSubject = null;
+                                        subjectDlMsg = "已删除：" + name;
+                                        loadOrderKeys();
+                                        saveOrderKeys();
+                                        rebuildUi(S_ORDER);
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                });
     }
 
     /** 表冠调整：开关、反向、速度（速度滑条复用显示调节的 sliderRow）。改完立即生效（表冠事件每次读 prefs）。 */

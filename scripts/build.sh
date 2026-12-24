@@ -68,6 +68,9 @@ else
     echo -n "$DATA_SIG" > "$DATA_STAMP"
 fi
 
+echo "== 1.4 生成科目下载包与清单（非内置六科 zip）=="
+python "$PROJ/tools/build_subject_packs.py" || { echo "科目打包失败，构建中止"; exit 1; }
+
 echo "== 1.5 注释体检（译文块的 ①②③ 编号与落点，有问题直接中断）=="
 python "$PROJ/tools/check_notes.py" || { echo "注释编号有问题，构建中止"; exit 1; }
 
@@ -133,7 +136,7 @@ echo "== 5. javac 编译 =="
 
 echo "== 6. 打包 class 为 jar =="
 python - "$BUILD/obj" "$BUILD/classes.jar" <<'PY'
-import sys, zipfile, os
+import sys, zipfile, os, json
 root, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for dp, _, fs in os.walk(root):
@@ -152,7 +155,7 @@ cp "$BUILD/dexout/classes.dex" "$BUILD/classes.dex"
 
 echo "== 8. 组装未签名 APK（dex + 全部 assets）=="
 python - "$BUILD/base.apk" "$BUILD/classes.dex" "$SRC/assets" "$BUILD/unsigned.apk" <<'PY'
-import sys, zipfile, os
+import sys, zipfile, os, json
 base, dex, assets, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 n = 0
 with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
@@ -161,10 +164,17 @@ with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DE
             continue
         zout.writestr(item, zin.read(item.filename))
     zout.write(dex, 'classes.dex')
+    cat = json.load(open(os.path.join(assets, 'data', 'catalog.json'), encoding='utf-8'))
+    bundled = {e['s'] for e in cat['subjects'] if e.get('bundled')}
+    skipped_subjects = set()
     for dp, _, fs in os.walk(assets):
         for f in sorted(fs):
             full = os.path.join(dp, f)
             rel = os.path.relpath(full, assets).replace('\\', '/')
+            parts = rel.split('/')
+            if len(parts) >= 3 and parts[0] == 'data' and parts[1] not in bundled:
+                skipped_subjects.add(parts[1])
+                continue                     # 可下载科目不进 APK：走 cloud/subject_packs
             arc = 'assets/' + rel
             if rel == 'kb_cache.bin':
                 # 不压缩：整包 deflate 的话，App 读它要先解压 1.35 MB，手表上要一两秒；
@@ -178,6 +188,7 @@ with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DE
                 zout.write(full, arc)
             n += 1
 print('assembled', os.path.getsize(out), 'bytes, assets files:', n)
+print('APK 排除可下载科目:', ','.join(sorted(skipped_subjects)))
 PY
 
 echo "== 9. zipalign =="
