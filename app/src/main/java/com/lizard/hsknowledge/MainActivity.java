@@ -9277,31 +9277,6 @@ public class MainActivity extends Activity {
         // 行自己不画底色、也不留行距：圆角底由 renderOrder 的外层容器统一给。
         // 每行各画一个圆角卡片会排成一摞独立胶囊，上下又不相连，看着很碎。
 
-        // 删除放最左，红色细字；内置科用同宽占位，保证所有行的名字与 ▲▼ 对齐。
-        // 右端永远以 ▲ ▼ 结束，不再出现“三主科最右是 ▼、下载科最右是删除”的不对称。
-        TextView del = new TextView(this);
-        del.setText(bundled ? "" : "删除");
-        del.setTextSize(m.subtitleSize - 1f);
-        del.setGravity(Gravity.CENTER);
-        del.setPadding(dp(8), dp(6), dp(8), dp(6));
-        del.setMinWidth(dp(42));
-        if (!bundled) {
-            del.setTextColor(0xFFFF6B6B);
-            del.setBackgroundDrawable(pill(0xFF2A1717));
-            del.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    vibrate();
-                    confirmDeleteSubject(key, name);
-                }
-            });
-        } else {
-            del.setAlpha(0f);        // 维持占位但不可见
-        }
-        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        delLp.rightMargin = dp(4);
-        row.addView(del, delLp);
-
         TextView nm = new TextView(this);
         nm.setText((idx + 1) + ". " + name + (bundled ? "  · 内置" : "  · 已下载"));
         nm.setTextSize(m.backSize);
@@ -9327,6 +9302,28 @@ public class MainActivity extends Activity {
         });
 
         row.addView(nm);
+        // 删除只在名称与 ▲ 之间（向上按钮的左边），不放整行最左；
+        // 内置三科没有删除、也不留空位，所有行右端仍以 ▲ ▼ 收尾。
+        if (!bundled) {
+            TextView del = new TextView(this);
+            del.setText("删除");
+            del.setTextSize(m.subtitleSize - 1f);
+            del.setGravity(Gravity.CENTER);
+            del.setPadding(dp(8), dp(6), dp(8), dp(6));
+            del.setMinWidth(dp(42));
+            del.setTextColor(0xFFFF6B6B);
+            del.setBackgroundDrawable(pill(0xFF2A1717));
+            del.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    vibrate();
+                    confirmDeleteSubject(key, name);
+                }
+            });
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            delLp.rightMargin = dp(4);
+            row.addView(del, delLp);
+        }
         row.addView(up);
         row.addView(dn);
         return row;
