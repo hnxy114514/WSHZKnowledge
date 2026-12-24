@@ -61,7 +61,6 @@ import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.ViewOutlineProvider;
 import android.view.View;
 import android.view.Window;
@@ -6967,43 +6966,24 @@ public class MainActivity extends Activity {
         private float scale = 1f;          // 1 = 适配屏幕
         private float baseScale = 1f;
         private float minScale = 1f, maxScale = 5f;
-        private ScaleGestureDetector scaleDet;
-        private GestureDetector gestureDet;
+        private GestureDetector gestureDet;   // 只识别双击；单指拖动、双指缩放下面自己算
         private boolean inited = false;
-        /** 本次手势里出现过双指：直到所有手指都抬起，都不再响应 onScroll。
-         *  安卓的 GestureDetector 在双指抬起一根后，会用「按下时的起点」和「最后的位置」
-         *  算一次跨整个手势的 onScroll，把图片猛拉一下（用户 2026-12-22 报的闪一下）。 */
-        private boolean twoFinger;
+        // 双指缩放对齐 PtableGrid：不用 ScaleGestureDetector（config_minScalingSpan 默认 27mm，
+        // 小屏手表够不到），自己算两指距离，门槛按屏幕短边×0.27。
+        private float minSpan = 0f, spanStart = 0f, scaleStart = 1f;
+        private boolean zooming = false, multiTouch = false, dragging = false;
+        private float downX, downY, lastX, lastY;
+        private int touchSlop;
 
         ZoomPanView(Context c) {
             super(c);
             setScaleType(ScaleType.MATRIX);
-            scaleDet = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                @Override
-                public boolean onScale(ScaleGestureDetector detector) {
-                    float factor = detector.getScaleFactor();
-                    float ns = scale * factor;
-                    if (ns < minScale || ns > maxScale) return false;
-                    factor = ns / scale;
-                    scale = ns;
-                    // 以双指焦点为中心缩放，保留已有平移
-                    matrix.postScale(factor, factor, detector.getFocusX(), detector.getFocusY());
-                    clamp();
-                    setImageMatrix(matrix);
-                    return true;
-                }
-            });
+            touchSlop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            minSpan = Math.min(dm.widthPixels, dm.heightPixels) * 0.27f;
             gestureDet = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
                 @Override
                 public boolean onDown(MotionEvent e) { return true; }
-                @Override
-                public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                    if (scaleDet.isInProgress() || twoFinger) return false;   // 双指缩放/双指抬起尾巴：不平移
-                    matrix.postTranslate(-dx, -dy);
-                    clamp();
-                    setImageMatrix(matrix);
-                    return true;
-                }
                 @Override
                 public boolean onDoubleTap(MotionEvent e) {
                     if (scale > 1.05f) { resetToFit(); }
@@ -7018,6 +6998,45 @@ public class MainActivity extends Activity {
             });
         }
 
+        private float spanOf(MotionEvent ev) {
+            if (ev.getPointerCount() < 2) return 0f;
+            float dx = ev.getX(0) - ev.getX(1);
+            float dy = ev.getY(0) - ev.getY(1);
+            return (float) Math.sqrt(dx * dx + dy * dy);
+        }
+
+        private float focusXOf(MotionEvent ev) { return (ev.getX(0) + ev.getX(1)) / 2f; }
+        private float focusYOf(MotionEvent ev) { return (ev.getY(0) + ev.getY(1)) / 2f; }
+
+        private void resetZoom() {
+            zooming = false;
+            spanStart = 0f;
+            scaleStart = 1f;
+        }
+
+        /** 与 PtableGrid.zoomBy 同一套：过门槛才进入，倍率按本次起点算、不逐帧累乘。 */
+        private void zoomBy(MotionEvent ev) {
+            float span = spanOf(ev);
+            if (span <= 0f) return;
+            if (!zooming) {
+                if (span < minSpan) return;
+                zooming = true;
+                spanStart = span;
+                scaleStart = scale;
+                return;
+            }
+            if (spanStart <= 0f) return;
+            float ns = scaleStart * (span / spanStart);
+            if (ns < minScale || ns > maxScale) ns = Math.max(minScale, Math.min(maxScale, ns));
+            if (ns != scale) {
+                float factor = ns / scale;
+                scale = ns;
+                matrix.postScale(factor, factor, focusXOf(ev), focusYOf(ev));
+                clamp();
+                setImageMatrix(matrix);
+            }
+        }
+
         @Override
         protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
@@ -7029,19 +7048,87 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            scaleDet.onTouchEvent(ev);
-            int act = ev.getActionMasked();
-            // 记下「这次手势出现过双指」：从第二根手指按下，到最后一根手指抬起为止
-            if (act == MotionEvent.ACTION_POINTER_DOWN || ev.getPointerCount() > 1) twoFinger = true;
-            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) twoFinger = false;
-            gestureDet.onTouchEvent(ev);
-            return true;
+            int action = ev.getActionMasked();
+            gestureDet.onTouchEvent(ev);     // 双击仍由 GestureDetector 识别
+            // **先**处理 ACTION_POINTER_UP：这时 getPointerCount() 仍是 2，
+            // 若等到下一帧 MOVE 用离开的手指算 span，画面会猛跳一下（周期表踩坑第 288 条）。
+            if (action == MotionEvent.ACTION_POINTER_UP) {
+                multiTouch = true;
+                dragging = false;
+                zooming = false;
+                spanStart = 0f;
+                int idx = ev.getActionIndex();
+                int keep = (idx == 0) ? 1 : 0;
+                if (keep < ev.getPointerCount()) {
+                    lastX = ev.getX(keep);
+                    lastY = ev.getY(keep);
+                }
+                return true;
+            }
+            // 双指：自己按两指距离缩放（门槛按屏幕短边算，和元素周期表一致）
+            if (ev.getPointerCount() > 1) {
+                if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                    resetZoom();
+                    dragging = false;
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    zoomBy(ev);
+                }
+                return true;
+            }
+            // 双指尾巴：抬起一根、另一根还在时，不算拖动
+            if (multiTouch) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    multiTouch = false;
+                    dragging = false;
+                    resetZoom();
+                }
+                return true;
+            }
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    lastX = downX;
+                    lastY = downY;
+                    dragging = false;
+                    multiTouch = false;
+                    resetZoom();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    // 手指滑多少屏幕像素，图片就移动多少（和周期表一样，不除以 scale）
+                    float dx = ev.getX() - lastX;
+                    float dy = ev.getY() - lastY;
+                    if (!dragging) {
+                        float tx = ev.getX() - downX;
+                        float ty = ev.getY() - downY;
+                        if (tx * tx + ty * ty > (float) touchSlop * touchSlop) dragging = true;
+                    }
+                    if (dragging) {
+                        matrix.postTranslate(dx, dy);
+                        clamp();
+                        setImageMatrix(matrix);
+                        lastX = ev.getX();
+                        lastY = ev.getY();
+                        return true;
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    multiTouch = false;
+                    resetZoom();
+                    return true;
+                default:
+                    return true;
+            }
         }
 
         private void resetToFit() {
             int vw = getWidth(), vh = getHeight();
             int iw = drawableW(), ih = drawableH();
             if (vw == 0 || vh == 0 || iw == 0 || ih == 0) return;
+            resetZoom();
             baseScale = Math.min((float) vw / iw, (float) vh / ih);
             scale = 1f;
             matrix.reset();
