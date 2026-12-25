@@ -271,16 +271,12 @@ public class MainActivity extends Activity {
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
     /** 科目清单：九科的 rev/size/sha256（来自 assets/data/catalog.json 或远端缓存）。 */
     private final List<SubjectStore.Entry> subjectCatalog = new ArrayList<SubjectStore.Entry>();
-    /** 按科目并发的下载状态（不再是全局只允许一个）。只在主线程改。 */
-    static final class SubjectDlState {
-        int pct = -1;
-        String stage = "下载中";
-        TextView view;
-    }
-    private final Map<String, SubjectDlState> subjectDownloads = new HashMap<String, SubjectDlState>();
+    /** 九科下载的纯状态机：最多 3 并发 + 排队，完成/失败状态保留到统一刷新。 */
+    private final SubjectDownloadBatch subjectBatch = new SubjectDownloadBatch();
+    private final Map<String, TextView> subjectDlViews = new HashMap<String, TextView>();
     private final Object subjectDataLock = new Object();
-    private boolean subjectReloadNeeded = false;
     private boolean subjectReloadRunning = false;
+    private String subjectReloadError = "";
     private String subjectDlMsg = "";        // 最近一次失败/完成提示（在管理页显示）
     private volatile boolean subjectCatalogRefreshing = false;
     private long subjectCatalogCheckedAt = 0;
@@ -13230,6 +13226,7 @@ public class MainActivity extends Activity {
         maybeRefreshSubjectCatalog();
         int keepY = (orderInner.getChildCount() > 0) ? orderScroll.getScrollY() : -1;
         orderInner.removeAllViews();
+        subjectDlViews.clear();
         orderInner.addView(orderBackBtn, wrapM());
         orderInner.addView(pageTitle("科目管理"), wrap());
         orderInner.addView(grayTip("九科都在云端，按需下载；已安装的可用 ▲▼ 排序，也可删除。"), wrap());
@@ -13271,7 +13268,7 @@ public class MainActivity extends Activity {
 
         ArrayList<SubjectStore.Entry> avail = new ArrayList<SubjectStore.Entry>();
         for (SubjectStore.Entry e : subjectCatalog) {
-            if (!subjectMap.containsKey(e.key) || subjectHasUpdate(e)) avail.add(e);
+            if (!subjectMap.containsKey(e.key) || subjectHasUpdate(e) || subjectBatch.contains(e.key)) avail.add(e);
         }
         if (!avail.isEmpty()) {
             orderInner.addView(sectionHeader("可更新 / 可下载科目"), wrap());
@@ -13297,10 +13294,35 @@ public class MainActivity extends Activity {
 
     /** 可下载科目一行：左边名字/大小，右边「下载」或进度。 */
     private View subjectDownloadRow(final SubjectStore.Entry e) {
-        final SubjectDlState st = subjectDownloads.get(e.key);
-        final boolean dl = st != null;
+        final SubjectDownloadBatch.Item it = subjectBatch.get(e.key);
         final boolean installed = subjectMap.containsKey(e.key);
         final boolean upd = installed && subjectHasUpdate(e);
+        final boolean reloadRetry = it != null && it.status == SubjectDownloadBatch.DONE
+                && subjectReloadError != null && subjectReloadError.length() > 0;
+        final String stateText;
+        final String buttonText;
+        final boolean enabled;
+        if (it == null) {
+            stateText = (upd ? "有新版本 · " : "约 ") + sizeText(e.size);
+            buttonText = upd ? "更新" : "下载";
+            enabled = true;
+        } else if (it.status == SubjectDownloadBatch.QUEUED) {
+            stateText = "等待中";
+            buttonText = subjectDlLabel(it);
+            enabled = false;
+        } else if (it.status == SubjectDownloadBatch.ACTIVE) {
+            stateText = it.stage;
+            buttonText = subjectDlLabel(it);
+            enabled = false;
+        } else if (it.status == SubjectDownloadBatch.DONE) {
+            stateText = reloadRetry ? subjectReloadError : "下载完成";
+            buttonText = reloadRetry ? "重试载入" : "下载完成";
+            enabled = reloadRetry;
+        } else {
+            stateText = it.error.length() > 0 ? "下载失败：" + it.error : "下载失败";
+            buttonText = "重试";
+            enabled = true;
+        }
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -13314,21 +13336,25 @@ public class MainActivity extends Activity {
         nm.setTextColor(C_TEXT);
         left.addView(nm);
         TextView sub = new TextView(this);
-        sub.setText(dl ? st.stage : (upd ? "有新版本 · " : "约 ") + sizeText(e.size));
+        sub.setText(stateText);
         sub.setTextSize(m.subtitleSize - 2f);
-        sub.setTextColor(dl ? C_PRIMARY : C_SUB);
+        sub.setTextColor((it != null && it.status == SubjectDownloadBatch.ACTIVE)
+                || reloadRetry ? C_PRIMARY : C_SUB);
         left.addView(sub);
         row.addView(left, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView btn = orderBtn(dl ? subjectDlLabel(st) : (upd ? "更新" : "下载"), !dl,
+        final TextView btn = orderBtn(buttonText, enabled,
                 new View.OnClickListener() {
                     public void onClick(View v) {
-                        if (dl) return;
-                        downloadSubject(e);
+                        SubjectDownloadBatch.Item cur = subjectBatch.get(e.key);
+                        if (cur == null) { downloadSubject(e); return; }
+                        if (cur.status == SubjectDownloadBatch.FAILED) retrySubjectDownload(e.key);
+                        else if (cur.status == SubjectDownloadBatch.DONE
+                                && subjectReloadError.length() > 0) retrySubjectDataReload();
                     }
                 });
-        if (dl) st.view = btn;
+        subjectDlViews.put(e.key, btn);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(6);
@@ -13336,10 +13362,15 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private String subjectDlLabel(SubjectDlState st) {
-        if (st == null) return "下载中…";
-        if (st.pct <= 0) return st.stage + "…";
-        return st.stage + " " + st.pct + "%";
+    private String subjectDlLabel(SubjectDownloadBatch.Item it) {
+        if (it == null) return "下载";
+        if (it.status == SubjectDownloadBatch.QUEUED) return "等待中";
+        if (it.status == SubjectDownloadBatch.ACTIVE) {
+            if (it.pct <= 0) return it.stage + "…";
+            return it.stage + " " + it.pct + "%";
+        }
+        if (it.status == SubjectDownloadBatch.DONE) return "下载完成";
+        return "重试";
     }
 
     private boolean subjectHasUpdate(SubjectStore.Entry e) {
@@ -13463,31 +13494,57 @@ public class MainActivity extends Activity {
     private void showSubjectDlProgress(final String key, final String stage, final int pct) {
         runOnUiThread(new Runnable() {
             public void run() {
-                SubjectDlState st = subjectDownloads.get(key);
-                if (st == null) return;
-                st.stage = stage;
-                st.pct = pct;
-                if (st.view != null) st.view.setText(subjectDlLabel(st));
+                if (!subjectBatch.setProgress(key, stage, pct)) return;
+                TextView view = subjectDlViews.get(key);
+                if (view != null) view.setText(subjectDlLabel(subjectBatch.get(key)));
             }
         });
     }
 
-    /** 下载一个科目：不同科目可并发（各自线程/各自状态）；等所有进行中的都结束，才统一 loadData。 */
+    /** 把科目加入下载队列：最多 3 个 ACTIVE，其余 QUEUED；全部活动任务结束后才统一 loadData。 */
     private void downloadSubject(final SubjectStore.Entry e) {
         if (e == null) return;
         if (e.minApp > 0 && e.minApp > appVersionCode()) {
             toast("这个科目的新版需要更新 App 后再下载");
             return;
         }
-        final String key = e.key, name = e.name;
-        if (subjectDownloads.containsKey(key)) {
-            toast("「" + name + "」正在下载，不用重复点");
+        SubjectDownloadBatch.Item old = subjectBatch.get(e.key);
+        if (old != null) {
+            if (old.status == SubjectDownloadBatch.FAILED) { retrySubjectDownload(e.key); return; }
+            toast(old.status == SubjectDownloadBatch.DONE
+                    ? "「" + e.name + "」下载完成，马上载入"
+                    : "「" + e.name + "」已经在下载队列里，不用重复点");
             return;
         }
         if (subjectReloadRunning) { toast("正在载入更新的科目，稍等"); return; }
-        subjectDownloads.put(key, new SubjectDlState());
-        subjectDlMsg = "";
+        subjectReloadError = "";
+        List<SubjectDownloadBatch.Item> started = subjectBatch.add(e.key);
+        subjectDlMsg = subjectBatch.summary();
         if (screen == S_ORDER) renderOrder();
+        for (SubjectDownloadBatch.Item it : started) startSubjectDownloadWorker(it.key);
+    }
+
+    private void retrySubjectDownload(final String key) {
+        if (subjectReloadRunning) return;
+        List<SubjectDownloadBatch.Item> started = subjectBatch.retry(key);
+        if (started.isEmpty()) return;
+        subjectReloadError = "";
+        subjectDlMsg = subjectBatch.summary();
+        if (screen == S_ORDER) renderOrder();
+        for (SubjectDownloadBatch.Item it : started) startSubjectDownloadWorker(it.key);
+    }
+
+    private SubjectStore.Entry subjectCatalogEntryFor(String key) {
+        for (SubjectStore.Entry e : subjectCatalog) if (e.key.equals(key)) return e;
+        return null;
+    }
+
+    private void startSubjectDownloadWorker(final String key) {
+        final SubjectStore.Entry e = subjectCatalogEntryFor(key);
+        if (e == null) {
+            finishSubjectDownloadOnUi(key, new Exception("找不到科目信息"));
+            return;
+        }
         new Thread(new Runnable() {
             public void run() {
                 Exception err = null;
@@ -13526,37 +13583,39 @@ public class MainActivity extends Activity {
                 final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        subjectDownloads.remove(key);
-                        if (fe != null) {
-                            subjectDlMsg = "下载失败：" + fe.getMessage();
-                            toast(subjectDlMsg);
-                        } else {
-                            subjectDlMsg = "已下载：" + name;
-                            subjectReloadNeeded = true;
-                        }
-                        afterSubjectDownloadFinished();
+                        finishSubjectDownloadOnUi(key, fe);
                     }
                 });
             }
         }).start();
     }
 
-    /** 所有下载线程都收尾后再重读一次数据，避免几个线程同时 loadData 互相清内存。 */
+    private void finishSubjectDownloadOnUi(final String key, final Exception fe) {
+        List<SubjectDownloadBatch.Item> next = subjectBatch.finish(key, fe == null,
+                fe == null ? null : fe.getMessage());
+        if (fe != null) toast("下载失败：" + fe.getMessage());
+        subjectDlMsg = subjectBatch.summary();
+        for (SubjectDownloadBatch.Item it : next) startSubjectDownloadWorker(it.key);
+        afterSubjectDownloadFinished();
+    }
+
+    /** 根据状态机决定：还有排队/下载中→只重画；全都结束且有 DONE→统一重载一次。 */
     private void afterSubjectDownloadFinished() {
-        if (!subjectDownloads.isEmpty()) {
+        if (subjectReloadRunning) return;
+        if (subjectBatch.hasActiveOrQueued()) {
             if (screen == S_ORDER) renderOrder();
             return;
         }
-        if (subjectReloadNeeded && !subjectReloadRunning) {
+        if (subjectBatch.hasDone()) {
             startSubjectDataReload();
-        } else if (!subjectReloadRunning) {
-            if (screen == S_ORDER) renderOrder();
+            return;
         }
+        if (screen == S_ORDER) renderOrder();
     }
 
     private void startSubjectDataReload() {
-        subjectReloadNeeded = false;
         subjectReloadRunning = true;
+        subjectReloadError = "";
         showPageLoading("正在载入更新的科目…");
         new Thread(new Runnable() {
             public void run() {
@@ -13576,11 +13635,17 @@ public class MainActivity extends Activity {
                         subjectReloadRunning = false;
                         if (fe != null) {
                             hidePageLoading();
-                            subjectDlMsg = "载入失败：" + fe.getMessage();
+                            subjectReloadError = "载入失败：" + fe.getMessage();
+                            subjectDlMsg = subjectReloadError;
                             toast(subjectDlMsg);
                             if (screen == S_ORDER) renderOrder();
                             return;
                         }
+                        int doneN = subjectBatch.count(SubjectDownloadBatch.DONE);
+                        int failN = subjectBatch.count(SubjectDownloadBatch.FAILED);
+                        subjectBatch.clearDone();
+                        subjectReloadError = "";
+                        subjectDlMsg = "已完成 " + doneN + " 科" + (failN > 0 ? "，" + failN + " 科失败" : "");
                         loadOrderKeys();
                         saveOrderKeys();
                         rebuildUi(screen);
@@ -13588,6 +13653,12 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** 下载全成但最后 loadData 失败时，已下好的科目状态还在；点「重试载入」只重读，不重下。 */
+    private void retrySubjectDataReload() {
+        if (subjectReloadRunning || !subjectBatch.hasDone()) return;
+        startSubjectDataReload();
     }
 
     private String subjectNameFor(String key) {
@@ -13598,10 +13669,8 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteSubject(final String key, final String name) {
-        if (!subjectDownloads.isEmpty()) {
-            toast(subjectDownloads.size() == 1
-                    ? "正在下载「" + subjectNameFor(subjectDownloads.keySet().iterator().next()) + "」，等它完成"
-                    : "正在下载更新的科目，等它们完成");
+        if (subjectReloadRunning || subjectBatch.hasActiveOrQueued() || subjectBatch.hasDone()) {
+            toast("正在下载/载入更新的科目，等它们完成");
             return;
         }
         confirmAction("删除「" + name + "」？",
@@ -13630,6 +13699,7 @@ public class MainActivity extends Activity {
                                             return;
                                         }
                                         if (curSubject != null && key.equals(curSubject.key)) curSubject = null;
+                                        subjectBatch.remove(key);     // 删除掉的科目，失败状态也一起清
                                         subjectDlMsg = "已删除：" + name;
                                         loadOrderKeys();
                                         saveOrderKeys();
