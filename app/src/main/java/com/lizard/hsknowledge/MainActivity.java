@@ -1148,20 +1148,22 @@ public class MainActivity extends Activity {
         return new File(getFilesDir(), "kb_cache.bin");
     }
 
-    /** 读缓存：先本地（含已下载科目，安装/删除科目时会被删掉重写），
-     *  没有再读 APK 里预生成的内置三科缓存；都没有才走 JSON。 */
-    private boolean loadFromCache() {
+    /** 读本地合并缓存。只有三个内置科安装版本仍严格等于 APK seed 版本时，才允许用 APK 里
+     *  那份 seed 预编译缓存兜底（否则内置科单独更新后会被旧缓存盖回旧内容）；所有数据仍以
+     *  filesDir/subjects 为唯一安装源。 */
+    private boolean loadFromCache(boolean allowSeedCache) {
         File f = kbCacheFile();
         if (f.isFile() && f.length() >= 64) {
             try {
                 if (loadCacheFrom(new FileInputStream(f))) return true;
             } catch (Throwable ignored) { }
         }
-        try {
-            return loadCacheFrom(getAssets().open("kb_cache.bin"));
-        } catch (Throwable ignored) {
-            return false;
+        if (allowSeedCache) {
+            try {
+                return loadCacheFrom(getAssets().open("kb_cache.bin"));
+            } catch (Throwable ignored) { }
         }
+        return false;
     }
 
     /** 清掉版本对不上的本地缓存；同版本的留着（assets 读失败时它是第二道保险）。 */
@@ -1571,31 +1573,31 @@ public class MainActivity extends Activity {
             nodesByDate.clear();
             subjectCatalog.clear();
             try {
-                subjectCatalog.addAll(SubjectStore.readBundledCatalog(this));
+                subjectCatalog.addAll(SubjectStore.readBestCatalog(this));
             } catch (Exception e) {
                 log("BOOT", "科目清单读取失败：" + e);
             }
-            long tStart = System.currentTimeMillis();
-            // 先试二进制缓存：优先本地（含已下载科目），其次 APK 里的内置三科
-            boolean cached = loadFromCache();
-            if (!cached) {
-                for (SubjectStore.Entry e : subjectCatalog) {
-                    if (e.bundled) loadSubjectJson(e);
-                }
+            // 内置三科从 APK 的 seed zip 流式解压进私有目录：首次安装、文件缺失/损坏、
+            // 或新版 APK 的 seed rev 更高才装；用户已经装到更高 rev 时旧 seed 不会盖回去。
+            if (ensureSeedSubjects()) {
+                File cache = kbCacheFile();
+                if (cache.exists()) cache.delete();
             }
-            boolean gotDl = false;
+            long tStart = System.currentTimeMillis();
+            // 先本地合并缓存（所有已装科目）；本地无效时才在“内置三科 == APK seed rev”时用 seed 预编译缓存。
+            boolean cached = loadFromCache(seedCacheAllowed());
+            boolean gotExtra = false;
             for (SubjectStore.Entry e : subjectCatalog) {
-                if (e.bundled || subjectMap.containsKey(e.key)) continue;
-                if (!SubjectStore.isInstalled(this, e.key)) continue;
+                if (subjectMap.containsKey(e.key) || !SubjectStore.isInstalled(this, e.key)) continue;
                 try {
-                    if (loadSubjectJson(e)) gotDl = true;
+                    if (loadSubjectJson(e)) gotExtra = true;
                 } catch (Exception ignored) { }
             }
             long tHits = System.currentTimeMillis();
             // 万一解析逻辑出问题，宁可明确报错也不让用户对着空白主页发愣
             if (subjects.isEmpty()) {
                 loadError = "知识库没读出来（科目 " + subjects.size() + "，条目 " + allHits.size() + "）";
-            } else if (!cached || gotDl) writeKbCache();   // 有下载科目首次解析后，落一份合并缓存
+            } else if (!cached || gotExtra) writeKbCache();   // 新装/更新/首次解析后，落一份合并缓存
             loadCustomSubjects();
             buildHits();
             log("BOOT", (cached ? "走缓存 " : "走 JSON ") + (System.currentTimeMillis() - tStart)
@@ -1608,7 +1610,45 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 读一科 JSON（内置读 assets，下载科读 filesDir/subjects/<key>/），并挂回 examples.json 的块。 */
+    /** 首次安装/修复内置三科：从 APK 的 assets/seed/<key>.zip 直接流式解压进 filesDir/subjects/<key>/。 */
+    private boolean ensureSeedSubjects() {
+        boolean changed = false;
+        try {
+            List<SubjectStore.Entry> seed = SubjectStore.readBundledCatalog(this);
+            for (SubjectStore.Entry e : seed) {
+                if (!e.bundled) continue;
+                int cur = SubjectStore.installedRev(this, e.key);
+                if (!SubjectUpdatePolicy.shouldSeed(cur, e.rev)) continue;
+                try {
+                    InputStream in = getAssets().open("seed/" + e.key + ".zip");
+                    SubjectPackInstaller.installFromStream(in, SubjectStore.dir(this, e.key),
+                            e.sha256, e.rev, null);
+                    changed = true;
+                    log("BOOT", "内置种子 " + e.key + " r" + e.rev + "（原 " + cur + "）");
+                } catch (Exception ex) {
+                    log("BOOT", "内置种子安装失败 " + e.key + "：" + ex);
+                }
+            }
+        } catch (Exception ex) {
+            log("BOOT", "seed 目录读取失败：" + ex);
+        }
+        return changed;
+    }
+
+    /** APK 自带的 kb_cache.bin 只对应 seed 这一版内置三科；只要有一科被单独更新过就不能拿它当缓存。 */
+    private boolean seedCacheAllowed() {
+        try {
+            for (SubjectStore.Entry e : SubjectStore.readBundledCatalog(this)) {
+                if (e.bundled && SubjectStore.installedRev(this, e.key) != e.rev) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 读一科 JSON（所有科都从 filesDir/subjects/<key>/ 读，assets 里只有 seed zip 与 catalog），
+     *  并挂回 examples.json 的块。 */
     private boolean loadSubjectJson(SubjectStore.Entry e) {
         try {
             JSONObject so = readJsonAsset("data/" + e.key + "/subject.json");
@@ -13228,7 +13268,7 @@ public class MainActivity extends Activity {
         orderInner.removeAllViews();
         orderInner.addView(orderBackBtn, wrapM());
         orderInner.addView(pageTitle("科目管理"), wrap());
-        orderInner.addView(grayTip("已安装的科目显示在首页；点 ▲▼ 调整顺序。内置三科不能删除。"), wrap());
+        orderInner.addView(grayTip("已安装的科目显示在首页；点 ▲▼ 调整顺序。内置三科不能删除；九科都可在下方单独更新。"), wrap());
 
         // 已安装的连成一块：外层一个圆角底，行自己不画圆角、不留缝，行间只加一条细分隔线
         LinearLayout box = new LinearLayout(this);
@@ -13244,10 +13284,10 @@ public class MainActivity extends Activity {
 
         ArrayList<SubjectStore.Entry> avail = new ArrayList<SubjectStore.Entry>();
         for (SubjectStore.Entry e : subjectCatalog) {
-            if (!e.bundled && (!subjectMap.containsKey(e.key) || subjectHasUpdate(e))) avail.add(e);
+            if (!subjectMap.containsKey(e.key) || subjectHasUpdate(e)) avail.add(e);
         }
         if (!avail.isEmpty()) {
-            orderInner.addView(sectionHeader("可下载科目"), wrap());
+            orderInner.addView(sectionHeader("可更新 / 可下载科目"), wrap());
             LinearLayout dbox = new LinearLayout(this);
             dbox.setOrientation(LinearLayout.VERTICAL);
             dbox.setBackgroundDrawable(pill(C_CARD));
@@ -13314,9 +13354,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean subjectHasUpdate(SubjectStore.Entry e) {
-        if (e == null || e.bundled || e.sha256 == null || e.sha256.length() == 0) return false;
-        String cur = prefs.getString("subject_sha_" + e.key, "");
-        return cur.length() > 0 && !cur.equalsIgnoreCase(e.sha256);
+        if (e == null) return false;
+        return SubjectUpdatePolicy.hasUpdate(SubjectStore.installedRev(this, e.key), e.rev);
     }
 
     /** 进科目管理时低频刷新远端 catalog：有新版就显示「更新」，网络失败不影响本地下载列表。 */
@@ -13329,6 +13368,7 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 List<SubjectStore.Entry> got = null;
+                String gotText = null;
                 try {
                     List<String> urls = new ArrayList<String>();
                     addNoDup(urls, SUBJECT_CATALOG_RAW);
@@ -13336,12 +13376,14 @@ public class MainActivity extends Activity {
                     for (int i = 0; i < MIRRORS.length && i < 3; i++) addNoDup(urls, MIRRORS[i] + SUBJECT_CATALOG_RAW);
                     for (String u : urls) {
                         try {
-                            List<SubjectStore.Entry> one =
-                                    SubjectStore.parseCatalog(Http.getText(u, "application/json", 6000, 9000));
-                            if (one.size() >= 9) { got = one; break; }
+                            String txt = Http.getText(u, "application/json", 6000, 9000);
+                            List<SubjectStore.Entry> one = SubjectStore.parseCatalog(txt);
+                            if (one.size() >= 9) { got = one; gotText = txt; break; }
                         } catch (Exception ignored) { }
                     }
                     if (got != null) {
+                        try { SubjectStore.writeCatalogCache(MainActivity.this, gotText); }
+                        catch (Exception ignored) { }
                         final List<SubjectStore.Entry> fgot = got;
                         runOnUiThread(new Runnable() {
                             public void run() {
@@ -13370,7 +13412,11 @@ public class MainActivity extends Activity {
 
     /** 下载一个可下载科目：选 raw 镜像 → 校验 sha256 → 解压 → 重载数据 → 回到科目管理。 */
     private void downloadSubject(final SubjectStore.Entry e) {
-        if (e == null || e.bundled) return;
+        if (e == null) return;
+        if (e.minApp > 0 && e.minApp > appVersionCode()) {
+            toast("这个科目的新版需要更新 App 后再下载");
+            return;
+        }
         if (subjectDlKey.length() > 0) {
             toast("正在下载「" + subjectNameFor(subjectDlKey) + "」，等它完成");
             return;
@@ -13409,11 +13455,10 @@ public class MainActivity extends Activity {
                         } catch (Exception ex) { last = ex; }
                     }
                     if (!ok) throw (last == null ? new Exception("无法连接下载服务器") : last);
-                    SubjectPackInstaller.install(zip, SubjectStore.dir(MainActivity.this, key), e.sha256,
+                    SubjectPackInstaller.install(zip, SubjectStore.dir(MainActivity.this, key), e.sha256, e.rev,
                             new SubjectPackInstaller.Progress() {
                                 public void on(String stage, int pct) { showSubjectDlProgress(stage, pct); }
                             });
-                    prefs.edit().putString("subject_sha_" + key, e.sha256).apply();
                     zip.delete();
                     showPageLoadingAndWait("正在载入「" + name + "」…");
                     File cache = kbCacheFile();
@@ -13471,7 +13516,6 @@ public class MainActivity extends Activity {
                                 Exception err = null;
                                 try {
                                     SubjectStore.deleteTree(SubjectStore.dir(MainActivity.this, key));
-                                    prefs.edit().remove("subject_sha_" + key).apply();
                                     showPageLoadingAndWait("正在删除「" + name + "」…");
                                     File cache = kbCacheFile();
                                     if (cache.exists()) cache.delete();

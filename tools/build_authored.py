@@ -3,11 +3,13 @@
 （assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json + modules/）。
 源文件只写内容：分组节点 = name + children，叶子 = name + body；层级可以任意深。
 编号 / 日期 / 星级由本脚本按层级路径自动生成，源文件不写。"""
-import json, os, importlib.util, sys, re, difflib
+import json, os, importlib.util, sys, re, difflib, hashlib
+from datetime import date
 from collections import Counter
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 DATA_VERSION = 17
+SUBJECT_MIN_APP = 460
 sys.path.insert(0, TOOLS)
 import latex_migrate as LM
 import formulas as FM
@@ -1241,11 +1243,33 @@ hl_total, hl_miss = apply_highlights(ordered)
 id_g, id_i = assign_ids(ordered)
 latex_n = migrate_ordered(ordered)
 
+def subject_content_digest(sdir):
+    """除 subject.json 之外整科文件的确定性指纹；它变了才把这一科的 rev +1。"""
+    h = hashlib.sha256()
+    for dp, dirs, fns in os.walk(sdir):
+        dirs.sort()
+        for fn in sorted(fns):
+            full = os.path.join(dp, fn)
+            rel = os.path.relpath(full, sdir).replace(os.sep, "/")
+            if rel == "subject.json":
+                continue
+            h.update(rel.encode("utf-8"))
+            h.update(b"\0")
+            with open(full, "rb") as f:
+                while True:
+                    buf = f.read(1024 * 1024)
+                    if not buf:
+                        break
+                    h.update(buf)
+            h.update(b"\0")
+    return h.hexdigest()
+
 # 分科输出：每科一个文件夹（subject.json + knowledge/nodes.json + examples/examples.json + modules/）+ order.json 索引
 data_dir = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data")
 data_dir = os.path.abspath(data_dir)
 if not os.path.isdir(data_dir):
     os.makedirs(data_dir)
+subject_meta = {}
 for s in ordered:
     subj = to_output_subject(s)
     nodes = subj.pop("nodes")
@@ -1257,10 +1281,7 @@ for s in ordered:
     os.makedirs(kdir, exist_ok=True)
     # 不留任何缩进和空格：这是 App 的产物、没人手改，但每多一个空格都要在手表上多解析一会儿。
     # 原来 indent=1 让文件里约 12% 是空白，去掉后体积和解析时间一起降。
-    with open(os.path.join(sdir, "subject.json"), "w", encoding="utf-8") as f:
-        desc = {"v": DATA_VERSION}
-        desc.update(subj)            # s / name / features（有的话），与格式规范一致
-        json.dump(desc, f, ensure_ascii=False, separators=(",", ":"))
+    subject_meta[s["s"]] = dict(subj)   # rev/digest 要等 modules 写完后再统一定、写 subject.json
     with open(os.path.join(kdir, "nodes.json"), "w", encoding="utf-8") as f:
         json.dump({"v": DATA_VERSION, "nodes": nodes},
                   f, ensure_ascii=False, separators=(",", ":"))
@@ -1297,6 +1318,40 @@ ptable_stats = PT.write_outputs(data_dir, ptable_by_subject, [s["s"] for s in or
 ptable_parts = ["%s %d条元素" % (s, n) for s, n in ptable_stats.items() if n]
 if ptable_parts:
     print("元素周期表:", "；".join(ptable_parts))
+
+# 每科自己的内容版本放在 subject.json：改了这一科任意文件（不含 subject.json 自己）
+# → digest 变 → rev+1、updated 刷新；没改就保持旧 rev。v 永远是数据结构版本。
+_today = date.today().isoformat()
+rev_parts = []
+for s in ordered:
+    key = s["s"]
+    sdir = os.path.join(data_dir, key)
+    sfp = os.path.join(sdir, "subject.json")
+    old = {}
+    try:
+        old = json.load(open(sfp, encoding="utf-8"))
+    except Exception:
+        pass
+    old_rev = old.get("rev") if isinstance(old.get("rev"), int) else 0
+    digest = subject_content_digest(sdir)
+    if old.get("digest") == digest and old_rev > 0:
+        rev = old_rev
+        updated = old.get("updated") or _today
+    else:
+        rev = old_rev + 1
+        updated = _today
+    desc = {"v": DATA_VERSION}
+    desc.update(subject_meta[key])
+    desc["rev"] = rev
+    desc["updated"] = updated
+    desc["digest"] = digest
+    desc["minApp"] = SUBJECT_MIN_APP
+    tmp = sfp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(desc, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, sfp)
+    rev_parts.append("%s r%d" % (key, rev))
+print("科目版本:", " ".join(rev_parts))
 
 n_group = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if not is_leaf(_n))
 n_item = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if is_leaf(_n))

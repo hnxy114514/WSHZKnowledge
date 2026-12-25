@@ -258,6 +258,14 @@ for oe in order_list:
         add('subject.json 的 s 与目录名不一致', '%s：%s' % (subj, so.get('s')))
     if not (so.get('name') or '').strip():
         add('subject.json 缺 name', subj)
+    if not isinstance(so.get('rev'), int) or so.get('rev', 0) <= 0:
+        add('subject.json 缺正整数 rev', subj)
+    if not (so.get('updated') or '').strip():
+        add('subject.json 缺 updated', subj)
+    if not (so.get('digest') or '').strip():
+        add('subject.json 缺内容 digest', subj)
+    if not isinstance(so.get('minApp'), int) or so.get('minApp', 0) <= 0:
+        add('subject.json 缺 minApp', subj)
     if oe.get('name') and so.get('name') and oe.get('name') != so.get('name'):
         add('order.json 与 subject.json 的 name 不一致', '%s：%s / %s' % (subj, oe.get('name'), so.get('name')))
     nodes = nd.get('nodes')

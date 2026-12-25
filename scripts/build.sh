@@ -68,7 +68,7 @@ else
     echo -n "$DATA_SIG" > "$DATA_STAMP"
 fi
 
-echo "== 1.4 生成科目下载包与清单（非内置六科 zip）=="
+echo "== 1.4 生成九科整包/清单 + 内置三科 seed zip =="
 python "$PROJ/tools/build_subject_packs.py" || { echo "科目打包失败，构建中止"; exit 1; }
 
 echo "== 1.5 注释体检（译文块的 ①②③ 编号与落点，有问题直接中断）=="
@@ -165,16 +165,15 @@ with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DE
         zout.writestr(item, zin.read(item.filename))
     zout.write(dex, 'classes.dex')
     cat = json.load(open(os.path.join(assets, 'data', 'catalog.json'), encoding='utf-8'))
-    bundled = {e['s'] for e in cat['subjects'] if e.get('bundled')}
     skipped_subjects = set()
     for dp, _, fs in os.walk(assets):
         for f in sorted(fs):
             full = os.path.join(dp, f)
             rel = os.path.relpath(full, assets).replace('\\', '/')
             parts = rel.split('/')
-            if len(parts) >= 3 and parts[0] == 'data' and parts[1] not in bundled:
+            if len(parts) >= 3 and parts[0] == 'data':
                 skipped_subjects.add(parts[1])
-                continue                     # 可下载科目不进 APK：走 cloud/subject_packs
+                continue                     # 解压态的科目数据一律不进 APK：运行时只读 filesDir/subjects
             arc = 'assets/' + rel
             if rel == 'kb_cache.bin':
                 # 不压缩：整包 deflate 的话，App 读它要先解压 1.35 MB，手表上要一两秒；
@@ -188,7 +187,7 @@ with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DE
                 zout.write(full, arc)
             n += 1
 print('assembled', os.path.getsize(out), 'bytes, assets files:', n)
-print('APK 排除可下载科目:', ','.join(sorted(skipped_subjects)))
+print('APK 排除解压态科目数据（全部走 seed/下载）:', ','.join(sorted(skipped_subjects)))
 PY
 
 echo "== 9. zipalign =="

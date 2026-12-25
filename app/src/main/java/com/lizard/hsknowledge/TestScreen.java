@@ -351,21 +351,22 @@ final class TestScreen {
             if (a.wordBooks.isEmpty()) a.loadWordBooks();
             if (a.curBook != null && (a.wProg == null || a.wWords.isEmpty())) a.ensureWordIndex();
             if ("E001".equals(code)) {
-                String[] list = a.getAssets().list("data");
+                java.util.List<SubjectStore.Entry> cat = SubjectStore.readBestCatalog(a);
                 int ok = 0, total = 0;
-                if (list != null) for (String f : list) {
-                    if (f.endsWith(".json")) continue;      // order.json
+                for (SubjectStore.Entry e : cat) {
+                    if (!SubjectStore.isInstalled(a, e.key)) continue;
                     total++;
                     try {
-                        JSONObject so = readAssetJson("data/" + f + "/subject.json");
-                        JSONObject nd = readAssetJson("data/" + f + "/knowledge/nodes.json");
+                        JSONObject so = readAssetJson("data/" + e.key + "/subject.json");
+                        JSONObject nd = readAssetJson("data/" + e.key + "/knowledge/nodes.json");
                         JSONArray ns = nd.optJSONArray("nodes");
-                        if (f.equals(so.optString("s", "")) && ns != null && ns.length() > 0) ok++;
+                        if (e.key.equals(so.optString("s", "")) && ns != null && ns.length() > 0
+                                && so.optInt("rev", 0) > 0) ok++;
                     } catch (Throwable ignored) { }
                 }
-                if (total == 0) return "失败：assets/data 下没有科目目录";
+                if (total == 0) return "失败：filesDir/subjects 下没有已安装科目";
                 if (ok < total) return "失败：只有 " + ok + "/" + total + " 个科目有节点";
-                return "通过：" + ok + " 个科目";
+                return "通过：" + ok + " 个已安装科目";
             } else if ("E002".equals(code)) {
                 if (a.wordBooks.isEmpty()) a.loadWordBooks();   // 首次进快速测试时可能还没加载
                 if (a.wordBooks.isEmpty()) return "失败：词书列表为空";
@@ -547,7 +548,7 @@ final class TestScreen {
     }
 
     private JSONObject readAssetJson(String path) throws Exception {
-        java.io.InputStream is = a.getAssets().open(path);
+        java.io.InputStream is = SubjectStore.openPath(a, path);
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[4096];
         int n;

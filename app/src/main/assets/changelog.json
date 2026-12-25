@@ -2,6 +2,15 @@
  "version": 1,
  "log": [
   {
+   "v": "5.5.6pre9",
+   "d": "12-25",
+   "items": [
+    "九科统一运行时目录：所有科目只从 filesDir/subjects/<key>/ 读；APK 只带语数英三个 seed zip，首次/缺失/新版种子流式解压进来（sha+rev 校验、临时目录原子替换）。内置三科不可删，但也能单独更新。",
+    "每科 subject.json 加 rev/updated/digest/minApp；catalog 从 subject.json 自动抄 rev。九科都能按 rev 单独更新，App 升级的 seed 不会覆盖用户已下载的更高 rev；远端 catalog 成功拉取后本地缓存。",
+    "去掉 APK 里解压态 assets/data/<科目>/（只留 seed zip、catalog、order、seed 缓存）；旧 pre8 用户首次自动装内置种子保留六科下载；新增 SubjectUpdatePolicy/SubjectPackInstaller 测试（30组582项）。"
+   ]
+  },
+  {
    "v": "5.5.6pre8",
    "d": "12-25",
    "items": [
