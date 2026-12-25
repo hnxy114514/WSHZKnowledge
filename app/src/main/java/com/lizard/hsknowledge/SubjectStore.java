@@ -13,11 +13,9 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 科目数据定位：**所有**科目的运行时数据都在 filesDir/subjects/<key>/。
- *  内置三科只是 APK 里带 seed zip（assets/seed/<key>.zip）；首次/缺失/模板版本更新时解压进这个目录。
- *  目录里都是同一套 subject.json + knowledge/ + examples/ + modules/。 */
+/** 科目数据定位：**九科**全部是云端下载包，运行时数据都在 filesDir/subjects/<key>/；
+ *  APK 里不再放任何科目 seed。目录里都是同一套 subject.json + knowledge/ + examples/ + modules/。 */
 final class SubjectStore {
-    static final String[] BUNDLED = {"chinese", "math", "english"};
     /** 远端目录缓存文件：成功刷新过一次后写它，下次启动先读它再回退 APK 里自带的 catalog。 */
     static final String CATALOG_CACHE = "subject_catalog.json";
 
@@ -27,16 +25,9 @@ final class SubjectStore {
         int files;
         int rev;
         int minApp;
-        boolean bundled;
     }
 
     private SubjectStore() { }
-
-    static boolean isBundled(String key) {
-        if (key == null) return false;
-        for (String k : BUNDLED) if (k.equals(key)) return true;
-        return false;
-    }
 
     static File downloadsRoot(Context c) {
         return new File(c.getFilesDir(), "subjects");
@@ -82,8 +73,8 @@ final class SubjectStore {
         return c.getAssets().open(path);
     }
 
-    /** APK 内置的 seed 目录（三科都在这里）：bundled + rev/updated/minApp + zip 的 size/sha256。 */
-    static List<Entry> readBundledCatalog(Context c) throws Exception {
+    /** APK 自带的目录：rev/updated/minApp + zip 的 size/sha256。 */
+    static List<Entry> readAssetCatalog(Context c) throws Exception {
         return parseCatalog(readAssetText(c, "data/catalog.json"));
     }
 
@@ -99,7 +90,7 @@ final class SubjectStore {
                 if (l.size() >= 9) return l;
             } catch (Exception ignored) { }
         }
-        return readBundledCatalog(c);
+        return readAssetCatalog(c);
     }
 
     static void writeCatalogCache(Context c, String text) throws Exception {
@@ -127,7 +118,6 @@ final class SubjectStore {
             Entry e = new Entry();
             e.key = o.optString("s", "");
             e.name = o.optString("name", e.key);
-            e.bundled = o.optBoolean("bundled", false);
             e.rev = o.optInt("rev", 0);
             e.updated = o.optString("updated", "");
             e.minApp = o.optInt("minApp", 0);

@@ -68,16 +68,14 @@ else
     echo -n "$DATA_SIG" > "$DATA_STAMP"
 fi
 
-echo "== 1.4 生成九科整包/清单 + 内置三科 seed zip =="
+echo "== 1.4 生成九科云端整包 + 目录清单（不内置任何科目）=="
 python "$PROJ/tools/build_subject_packs.py" || { echo "科目打包失败，构建中止"; exit 1; }
 
 echo "== 1.5 注释体检（译文块的 ①②③ 编号与落点，有问题直接中断）=="
 python "$PROJ/tools/check_notes.py" || { echo "注释编号有问题，构建中止"; exit 1; }
 
-# 预编译 App 直接读的二进制缓存：手表上解析 1.47MB JSON 要 2.6 秒，读这个只要几百毫秒。
-# 缓存头里带着 versionCode，所以每次构建都要重做（约 0.5 秒），不能跟着数据一起跳过。
-echo "== 1.6 生成二进制缓存 =="
-python "$PROJ/tools/gen_cache.py"
+# v5.5.6pre10：九科全部云端按需下载，APK 不再带任何科目或预编译缓存；
+# 本地 filesDir/kb_cache.bin 由 App 首次解析已安装 JSON 后自己生成。
 
 # 词书清单：dict/books.json 是唯一来源，App 读 assets 里这份（离线也能列出可下载的词书）
 cp "$PROJ/dict/books.json" "$PROJ/app/src/main/assets/dict_books.json"
@@ -174,20 +172,10 @@ with zipfile.ZipFile(base, 'r') as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DE
             if len(parts) >= 3 and parts[0] == 'data':
                 skipped_subjects.add(parts[1])
                 continue                     # 解压态的科目数据一律不进 APK：运行时只读 filesDir/subjects
-            arc = 'assets/' + rel
-            if rel == 'kb_cache.bin':
-                # 不压缩：整包 deflate 的话，App 读它要先解压 1.35 MB，手表上要一两秒；
-                # 直接 STORED 就是顺序读取，代价是 APK 大一点。
-                zi = zipfile.ZipInfo(arc, date_time=(2026, 1, 1, 0, 0, 0))
-                zi.compress_type = zipfile.ZIP_STORED
-                zi.external_attr = 0o644 << 16
-                with open(full, 'rb') as fh:
-                    zout.writestr(zi, fh.read())
-            else:
-                zout.write(full, arc)
+            zout.write(full, 'assets/' + rel)
             n += 1
 print('assembled', os.path.getsize(out), 'bytes, assets files:', n)
-print('APK 排除解压态科目数据（全部走 seed/下载）:', ','.join(sorted(skipped_subjects)))
+print('APK 排除全部解压态科目数据（九科都走云端下载）:', ','.join(sorted(skipped_subjects)))
 PY
 
 echo "== 9. zipalign =="

@@ -269,16 +269,25 @@ public class MainActivity extends Activity {
 
     final List<Subject> subjects = new ArrayList<Subject>(16);
     private final Map<String, Subject> subjectMap = new HashMap<String, Subject>(16);
-    /** 科目清单：三科 bundled + 六个下载包的 size/sha256（来自 assets/data/catalog.json，可被远端覆盖）。 */
+    /** 科目清单：九科的 rev/size/sha256（来自 assets/data/catalog.json 或远端缓存）。 */
     private final List<SubjectStore.Entry> subjectCatalog = new ArrayList<SubjectStore.Entry>();
-    private String subjectDlKey = "";        // 正在下载的 key（空 = 没有）
-    private int subjectDlPct = -1;           // 0~100；-1 = 尚未开始
-    private volatile String subjectDlStage = "下载中";
-    private TextView subjectDlView;
-    private boolean subjectDlCancel = false;
+    /** 按科目并发的下载状态（不再是全局只允许一个）。只在主线程改。 */
+    static final class SubjectDlState {
+        int pct = -1;
+        String stage = "下载中";
+        TextView view;
+    }
+    private final Map<String, SubjectDlState> subjectDownloads = new HashMap<String, SubjectDlState>();
+    private final Object subjectDataLock = new Object();
+    private boolean subjectReloadNeeded = false;
+    private boolean subjectReloadRunning = false;
     private String subjectDlMsg = "";        // 最近一次失败/完成提示（在管理页显示）
     private volatile boolean subjectCatalogRefreshing = false;
     private long subjectCatalogCheckedAt = 0;
+    private volatile boolean subjectOpenCheckRunning = false;
+    private boolean subjectUpdatePromptShown = false;
+    private static final String PREF_SUBJECT_UPDATE_NOTIFY = "subject_update_notify";
+    private static final String PREF_SUBJECT_UPDATE_AUTO = "subject_update_auto";
     final List<Node> allHits = new ArrayList<Node>(1800);   // 叶子约 1572，一次分配够，免得反复扩容
     /** 所有分组节点（有下级的），供全局搜索按标题命中；点进去就是那一层的列表。 */
     final List<Node> allGroups = new ArrayList<Node>(400);  // 分组约 342
@@ -966,22 +975,26 @@ public class MainActivity extends Activity {
         root.postDelayed(new Runnable() {
             public void run() { maybeSubjectDownloadHint(); }
         }, 5200);
+        // 每次打开都检查一次已安装科目的 rev（受「更新提醒 / 自动更新」控制；两者都关则不联网）。
+        root.postDelayed(new Runnable() {
+            public void run() { checkSubjectUpdatesOnOpen(); }
+        }, 6200);
     }
 
     /** 新老用户都只在第一次打开时弹一次（用新 key，别被 pre6 的旧气泡已读标记挡住）。 */
     private void maybeSubjectDownloadHint() {
         if (prefs.getBoolean("subject_download_prompt_v1", false)) return;
-        if (subjectCatalog.size() <= 3) return;
+        if (subjectCatalog.isEmpty()) return;
         for (SubjectStore.Entry e : subjectCatalog) {
-            if (!e.bundled && subjectMap.containsKey(e.key)) {
+            if (subjectMap.containsKey(e.key)) {
                 prefs.edit().putBoolean("subject_download_prompt_v1", true).apply();
-                return;       // 已经自己下载过扩展科目的人，不再教他去哪下
+                return;       // 已经自己下载过科目的人，不再教他去哪下
             }
         }
         prefs.edit().putBoolean("subject_download_prompt_v1", true).apply();
-        confirmAction("还有 6 科可以按需下载",
-                "物理、化学、生物、政治、历史、地理可在「科目管理」里选择下载。\n"
-                        + "不用时也可以删掉，省空间。",
+        confirmAction("九科都可以按需下载",
+                "语文、数学、英语、物理、化学、生物、政治、历史、地理 9 科都在云端。\n"
+                        + "在「科目管理」里选择下载，不用时也可以删掉，省空间。",
                 "去科目管理", C_PRIMARY, new Runnable() {
                     public void run() {
                         showScreen(S_ORDER);
@@ -1148,19 +1161,12 @@ public class MainActivity extends Activity {
         return new File(getFilesDir(), "kb_cache.bin");
     }
 
-    /** 读本地合并缓存。只有三个内置科安装版本仍严格等于 APK seed 版本时，才允许用 APK 里
-     *  那份 seed 预编译缓存兜底（否则内置科单独更新后会被旧缓存盖回旧内容）；所有数据仍以
-     *  filesDir/subjects 为唯一安装源。 */
-    private boolean loadFromCache(boolean allowSeedCache) {
+    /** 读本地合并缓存；APK 不再带科目缓存，没有就回退 filesDir/subjects 的 JSON。 */
+    private boolean loadFromCache() {
         File f = kbCacheFile();
         if (f.isFile() && f.length() >= 64) {
             try {
                 if (loadCacheFrom(new FileInputStream(f))) return true;
-            } catch (Throwable ignored) { }
-        }
-        if (allowSeedCache) {
-            try {
-                return loadCacheFrom(getAssets().open("kb_cache.bin"));
             } catch (Throwable ignored) { }
         }
         return false;
@@ -1565,6 +1571,7 @@ public class MainActivity extends Activity {
 
     private void loadData() {
         try {
+            loadError = null;
             subjects.clear();
             subjectMap.clear();
             nodeById.clear();
@@ -1577,15 +1584,9 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 log("BOOT", "科目清单读取失败：" + e);
             }
-            // 内置三科从 APK 的 seed zip 流式解压进私有目录：首次安装、文件缺失/损坏、
-            // 或新版 APK 的 seed rev 更高才装；用户已经装到更高 rev 时旧 seed 不会盖回去。
-            if (ensureSeedSubjects()) {
-                File cache = kbCacheFile();
-                if (cache.exists()) cache.delete();
-            }
             long tStart = System.currentTimeMillis();
-            // 先本地合并缓存（所有已装科目）；本地无效时才在“内置三科 == APK seed rev”时用 seed 预编译缓存。
-            boolean cached = loadFromCache(seedCacheAllowed());
+            // 九科都不内置：启动只读本地合并缓存；没有/失效就回退 filesDir 里已安装科目的 JSON。
+            boolean cached = loadFromCache();
             boolean gotExtra = false;
             for (SubjectStore.Entry e : subjectCatalog) {
                 if (subjectMap.containsKey(e.key) || !SubjectStore.isInstalled(this, e.key)) continue;
@@ -1594,8 +1595,12 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             }
             long tHits = System.currentTimeMillis();
-            // 万一解析逻辑出问题，宁可明确报错也不让用户对着空白主页发愣
-            if (subjects.isEmpty()) {
+            boolean anyInstalled = false;
+            for (SubjectStore.Entry e : subjectCatalog) {
+                if (SubjectStore.isInstalled(this, e.key)) { anyInstalled = true; break; }
+            }
+            // 尚未下载任何科目是正常首启（不报“知识库没读出来”）；装了却读不出来才是错
+            if (subjects.isEmpty() && anyInstalled) {
                 loadError = "知识库没读出来（科目 " + subjects.size() + "，条目 " + allHits.size() + "）";
             } else if (!cached || gotExtra) writeKbCache();   // 新装/更新/首次解析后，落一份合并缓存
             loadCustomSubjects();
@@ -1610,44 +1615,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 首次安装/修复内置三科：从 APK 的 assets/seed/<key>.zip 直接流式解压进 filesDir/subjects/<key>/。 */
-    private boolean ensureSeedSubjects() {
-        boolean changed = false;
-        try {
-            List<SubjectStore.Entry> seed = SubjectStore.readBundledCatalog(this);
-            for (SubjectStore.Entry e : seed) {
-                if (!e.bundled) continue;
-                int cur = SubjectStore.installedRev(this, e.key);
-                if (!SubjectUpdatePolicy.shouldSeed(cur, e.rev)) continue;
-                try {
-                    InputStream in = getAssets().open("seed/" + e.key + ".zip");
-                    SubjectPackInstaller.installFromStream(in, SubjectStore.dir(this, e.key),
-                            e.sha256, e.rev, null);
-                    changed = true;
-                    log("BOOT", "内置种子 " + e.key + " r" + e.rev + "（原 " + cur + "）");
-                } catch (Exception ex) {
-                    log("BOOT", "内置种子安装失败 " + e.key + "：" + ex);
-                }
-            }
-        } catch (Exception ex) {
-            log("BOOT", "seed 目录读取失败：" + ex);
-        }
-        return changed;
-    }
-
-    /** APK 自带的 kb_cache.bin 只对应 seed 这一版内置三科；只要有一科被单独更新过就不能拿它当缓存。 */
-    private boolean seedCacheAllowed() {
-        try {
-            for (SubjectStore.Entry e : SubjectStore.readBundledCatalog(this)) {
-                if (e.bundled && SubjectStore.installedRev(this, e.key) != e.rev) return false;
-            }
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** 读一科 JSON（所有科都从 filesDir/subjects/<key>/ 读，assets 里只有 seed zip 与 catalog），
+    /** 读一科 JSON（所有科都从 filesDir/subjects/<key>/ 读，assets 里只剩 catalog/order），
      *  并挂回 examples.json 的块。 */
     private boolean loadSubjectJson(SubjectStore.Entry e) {
         try {
@@ -9309,7 +9277,6 @@ public class MainActivity extends Activity {
     private View orderRow(final int idx) {
         final String key = orderKeys.get(idx);
         final String name = subjectMap.get(key).name;
-        final boolean bundled = SubjectStore.isBundled(key);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -9318,7 +9285,7 @@ public class MainActivity extends Activity {
         // 每行各画一个圆角卡片会排成一摞独立胶囊，上下又不相连，看着很碎。
 
         TextView nm = new TextView(this);
-        nm.setText((idx + 1) + ". " + name + (bundled ? "  · 内置" : "  · 已下载"));
+        nm.setText(name);
         nm.setTextSize(m.backSize);
         nm.setTextColor(C_TEXT);
         nm.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -9342,28 +9309,25 @@ public class MainActivity extends Activity {
         });
 
         row.addView(nm);
-        // 删除只在名称与 ▲ 之间（向上按钮的左边），不放整行最左；
-        // 内置三科没有删除、也不留空位，所有行右端仍以 ▲ ▼ 收尾。
-        if (!bundled) {
-            TextView del = new TextView(this);
-            del.setText("删除");
-            del.setTextSize(m.subtitleSize - 1f);
-            del.setGravity(Gravity.CENTER);
-            del.setPadding(dp(8), dp(6), dp(8), dp(6));
-            del.setMinWidth(dp(42));
-            del.setTextColor(0xFFFF6B6B);
-            del.setBackgroundDrawable(pill(0xFF2A1717));
-            del.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    vibrate();
-                    confirmDeleteSubject(key, name);
-                }
-            });
-            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            delLp.rightMargin = dp(4);
-            row.addView(del, delLp);
-        }
+        // 九科都从云端下载，删除按钮一视同仁：放在名称与 ▲ 之间，红字，右端仍以 ▲ ▼ 收尾。
+        TextView del = new TextView(this);
+        del.setText("删");
+        del.setTextSize(m.subtitleSize - 1f);
+        del.setGravity(Gravity.CENTER);
+        del.setPadding(dp(8), dp(6), dp(8), dp(6));
+        del.setMinWidth(dp(42));
+        del.setTextColor(0xFFFF6B6B);
+        del.setBackgroundDrawable(pill(0xFF2A1717));
+        del.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                vibrate();
+                confirmDeleteSubject(key, name);
+            }
+        });
+        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        delLp.rightMargin = dp(4);
+        row.addView(del, delLp);
         row.addView(up);
         row.addView(dn);
         return row;
@@ -13268,7 +13232,30 @@ public class MainActivity extends Activity {
         orderInner.removeAllViews();
         orderInner.addView(orderBackBtn, wrapM());
         orderInner.addView(pageTitle("科目管理"), wrap());
-        orderInner.addView(grayTip("已安装的科目显示在首页；点 ▲▼ 调整顺序。内置三科不能删除；九科都可在下方单独更新。"), wrap());
+        orderInner.addView(grayTip("九科都在云端，按需下载；已安装的可用 ▲▼ 排序，也可删除。"), wrap());
+
+        final boolean notifyOn = prefs.getBoolean(PREF_SUBJECT_UPDATE_NOTIFY, true);
+        final boolean autoOn = prefs.getBoolean(PREF_SUBJECT_UPDATE_AUTO, false);
+        orderInner.addView(toggleRow("更新提醒", notifyOn, new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !prefs.getBoolean(PREF_SUBJECT_UPDATE_NOTIFY, true);
+                prefs.edit().putBoolean(PREF_SUBJECT_UPDATE_NOTIFY, on)
+                        .putBoolean(PREF_SUBJECT_UPDATE_AUTO, false).apply();
+                renderOrder();
+                if (on) checkSubjectUpdatesOnOpen();
+            }
+        }), wrap());
+        orderInner.addView(grayTip("打开软件时检测到已安装科目有更新，就弹窗提醒。默认开启。"), wrap());
+        orderInner.addView(toggleRow("自动更新", autoOn, new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean on = !prefs.getBoolean(PREF_SUBJECT_UPDATE_AUTO, false);
+                prefs.edit().putBoolean(PREF_SUBJECT_UPDATE_AUTO, on)
+                        .putBoolean(PREF_SUBJECT_UPDATE_NOTIFY, false).apply();
+                renderOrder();
+                if (on) checkSubjectUpdatesOnOpen();
+            }
+        }), wrap());
+        orderInner.addView(grayTip("打开软件时检测到更新就自动下载安装，只有提示；和更新提醒不能同时开，两个都关也可以。"), wrap());
 
         // 已安装的连成一块：外层一个圆角底，行自己不画圆角、不留缝，行间只加一条细分隔线
         LinearLayout box = new LinearLayout(this);
@@ -13310,7 +13297,8 @@ public class MainActivity extends Activity {
 
     /** 可下载科目一行：左边名字/大小，右边「下载」或进度。 */
     private View subjectDownloadRow(final SubjectStore.Entry e) {
-        final boolean dl = e.key.equals(subjectDlKey);
+        final SubjectDlState st = subjectDownloads.get(e.key);
+        final boolean dl = st != null;
         final boolean installed = subjectMap.containsKey(e.key);
         final boolean upd = installed && subjectHasUpdate(e);
         LinearLayout row = new LinearLayout(this);
@@ -13326,21 +13314,21 @@ public class MainActivity extends Activity {
         nm.setTextColor(C_TEXT);
         left.addView(nm);
         TextView sub = new TextView(this);
-        sub.setText(dl ? "正在下载" : (upd ? "有新版本 · " : "约 ") + sizeText(e.size));
+        sub.setText(dl ? st.stage : (upd ? "有新版本 · " : "约 ") + sizeText(e.size));
         sub.setTextSize(m.subtitleSize - 2f);
         sub.setTextColor(dl ? C_PRIMARY : C_SUB);
         left.addView(sub);
         row.addView(left, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView btn = orderBtn(dl ? subjectDlLabel() : (upd ? "更新" : "下载"), !dl,
+        final TextView btn = orderBtn(dl ? subjectDlLabel(st) : (upd ? "更新" : "下载"), !dl,
                 new View.OnClickListener() {
                     public void onClick(View v) {
                         if (dl) return;
                         downloadSubject(e);
                     }
                 });
-        if (dl) subjectDlView = btn;
+        if (dl) st.view = btn;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(6);
@@ -13348,9 +13336,10 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private String subjectDlLabel() {
-        if (subjectDlPct <= 0) return subjectDlStage + "…";
-        return subjectDlStage + " " + subjectDlPct + "%";
+    private String subjectDlLabel(SubjectDlState st) {
+        if (st == null) return "下载中…";
+        if (st.pct <= 0) return st.stage + "…";
+        return st.stage + " " + st.pct + "%";
     }
 
     private boolean subjectHasUpdate(SubjectStore.Entry e) {
@@ -13367,23 +13356,9 @@ public class MainActivity extends Activity {
         subjectCatalogRefreshing = true;
         new Thread(new Runnable() {
             public void run() {
-                List<SubjectStore.Entry> got = null;
-                String gotText = null;
                 try {
-                    List<String> urls = new ArrayList<String>();
-                    addNoDup(urls, SUBJECT_CATALOG_RAW);
-                    if (rawBase().length() > 0) addNoDup(urls, rawBase() + SUBJECT_CATALOG_RAW);
-                    for (int i = 0; i < MIRRORS.length && i < 3; i++) addNoDup(urls, MIRRORS[i] + SUBJECT_CATALOG_RAW);
-                    for (String u : urls) {
-                        try {
-                            String txt = Http.getText(u, "application/json", 6000, 9000);
-                            List<SubjectStore.Entry> one = SubjectStore.parseCatalog(txt);
-                            if (one.size() >= 9) { got = one; gotText = txt; break; }
-                        } catch (Exception ignored) { }
-                    }
+                    List<SubjectStore.Entry> got = fetchSubjectCatalogFromNet();
                     if (got != null) {
-                        try { SubjectStore.writeCatalogCache(MainActivity.this, gotText); }
-                        catch (Exception ignored) { }
                         final List<SubjectStore.Entry> fgot = got;
                         runOnUiThread(new Runnable() {
                             public void run() {
@@ -13400,35 +13375,119 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void showSubjectDlProgress(final String stage, final int pct) {
-        subjectDlStage = stage;
-        subjectDlPct = pct;
+    /** 后台线程：拉远端 subject_packs.json，成功就写 filesDir 缓存（下次启动/离线可用），失败返回 null。 */
+    private List<SubjectStore.Entry> fetchSubjectCatalogFromNet() {
+        List<String> urls = new ArrayList<String>();
+        addNoDup(urls, SUBJECT_CATALOG_RAW);
+        if (rawBase().length() > 0) addNoDup(urls, rawBase() + SUBJECT_CATALOG_RAW);
+        for (int i = 0; i < MIRRORS.length && i < 3; i++) addNoDup(urls, MIRRORS[i] + SUBJECT_CATALOG_RAW);
+        for (String u : urls) {
+            try {
+                String txt = Http.getText(u, "application/json", 6000, 9000);
+                List<SubjectStore.Entry> one = SubjectStore.parseCatalog(txt);
+                if (one.size() >= 9) {
+                    try { SubjectStore.writeCatalogCache(this, txt); } catch (Exception ignored) { }
+                    return one;
+                }
+            } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    /**
+     * 每次打开软件：如果「更新提醒」或「自动更新」开着，拉一次远端目录 → 看已安装科目有没有更高 rev。
+     * 提醒=弹一次窗（每次启动最多一次）；自动=直接逐个下载更新（可并发），只给一条排队提示。
+     */
+    private void checkSubjectUpdatesOnOpen() {
+        boolean notify = prefs.getBoolean(PREF_SUBJECT_UPDATE_NOTIFY, true);
+        boolean auto = prefs.getBoolean(PREF_SUBJECT_UPDATE_AUTO, false);
+        if (!notify && !auto) return;
+        if (subjectOpenCheckRunning) return;
+        boolean hasInstalled = false;
+        for (SubjectStore.Entry e : subjectCatalog) {
+            if (SubjectStore.isInstalled(this, e.key)) { hasInstalled = true; break; }
+        }
+        if (!hasInstalled) return;
+        subjectOpenCheckRunning = true;
+        new Thread(new Runnable() {
+            public void run() {
+                List<SubjectStore.Entry> got = fetchSubjectCatalogFromNet();
+                final List<SubjectStore.Entry> fgot = got;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        subjectOpenCheckRunning = false;
+                        if (fgot == null) return;
+                        subjectCatalog.clear();
+                        subjectCatalog.addAll(fgot);
+                        if (screen == S_ORDER) renderOrder();
+                        applySubjectUpdateChoice();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 已确认有更高的 rev：自动模式直接开下载；提醒模式弹窗（每次启动最多一次）。 */
+    private void applySubjectUpdateChoice() {
+        boolean notify = prefs.getBoolean(PREF_SUBJECT_UPDATE_NOTIFY, true);
+        boolean auto = prefs.getBoolean(PREF_SUBJECT_UPDATE_AUTO, false);
+        if (!notify && !auto) return;
+        ArrayList<SubjectStore.Entry> updates = new ArrayList<SubjectStore.Entry>();
+        for (SubjectStore.Entry e : subjectCatalog) {
+            int cur = SubjectStore.installedRev(this, e.key);
+            if (SubjectUpdatePolicy.hasUpdate(cur, e.rev)) updates.add(e);
+        }
+        if (updates.isEmpty()) return;
+        if (auto) {
+            showBubble("检测到数据库更新，正在自动更新");
+            for (SubjectStore.Entry e : updates) downloadSubject(e);
+            return;
+        }
+        if (subjectUpdatePromptShown) return;
+        subjectUpdatePromptShown = true;
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < updates.size(); i++) {
+            if (i > 0) names.append("、");
+            names.append(updates.get(i).name);
+        }
+        confirmAction("发现科目更新",
+                "检测到 " + updates.size() + " 个已安装科目有新版：" + names + "。\n"
+                        + "去「科目管理」可以更新。",
+                "去科目管理", C_PRIMARY, new Runnable() {
+                    public void run() {
+                        showScreen(S_ORDER);
+                    }
+                });
+    }
+
+    private void showSubjectDlProgress(final String key, final String stage, final int pct) {
         runOnUiThread(new Runnable() {
             public void run() {
-                if (subjectDlView != null) subjectDlView.setText(subjectDlLabel());
+                SubjectDlState st = subjectDownloads.get(key);
+                if (st == null) return;
+                st.stage = stage;
+                st.pct = pct;
+                if (st.view != null) st.view.setText(subjectDlLabel(st));
             }
         });
     }
 
-    /** 下载一个可下载科目：选 raw 镜像 → 校验 sha256 → 解压 → 重载数据 → 回到科目管理。 */
+    /** 下载一个科目：不同科目可并发（各自线程/各自状态）；等所有进行中的都结束，才统一 loadData。 */
     private void downloadSubject(final SubjectStore.Entry e) {
         if (e == null) return;
         if (e.minApp > 0 && e.minApp > appVersionCode()) {
             toast("这个科目的新版需要更新 App 后再下载");
             return;
         }
-        if (subjectDlKey.length() > 0) {
-            toast("正在下载「" + subjectNameFor(subjectDlKey) + "」，等它完成");
+        final String key = e.key, name = e.name;
+        if (subjectDownloads.containsKey(key)) {
+            toast("「" + name + "」正在下载，不用重复点");
             return;
         }
-        final String key = e.key, name = e.name;
-        subjectDlKey = key;
-        subjectDlPct = 0;
-        subjectDlStage = "下载中";
+        if (subjectReloadRunning) { toast("正在载入更新的科目，稍等"); return; }
+        subjectDownloads.put(key, new SubjectDlState());
         subjectDlMsg = "";
-        subjectDlView = null;
-        subjectDlCancel = false;
-        renderOrder();
+        if (screen == S_ORDER) renderOrder();
         new Thread(new Runnable() {
             public void run() {
                 Exception err = null;
@@ -13447,7 +13506,7 @@ public class MainActivity extends Activity {
                         try {
                             DictDownloader.fetchToFile(u, zip, e.size, new DictDownloader.Progress() {
                                 public void onProgress(String stage, int pct) {
-                                    showSubjectDlProgress(stage, pct);
+                                    showSubjectDlProgress(key, stage, pct);
                                 }
                             });
                             ok = true;
@@ -13457,15 +13516,9 @@ public class MainActivity extends Activity {
                     if (!ok) throw (last == null ? new Exception("无法连接下载服务器") : last);
                     SubjectPackInstaller.install(zip, SubjectStore.dir(MainActivity.this, key), e.sha256, e.rev,
                             new SubjectPackInstaller.Progress() {
-                                public void on(String stage, int pct) { showSubjectDlProgress(stage, pct); }
+                                public void on(String stage, int pct) { showSubjectDlProgress(key, stage, pct); }
                             });
                     zip.delete();
-                    showPageLoadingAndWait("正在载入「" + name + "」…");
-                    File cache = kbCacheFile();
-                    if (cache.exists()) cache.delete();       // 本地合并缓存里有旧科目集，必须作废重建
-                    loadData();
-                    loadMarks();
-                    if (!subjectMap.containsKey(key)) throw new Exception("下载完成但科目数据没读出来");
                 } catch (Exception ex) {
                     err = ex;
                     zip.delete();
@@ -13473,21 +13526,64 @@ public class MainActivity extends Activity {
                 final Exception fe = err;
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        subjectDlKey = "";
-                        subjectDlPct = -1;
-                        subjectDlStage = "";
-                        subjectDlView = null;
+                        subjectDownloads.remove(key);
                         if (fe != null) {
-                            hidePageLoading();
                             subjectDlMsg = "下载失败：" + fe.getMessage();
-                            toast("下载失败：" + fe.getMessage());
-                            renderOrder();
+                            toast(subjectDlMsg);
                         } else {
                             subjectDlMsg = "已下载：" + name;
-                            loadOrderKeys();
-                            saveOrderKeys();
-                            rebuildUi(S_ORDER);
+                            subjectReloadNeeded = true;
                         }
+                        afterSubjectDownloadFinished();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 所有下载线程都收尾后再重读一次数据，避免几个线程同时 loadData 互相清内存。 */
+    private void afterSubjectDownloadFinished() {
+        if (!subjectDownloads.isEmpty()) {
+            if (screen == S_ORDER) renderOrder();
+            return;
+        }
+        if (subjectReloadNeeded && !subjectReloadRunning) {
+            startSubjectDataReload();
+        } else if (!subjectReloadRunning) {
+            if (screen == S_ORDER) renderOrder();
+        }
+    }
+
+    private void startSubjectDataReload() {
+        subjectReloadNeeded = false;
+        subjectReloadRunning = true;
+        showPageLoading("正在载入更新的科目…");
+        new Thread(new Runnable() {
+            public void run() {
+                Exception err = null;
+                try {
+                    synchronized (subjectDataLock) {
+                        File cache = kbCacheFile();
+                        if (cache.exists()) cache.delete();
+                        loadData();
+                        loadMarks();
+                    }
+                    if (loadError != null) throw new Exception(loadError);
+                } catch (Exception ex) { err = ex; }
+                final Exception fe = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        subjectReloadRunning = false;
+                        if (fe != null) {
+                            hidePageLoading();
+                            subjectDlMsg = "载入失败：" + fe.getMessage();
+                            toast(subjectDlMsg);
+                            if (screen == S_ORDER) renderOrder();
+                            return;
+                        }
+                        loadOrderKeys();
+                        saveOrderKeys();
+                        rebuildUi(screen);
                     }
                 });
             }
@@ -13502,9 +13598,10 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteSubject(final String key, final String name) {
-        if (SubjectStore.isBundled(key)) return;
-        if (subjectDlKey.length() > 0) {
-            toast("正在下载「" + subjectNameFor(subjectDlKey) + "」，等它完成");
+        if (!subjectDownloads.isEmpty()) {
+            toast(subjectDownloads.size() == 1
+                    ? "正在下载「" + subjectNameFor(subjectDownloads.keySet().iterator().next()) + "」，等它完成"
+                    : "正在下载更新的科目，等它们完成");
             return;
         }
         confirmAction("删除「" + name + "」？",

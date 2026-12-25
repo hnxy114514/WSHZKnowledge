@@ -9,10 +9,4 @@ final class SubjectUpdatePolicy {
         return installedRev >= 0 && remoteRev > 0 && remoteRev > installedRev;
     }
 
-    /** 内置 seed 要不要装：目录缺失/损坏（-1）一定重装；种子 rev 比已安装的高才覆盖。
-     *  用户下载更新到更高 rev 时，旧 APK 里的 seed 不能把新版盖回去。 */
-    static boolean shouldSeed(int installedRev, int seedRev) {
-        if (seedRev <= 0) return false;
-        return installedRev < 0 || seedRev > installedRev;
-    }
 }

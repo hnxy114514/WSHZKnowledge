@@ -474,11 +474,9 @@ final class TestScreen {
                 }
                 return "通过：每日一句入口 " + kids.length() + " 个（原位）";
             } else if ("E018".equals(code)) {
-                java.io.InputStream is = a.getAssets().open("kb_cache.bin");
-                int n = is.available();
-                is.close();
-                if (n <= 0) return "跳过：没有缓存文件";
-                return "通过：" + n + " 字节";
+                java.io.File cache = new java.io.File(a.getFilesDir(), "kb_cache.bin");
+                if (!cache.isFile() || cache.length() <= 0) return "跳过：还没有本地缓存";
+                return "通过：" + cache.length() + " 字节";
             } else if ("E019".equals(code)) {
                 List<EquationParser.Tok> t = EquationParser.parse("x^2");
                 if (t.size() != 2 || t.get(1).kind != EquationParser.SUP) return "失败：上标 x^2 解析错";
