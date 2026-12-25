@@ -2,6 +2,13 @@
  "version": 1,
  "log": [
   {
+   "v": "5.5.6pre11",
+   "d": "12-25",
+   "items": [
+    "只把语文的 subject.json rev 从 1 提到 2 用于测试更新：不改正文；catalog 与 cloud/subject_packs/chinese.zip 的 sha 已同步，其他八科仍 rev 1。"
+   ]
+  },
+  {
    "v": "5.5.6pre10",
    "d": "12-25",
    "items": [
