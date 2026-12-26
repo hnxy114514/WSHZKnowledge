@@ -409,3 +409,4 @@ else:
             print('  -', x)
         if len(v) > 40:
             print('  ... 其余 %d 处省略' % (len(v) - 40))
+    sys.exit(1)
