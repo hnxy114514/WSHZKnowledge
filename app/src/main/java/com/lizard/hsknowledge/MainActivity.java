@@ -460,6 +460,23 @@ public class MainActivity extends Activity {
     private int extraBack = S_DETAIL;   // 例题页的来源屏；从正文点进来 = S_DETAIL，返回就回正文
     /** 当前详情页的附加内容块（例题、译文…）：有几块就画几个按钮，为空则都不画。 */
     private List<ExtraBlock> curExtras = new ArrayList<ExtraBlock>();
+    /** 当前例题块名字：自动重载后在新节点的 extras 里找同一块。 */
+    private String curExtraName = "";
+    /** 详情最近一次的参数快照：反馈详情没有知识点 id，重建时用它恢复。 */
+    private String detailSnapTitle = "", detailSnapPath = "", detailSnapImg = "";
+    private List<Card> detailSnapCards = null;
+    private List<ExtraBlock> detailSnapExtras = null;
+    /** loadData 会换掉 Subject/Node 对象：重载前记住阅读页和位置，重建后按新数据找回。 */
+    private boolean subjectReloadRestorePending = false;
+    private String reloadDetailId = "";
+    private int reloadDetailY = -1;
+    private String reloadExtraName = "";
+    private int reloadExtraY = -1;
+    private String reloadSubjectKey = "";
+    private String reloadNodeId = "";
+    private int reloadNodeY = -1;
+    private String reloadSearchQuery = "";
+    private int reloadSearchY = -1;
 
     // ---------- UI ----------
     private FrameLayout root;
@@ -7439,11 +7456,22 @@ public class MainActivity extends Activity {
     /** 详情页主体：反馈详情这类要用多张带标签的卡片，所以卡片由调用方给定。 */
     private void openDetailCards(String title, List<Card> cards, String path, int back, String img,
                                  List<ExtraBlock> extras, String id) {
+        openDetailCards(title, cards, path, back, img, extras, id, true);
+    }
+
+    /** @param addHistory false = 重建/自动重载后的恢复，不重复往浏览历史里塞 */
+    private void openDetailCards(String title, List<Card> cards, String path, int back, String img,
+                                 List<ExtraBlock> extras, String id, boolean addHistory) {
         detailBack = back;
         curExtras = (extras == null) ? new ArrayList<ExtraBlock>() : extras;
         lastPath = (path == null) ? "" : path;
         curDetailId = (id == null) ? "" : id;
-        if (curDetailId.length() > 0) pushHistory(curDetailId);
+        detailSnapTitle = (title == null) ? "" : title;
+        detailSnapPath = lastPath;
+        detailSnapImg = (img == null) ? "" : img;
+        detailSnapCards = cards;
+        detailSnapExtras = curExtras;
+        if (addHistory && curDetailId.length() > 0) pushHistory(curDetailId);
         detailTitle.setText(applyMarkup(title));
         setPath(detailPath, path);
         detailInner.removeAllViews();
@@ -7591,7 +7619,13 @@ public class MainActivity extends Activity {
     /** 附加内容页（例题 / 译文共用同一套渲染）：一组一张卡，卡内每行 = 数据给的标签 + 文本。
      *  界面不认识「例题」「译文」，只按 tone 决定字号与颜色，以后加新类型不用改这里。 */
     private void openExtra(ExtraBlock b, String title, String path) {
-        extraBack = screen;   // 记下从哪一屏点进来的，返回时回那一屏，不写死 S_DETAIL
+        openExtra(b, title, path, true);
+    }
+
+    /** @param fromUser false = 自动重载后的恢复，原 extraBack 已经是正确的来源页，不能再写成 S_EXTRA */
+    private void openExtra(ExtraBlock b, String title, String path, boolean fromUser) {
+        if (fromUser) extraBack = screen;   // 记下从哪一屏点进来的，返回时回那一屏，不写死 S_DETAIL
+        curExtraName = (b.name == null) ? "" : b.name;
         extraTitle.setText(applyMarkup(title));
         extraKind.setText(b.name);
         setPath(extraPath, path);
@@ -13526,8 +13560,9 @@ public class MainActivity extends Activity {
 
     private void retrySubjectDownload(final String key) {
         if (subjectReloadRunning) return;
+        SubjectDownloadBatch.Item before = subjectBatch.get(key);
+        if (before == null || before.status != SubjectDownloadBatch.FAILED) return;
         List<SubjectDownloadBatch.Item> started = subjectBatch.retry(key);
-        if (started.isEmpty()) return;
         subjectReloadError = "";
         subjectDlMsg = subjectBatch.summary();
         if (screen == S_ORDER) renderOrder();
@@ -13614,6 +13649,7 @@ public class MainActivity extends Activity {
     }
 
     private void startSubjectDataReload() {
+        rememberSubjectReloadPage();
         subjectReloadRunning = true;
         subjectReloadError = "";
         showPageLoading("正在载入更新的科目…");
@@ -13634,6 +13670,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         subjectReloadRunning = false;
                         if (fe != null) {
+                            subjectReloadRestorePending = false;
                             hidePageLoading();
                             subjectReloadError = "载入失败：" + fe.getMessage();
                             subjectDlMsg = subjectReloadError;
@@ -13653,6 +13690,136 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** 在 loadData 前抓阅读页快照：loadData 会把 Subject/Node 全换成新对象，旧引用不能再用来恢复。 */
+    private void rememberSubjectReloadPage() {
+        subjectReloadRestorePending = true;
+        reloadDetailId = (curDetailId == null) ? "" : curDetailId;
+        reloadDetailY = (detailScroll == null) ? -1 : detailScroll.getScrollY();
+        reloadExtraName = (curExtraName == null) ? "" : curExtraName;
+        reloadExtraY = (extraScroll == null) ? -1 : extraScroll.getScrollY();
+        reloadSubjectKey = (curSubject == null) ? "" : curSubject.key;
+        reloadNodeId = (curNode == null || curNode.id == null) ? "" : curNode.id;
+        reloadNodeY = (nodeList == null || nodeList.sc == null) ? -1 : nodeList.sc.getScrollY();
+        reloadSearchQuery = (gSearchBox == null) ? "" : gSearchBox.getText().toString();
+        reloadSearchY = (searchList == null || searchList.sc == null) ? -1 : searchList.sc.getScrollY();
+    }
+
+    private Node findReloadNode(String id) {
+        if (id == null || id.length() == 0) return null;
+        Node n = nodeById.get(id);
+        if (n == null) n = nodeById.get(stableKey(id));
+        return n;
+    }
+
+    /** loadData 重建了节点对象：用新的 Node 重新定位 curSubject / navStack / curNode，不能继续用旧指针。 */
+    private void bindReloadLeaf(Node n) {
+        if (n == null) return;
+        Subject su = (n.subj != null) ? n.subj : subjectMap.get(reloadSubjectKey);
+        if (su != null) curSubject = su;
+        navStack.clear();
+        for (Node p = n.parent; p != null; p = p.parent) navStack.add(0, p);
+        curNode = n.parent;
+    }
+
+    /**
+     * 自动更新 loadData + buildUi 之后恢复原来正在看的页。
+     * 返回 true = 本方法已经 showScreen；false = 上下文已准备好，让 doRebuildUiNow 照常 showScreen。
+     */
+    private boolean restoreSubjectReloadPage(int backTo) {
+        if (!subjectReloadRestorePending) return false;
+        subjectReloadRestorePending = false;
+        if (backTo == S_NODE) return restoreReloadNodes();
+        if (backTo == S_DETAIL) return restoreReloadDetail();
+        if (backTo == S_EXTRA) return restoreReloadExtra();
+        if (backTo == S_SEARCH) { restoreReloadSearch(); return false; }
+        return false;
+    }
+
+    private boolean restoreReloadNodes() {
+        Subject su = subjectMap.get(reloadSubjectKey);
+        Node node = findReloadNode(reloadNodeId);
+        if (node != null && node.subj != null) su = node.subj;
+        if (su == null) {
+            showScreen(S_SUBJECT);
+            return true;
+        }
+        curSubject = su;
+        navStack.clear();
+        if (node != null) {
+            for (Node p = node; p != null; p = p.parent) navStack.add(0, p);
+            curNode = node;
+        } else {
+            curNode = null;
+            if (reloadNodeId.length() > 0) {
+                nodeEntryBack = -1;
+                nodeEntryDepth = 0;
+                toast("更新后找不到原来的分组，已回到科目顶层");
+            }
+        }
+        renderNodes();
+        if (reloadNodeY >= 0) nodeList.savedY = reloadNodeY;
+        restoreNext[S_NODE] = true;
+        return false;
+    }
+
+    private boolean restoreReloadDetail() {
+        Node n = findReloadNode(reloadDetailId);
+        if (n != null) {
+            bindReloadLeaf(n);
+            List<Card> cards = new ArrayList<Card>();
+            cards.add(card("", "K", n.body() == null ? "" : n.body()));
+            openDetailCards(n.name, cards, n.path(), detailBack, n.img, n.extras(), n.id, false);
+            scrollToY(detailScroll, reloadDetailY);
+            return true;
+        }
+        if (curDetailId.length() == 0 && detailSnapCards != null) {
+            // 反馈详情这类没有知识点 id 的正文页：用打开时的快照；它不受科目数据重载影响。
+            openDetailCards(detailSnapTitle, detailSnapCards, detailSnapPath, detailBack,
+                    detailSnapImg, detailSnapExtras, curDetailId, false);
+            scrollToY(detailScroll, reloadDetailY);
+            return true;
+        }
+        if (curDetailId.length() > 0) toast("更新后找不到原来的知识点，已回到上级");
+        boolean shown = restoreReloadNodes();
+        if (!shown) showScreen(S_NODE);
+        return true;
+    }
+
+    private boolean restoreReloadExtra() {
+        Node n = findReloadNode(reloadDetailId);
+        if (n != null) {
+            bindReloadLeaf(n);
+            ExtraBlock block = null;
+            for (ExtraBlock b : n.extras()) {
+                if (reloadExtraName.equals(b.name == null ? "" : b.name)) { block = b; break; }
+            }
+            if (block != null) {
+                // 先把例题/译文下面那层知识点详情也重建好；否则按返回键会回到 rebuild 后的空 detailScreen
+                List<Card> cards = new ArrayList<Card>();
+                cards.add(card("", "K", n.body() == null ? "" : n.body()));
+                openDetailCards(n.name, cards, n.path(), detailBack, n.img, n.extras(), n.id, false);
+                openExtra(block, n.name, n.path(), false);
+                // showScreen(S_EXTRA) 刚把 savedScrollY[S_DETAIL] 写成 0；恢复进入例题前的详情位置
+                savedScrollY[S_DETAIL] = reloadDetailY;
+                scrollToY(extraScroll, reloadExtraY);
+                return true;
+            }
+            toast("更新后原来的例题/译文已不存在，已回到知识点");
+        }
+        return restoreReloadDetail();
+    }
+
+    private void restoreReloadSearch() {
+        if (gSearchBox != null && reloadSearchQuery.length() > 0) {
+            gSearchBox.setText(reloadSearchQuery);
+            refreshGlobalSearch();       // TextWatcher 可能已经触发过；重新执行一次保证结果和 lastQuery 对上
+        }
+        if (searchList != null && reloadSearchY >= 0) {
+            searchList.savedY = reloadSearchY;
+            restoreNext[S_SEARCH] = true;
+        }
     }
 
     /** 下载全成但最后 loadData 失败时，已下好的科目状态还在；点「重试载入」只重读，不重下。 */
@@ -13913,7 +14080,8 @@ public class MainActivity extends Activity {
     private void doRebuildUiNow(final int backTo) {
         buildUi();
         resetLazyContentMarks();
-        showScreen(backTo);
+        boolean restored = restoreSubjectReloadPage(backTo);
+        if (!restored) showScreen(backTo);
         resumeBubbleAfterRebuild();
         pageLoadingOverlay = null;
         pageLoadingText = null;
