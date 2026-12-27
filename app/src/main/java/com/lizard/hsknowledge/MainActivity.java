@@ -313,8 +313,13 @@ public class MainActivity extends Activity {
             S_CROWN = 34,        // 表冠调整（开关 / 反向 / 速度）
             S_FORMULA = 35,      // 公式汇总（P3-5）
             S_EQUATIONS = 36,    // 化学方程式汇总（P4）
-            S_PTABLE = 37;       // 化学元素周期表（P5）
-    private static final int SCREEN_COUNT = 38;
+            S_PTABLE = 37,       // 化学元素周期表（P5）
+            S_MYCONTENT = 38;    // 我的内容（W6 自定义内容包：拓展包 / 独立自定义科目）
+    private static final int SCREEN_COUNT = 39;
+    /** 系统文件选择器选自定义内容包（zip）的请求码。 */
+    private static final int REQ_CUSTOM_PACK = 0x51;
+    private static final String PREF_CUSTOM_ORDER = "custom_pack_order";
+    private static final String PREF_CUSTOM_DISABLED = "custom_pack_disabled";
     /** 每屏 View/滚动容器/懒建/返回目标的注册真源，buildUi 末尾重建。 */
     private ScreenRegistry<View, ScrollView> screenRegistry;
     int screen = S_SUBJECT;
@@ -580,6 +585,20 @@ public class MainActivity extends Activity {
     // 表冠调整（设置页的子页）
     private LinearLayout crownScreen, crownInner;
     private ScrollView crownScroll;
+    // 我的内容（W6 自定义内容：拓展包 / 独立自定义科目）
+    private LinearLayout myContentScreen, myContentInner;
+    private ScrollView myContentScroll;
+    /** 独立自定义科目的 subject key（首页排在官方九科之后，顺序受科目管理的 subject_order 控制）。 */
+    private final java.util.List<String> customSubjectKeys = new java.util.ArrayList<String>();
+    /** 独立自定义科目的 subject key → 包 UID。 */
+    private final java.util.Map<String, String> customSubjectUid = new java.util.HashMap<String, String>();
+    /** 每次 loadData 计算的包状态：ok / disabled / no_base / missing:N / error。 */
+    private final java.util.Map<String, String> customPackStatus = new java.util.HashMap<String, String>();
+    /** 拓展包叠加到官方科目上的公式文件文本（按加载顺序）。 */
+    private final java.util.Map<String, java.util.List<String>> customFormulaOverlays =
+            new java.util.HashMap<String, java.util.List<String>>();
+    /** 公式数据版本号：自定义内容重载后 +1，供 FormulaScreen 判断是否要重新读公式。 */
+    int formulaDataRevision = 0;
     // 公式汇总（科目页顶部入口进入）
     LinearLayout formulaScreen;
     // 化学方程式汇总（化学科目页顶部入口进入，P4）
@@ -1149,6 +1168,10 @@ public class MainActivity extends Activity {
         for (String k : DEFAULT_ORDER) {
             if (subjectMap.containsKey(k) && !orderKeys.contains(k)) orderKeys.add(k);
         }
+        // W6：独立自定义科目也进首页与科目管理的排序列表（默认排在官方九科之后）
+        for (String k : customSubjectKeys) {
+            if (subjectMap.containsKey(k) && !orderKeys.contains(k)) orderKeys.add(k);
+        }
     }
 
     private void markSubjectsDirty() {
@@ -1497,7 +1520,8 @@ public class MainActivity extends Activity {
      *  进内存统一补成 assets 路径 data/<key>/<kind>/img/...。 */
     static String subjectImg(String key, String kind, String rel) {
         if (rel == null || rel.length() == 0) return "";
-        if (rel.startsWith("data/")) return rel;   // 兼容已经传完整资源路径的旧数据/缓存
+        // 兼容已经传完整资源路径的旧数据/缓存；W6 自定义包图片走 custom/<uid>/... 逻辑路径
+        if (rel.startsWith("data/") || rel.startsWith("custom/")) return rel;
         return "data/" + key + "/" + kind + "/" + rel;
     }
 
@@ -1590,6 +1614,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** prefs 里的逗号分隔列表（顺序保留、忽略空项）。 */
+    private java.util.List<String> prefList(String key) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        String s = prefs.getString(key, "");
+        if (s != null && s.length() > 0) {
+            for (String t : s.split(",")) {
+                String k = t.trim();
+                if (k.length() > 0 && !out.contains(k)) out.add(k);
+            }
+        }
+        return out;
+    }
+
     private void loadData() {
         try {
             loadError = null;
@@ -1600,20 +1637,78 @@ public class MainActivity extends Activity {
             allGroups.clear();
             nodesByDate.clear();
             subjectCatalog.clear();
+            customSubjectKeys.clear();
+            customSubjectUid.clear();
+            customPackStatus.clear();
+            customFormulaOverlays.clear();
             try {
                 subjectCatalog.addAll(SubjectStore.readBestCatalog(this));
             } catch (Exception e) {
                 log("BOOT", "科目清单读取失败：" + e);
             }
             long tStart = System.currentTimeMillis();
-            // 九科都不内置：启动只读本地合并缓存；没有/失效就回退 filesDir 里已安装科目的 JSON。
-            boolean cached = loadFromCache();
+            // W6 自定义内容：先按 custom_pack_order 读全部启用的包（不在表里的按 UID 排后面）
+            File filesDir = getFilesDir();
+            java.util.List<CustomPacks.Info> infos = CustomPacks.scan(filesDir);
+            java.util.List<String> order = prefList(PREF_CUSTOM_ORDER);
+            java.util.List<String> disabled = prefList(PREF_CUSTOM_DISABLED);
+            java.util.List<CustomPacks.Info> ordered = new java.util.ArrayList<CustomPacks.Info>();
+            java.util.Set<String> used = new java.util.HashSet<String>();
+            for (String uid : order) {
+                for (CustomPacks.Info i : infos) {
+                    if (i.uid.equals(uid)) { ordered.add(i); used.add(uid); break; }
+                }
+            }
+            for (CustomPacks.Info i : infos) if (!used.contains(i.uid)) ordered.add(i);
+            java.util.List<CustomPacks.Pack> enabledPacks = new java.util.ArrayList<CustomPacks.Pack>();
+            for (CustomPacks.Info i : ordered) {
+                if (disabled.contains(i.uid)) {
+                    customPackStatus.put(i.uid, "disabled");
+                    continue;
+                }
+                try {
+                    enabledPacks.add(CustomPacks.readPack(filesDir, i));
+                } catch (Exception e) {
+                    customPackStatus.put(i.uid, "error");
+                    log("CUSTOM", "读取 " + i.uid + " 失败：" + e);
+                }
+            }
+            // 按底包分组的拓展包，保持加载顺序
+            java.util.Map<String, java.util.List<CustomPacks.Pack>> extByKey =
+                    new java.util.HashMap<String, java.util.List<CustomPacks.Pack>>();
+            for (CustomPacks.Pack p : enabledPacks) {
+                if (!"extension".equals(p.info.kind)) continue;
+                java.util.List<CustomPacks.Pack> l = extByKey.get(p.info.extendsKey);
+                if (l == null) {
+                    l = new java.util.ArrayList<CustomPacks.Pack>();
+                    extByKey.put(p.info.extendsKey, l);
+                }
+                l.add(p);
+            }
+            boolean hasCustomPacks = !infos.isEmpty();
+            // 有自定义包时不能走“缓存”快路：缓存里没有自定义叠加，也不能写入缓存；改为逐科读 JSON 再合并。
+            boolean cached = hasCustomPacks ? false : loadFromCache();
             boolean gotExtra = false;
             for (SubjectStore.Entry e : subjectCatalog) {
                 if (subjectMap.containsKey(e.key) || !SubjectStore.isInstalled(this, e.key)) continue;
                 try {
-                    if (loadSubjectJson(e)) gotExtra = true;
+                    if (loadSubjectJson(e, extByKey.get(e.key))) gotExtra = true;
                 } catch (Exception ignored) { }
+            }
+            // 独立自定义科目：排在官方九科之后（loadOrderKeys 负责补进 orderKeys）
+            for (CustomPacks.Pack p : enabledPacks) {
+                if (!"subject".equals(p.info.kind)) continue;
+                try {
+                    addCustomSubject(p);
+                } catch (Exception e) {
+                    customPackStatus.put(p.info.uid, "error");
+                    log("CUSTOM", "读取 " + p.info.uid + " 失败：" + e);
+                }
+            }
+            // 底包没装的拓展包：保留包文件但不生效
+            for (CustomPacks.Pack p : enabledPacks) {
+                if (!"extension".equals(p.info.kind)) continue;
+                if (!customPackStatus.containsKey(p.info.uid)) customPackStatus.put(p.info.uid, "no_base");
             }
             long tHits = System.currentTimeMillis();
             boolean anyInstalled = false;
@@ -1623,12 +1718,16 @@ public class MainActivity extends Activity {
             // 尚未下载任何科目是正常首启（不报“知识库没读出来”）；装了却读不出来才是错
             if (subjects.isEmpty() && anyInstalled) {
                 loadError = "知识库没读出来（科目 " + subjects.size() + "，条目 " + allHits.size() + "）";
-            } else if (!cached || gotExtra) writeKbCache();   // 新装/更新/首次解析后，落一份合并缓存
-            loadCustomSubjects();
+            } else if (!hasCustomPacks && (!cached || gotExtra)) {
+                writeKbCache();   // 有自定义包时不写合并缓存（缓存只存官方内容）
+            }
             buildHits();
+            FormulaData.clearCache();
+            formulaDataRevision++;
             log("BOOT", (cached ? "走缓存 " : "走 JSON ") + (System.currentTimeMillis() - tStart)
                     + "ms · 科目 " + subjects.size()
-                    + " · 分组 " + allGroups.size() + " · 叶子 " + allHits.size());
+                    + " · 分组 " + allGroups.size() + " · 叶子 " + allHits.size()
+                    + " · 自定义包 " + enabledPacks.size());
             log("BOOT", "buildHits " + (System.currentTimeMillis() - tHits) + "ms");
         } catch (Exception ex) {
             // 现在是在子线程读数据，不能直接弹 Toast（无 Looper），记下来回主线程再提示
@@ -1637,8 +1736,8 @@ public class MainActivity extends Activity {
     }
 
     /** 读一科 JSON（所有科都从 filesDir/subjects/<key>/ 读，assets 里只剩 catalog/order），
-     *  并挂回 examples.json 的块。 */
-    private boolean loadSubjectJson(SubjectStore.Entry e) {
+     *  挂回 examples.json 的块；W6 再按加载顺序叠加拓展包。 */
+    private boolean loadSubjectJson(SubjectStore.Entry e, java.util.List<CustomPacks.Pack> exts) {
         try {
             JSONObject so = readJsonAsset("data/" + e.key + "/subject.json");
             JSONObject nodesFile = readJsonAsset("data/" + e.key + "/knowledge/nodes.json");
@@ -1649,6 +1748,38 @@ public class MainActivity extends Activity {
                 exFile = readJsonAsset("data/" + e.key + "/examples/examples.json");
             } catch (Exception ignored) { }
             mergeExamples(nodesFile, exFile);
+            if (exts != null && !exts.isEmpty()) {
+                JSONArray feats = so.optJSONArray("features");
+                if (feats == null) feats = new JSONArray();
+                for (CustomPacks.Pack p : exts) {
+                    try {
+                        JSONObject extNodes = CustomPacks.prepareRuntime(p);
+                        CustomPackMerge.Result rr = CustomPackMerge.applyExtension(nodesFile, extNodes, p.info.name, p.info.uid);
+                        customPackStatus.put(p.info.uid, rr.missing > 0 ? ("missing:" + rr.missing) : "ok");
+                        JSONArray pf = p.meta == null ? null : p.meta.optJSONArray("features");
+                        if (pf != null) {
+                            for (int i = 0; i < pf.length(); i++) {
+                                String f = pf.optString(i, "");
+                                boolean has = false;
+                                for (int j = 0; j < feats.length(); j++) if (f.equals(feats.optString(j, ""))) { has = true; break; }
+                                if (f.length() > 0 && !has) feats.put(f);
+                            }
+                        }
+                        if (p.formulasText != null && ContentValidator.hasFormulaFeature(p.meta)) {
+                            java.util.List<String> ov = customFormulaOverlays.get(e.key);
+                            if (ov == null) {
+                                ov = new java.util.ArrayList<String>();
+                                customFormulaOverlays.put(e.key, ov);
+                            }
+                            ov.add(p.formulasText);
+                        }
+                    } catch (Exception pe) {
+                        customPackStatus.put(p.info.uid, "error");
+                        log("CUSTOM", "叠加 " + p.info.uid + " 失败：" + pe);
+                    }
+                }
+                try { so.put("features", feats); } catch (Exception ignored) { }
+            }
             so.put("nodes", ns);
             so.put("s", e.key);
             so.put("name", e.name);
@@ -1663,17 +1794,55 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 扫描 files/custom/ 下的自定义科目（阶段 5 预埋）。
-     *  内置科目优先：同 key 的自定义文件被忽略；自定义文件不写进 kb_cache，每次启动重扫。 */
-    private void loadCustomSubjects() {
-        java.util.List<Subject> customs = CustomSubjects.load(new File(getFilesDir(), "custom"),
-                subjectMap.keySet(), nodeById);
-        for (Subject s : customs) {
-            if (s.key.length() == 0 || subjectMap.containsKey(s.key)) continue;
-            s.name = "自定义·" + s.name;
-            subjects.add(s);
-            subjectMap.put(s.key, s);
+    /** 把一个独立自定义科目（kind=subject）接入 subjects/subjectMap/customSubjectKeys。 */
+    private boolean addCustomSubject(CustomPacks.Pack p) throws Exception {
+        JSONObject so = p.meta;
+        JSONObject nodesFile = CustomPacks.prepareRuntime(p);
+        JSONArray ns = nodesFile.optJSONArray("nodes");
+        if (ns == null || ns.length() == 0) return false;
+        String key = p.info.s;
+        String name = p.info.name.length() > 0 ? p.info.name : key;
+        if (subjectMap.containsKey(key)) {
+            customPackStatus.put(p.info.uid, "error");
+            return false;
         }
+        so.put("nodes", ns);
+        so.put("s", key);
+        so.put("name", name);
+        Subject s = parseSubject(so, nodeById);
+        if (s.roots.isEmpty()) return false;
+        subjects.add(s);
+        subjectMap.put(s.key, s);
+        customSubjectKeys.add(key);
+        customSubjectUid.put(key, p.info.uid);
+        customPackStatus.put(p.info.uid, "ok");
+        return true;
+    }
+
+    /** W6：给公式汇总页提供某科公式 JSON（官方底包 + 生效拓展包追加组，或独立自定义科目自带公式）。 */
+    String formulaJsonFor(String key) {
+        if (key == null || key.length() == 0) return null;
+        String base = null;
+        try {
+            String uid = customSubjectUid.get(key);
+            if (uid != null) {
+                base = CustomPacks.readFormulasText(getFilesDir(), uid);
+            } else {
+                InputStream is = SubjectStore.openPath(this, "data/" + key + "/modules/formulas.json");
+                try {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                    base = new String(bos.toByteArray(), "UTF-8");
+                } finally {
+                    try { is.close(); } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception ignored) { }
+        java.util.List<String> ov = customFormulaOverlays.get(key);
+        if (ov == null || ov.isEmpty()) return base;
+        return CustomPackMerge.mergeFormulas(base, ov);
     }
 
     /** 检查 GitHub Release 最新版：有新版先展示更新说明，确认后再下载覆盖安装。 */
@@ -2972,6 +3141,10 @@ public class MainActivity extends Activity {
         crownScreen = newScreen();
         root.addView(crownScreen, fp());
 
+        // 我的内容（W6 自定义内容包：拓展包 / 独立自定义科目）
+        myContentScreen = newScreen();
+        root.addView(myContentScreen, fp());
+
         // 单词四屏：内容都在首次进入时建（见 ensureScreenBuilt），启动时不碰
         wordHomeScreen = newScreen();
         root.addView(wordHomeScreen, fp());
@@ -3392,6 +3565,7 @@ public class MainActivity extends Activity {
         screenRegistry.screen(S_AI_CHAT, aiChatScreen, null, this::buildAiChatScreen, () -> aiChatBack);
         screenRegistry.screen(S_ORDER, orderScreen, orderScroll, this::buildOrderScreen, () -> S_SETTINGS);
         screenRegistry.screen(S_CROWN, crownScreen, crownScroll, this::buildCrownScreen, () -> S_SETTINGS);
+        screenRegistry.screen(S_MYCONTENT, myContentScreen, myContentScroll, this::buildMyContentScreen, () -> S_SETTINGS);
         screenRegistry.screen(S_WORD_HOME, wordHomeScreen, wordHomeScroll, this::buildWordHomeScreen, () -> wordHomeBack);
         screenRegistry.screen(S_WORD_STUDY, wordStudyScreen, wordStudyScroll, this::buildWordStudyScreen, () -> S_WORD_HOME);
         screenRegistry.screen(S_WORD_SEARCH, wordSearchScreen, wordSearchScroll, this::buildWordSearchScreen, () -> wordSearchBack);
@@ -8238,6 +8412,15 @@ public class MainActivity extends Activity {
                 }), topGap(6));
         settingsInner.addView(settingsHint("下载科目、调整主页科目的先后顺序。", false), wrap());
 
+        settingsInner.addView(settingsEntry("我的内容", "ic_assignment", C_PRIMARY, false,
+                new View.OnClickListener() {
+                    public void onClick(View v) {
+                        vibrate();
+                        showScreen(S_MYCONTENT);
+                    }
+                }), topGap(6));
+        settingsInner.addView(settingsHint("导入拓展包或自定义科目，管理已导入内容。", false), wrap());
+
         settingsInner.addView(sectionHeader("问 AI"), wrap());
         settingsInner.addView(settingsEntry("问 AI", "ic_ai", C_PRIMARY, true,
                 new View.OnClickListener() {
@@ -8448,6 +8631,7 @@ public class MainActivity extends Activity {
         haptic = true;
         orderKeys.clear();
         for (String k : DEFAULT_ORDER) if (subjectMap.containsKey(k)) orderKeys.add(k);
+        for (String k : customSubjectKeys) if (subjectMap.containsKey(k) && !orderKeys.contains(k)) orderKeys.add(k);
         saveOrderKeys();
         markSubjectsDirty();
         toast("已恢复默认设置");
@@ -8546,25 +8730,28 @@ public class MainActivity extends Activity {
         });
 
         row.addView(nm);
-        // 九科都从云端下载，删除按钮一视同仁：放在名称与 ▲ 之间，红字，右端仍以 ▲ ▼ 收尾。
-        TextView del = new TextView(this);
-        del.setText("删");
-        del.setTextSize(m.subtitleSize - 1f);
-        del.setGravity(Gravity.CENTER);
-        del.setPadding(dp(8), dp(6), dp(8), dp(6));
-        del.setMinWidth(dp(42));
-        del.setTextColor(0xFFFF6B6B);
-        del.setBackgroundDrawable(pill(0xFF2A1717));
-        del.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                confirmDeleteSubject(key, name);
-            }
-        });
-        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        delLp.rightMargin = dp(4);
-        row.addView(del, delLp);
+        // 官方九科：昵称与 ▲ 之间放红字「删」，右端仍以 ▲ ▼ 收尾。
+        // W6 独立自定义科目：这里只管排序，删除/停用/重命名统一在「我的内容」里，避免删错目录。
+        if (!customSubjectUid.containsKey(key)) {
+            TextView del = new TextView(this);
+            del.setText("删");
+            del.setTextSize(m.subtitleSize - 1f);
+            del.setGravity(Gravity.CENTER);
+            del.setPadding(dp(8), dp(6), dp(8), dp(6));
+            del.setMinWidth(dp(42));
+            del.setTextColor(0xFFFF6B6B);
+            del.setBackgroundDrawable(pill(0xFF2A1717));
+            del.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    vibrate();
+                    confirmDeleteSubject(key, name);
+                }
+            });
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            delLp.rightMargin = dp(4);
+            row.addView(del, delLp);
+        }
         row.addView(up);
         row.addView(dn);
         return row;
@@ -8843,6 +9030,9 @@ public class MainActivity extends Activity {
         } else if (s == S_CROWN) {
             renderCrown();
             scrollToTop(crownScroll);
+        } else if (s == S_MYCONTENT) {
+            renderMyContent();
+            scrollToTop(myContentScroll);
         } else if (s == S_FORMULA) {
             renderFormula();
         } else if (s == S_EQUATIONS) {
@@ -10600,6 +10790,372 @@ public class MainActivity extends Activity {
         crownInner.setOrientation(LinearLayout.VERTICAL);
         crownScroll.addView(crownInner);
         crownScreen.addView(crownScroll, lw());
+    }
+
+    // ================= W6：我的内容（自定义内容包） =================
+    private void buildMyContentScreen() {
+        myContentScroll = new OverScrollScrollView(this);
+        myContentScroll.setVerticalScrollBarEnabled(false);
+        myContentScroll.setFillViewport(true);
+        roundPadScroll(myContentScroll);
+        myContentInner = new LinearLayout(this);
+        myContentInner.setOrientation(LinearLayout.VERTICAL);
+        myContentScroll.addView(myContentInner);
+        myContentScreen.addView(myContentScroll, lw());
+    }
+
+    /** 我的内容页：导入入口 + 已导入内容包列表（含状态与启停/重命名/删除/▲▼）。 */
+    private void renderMyContent() {
+        int keepY = (myContentInner.getChildCount() > 0) ? myContentScroll.getScrollY() : -1;
+        myContentInner.removeAllViews();
+        if (overDist() > 0) myContentInner.addView(makeScrollSpacer());
+        myContentInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
+            public void onClick(View v) { goBack(S_SETTINGS); }
+        }), wrapM());
+        myContentInner.addView(pageTitle("我的内容"), wrap());
+        myContentInner.addView(grayTip("导入 .zip 资料包：官方科目的拓展包，或独立自定义科目。"), wrap());
+        myContentInner.addView(settingsEntry("导入资料包（.zip）", "ic_update", C_PRIMARY, true,
+                new View.OnClickListener() {
+                    public void onClick(View v) { vibrate(); pickCustomPack(); }
+                }), topGap(6));
+        myContentInner.addView(grayTip("一个 zip 就是一个包；格式、示例与校验见 docs/内容格式规范.md 与 tools/check_custom.py。"), wrap());
+
+        java.util.List<CustomPacks.Info> infos = CustomPacks.scan(getFilesDir());
+        java.util.List<String> order = prefList(PREF_CUSTOM_ORDER);
+        java.util.List<CustomPacks.Info> shown = new java.util.ArrayList<CustomPacks.Info>();
+        java.util.Set<String> added = new java.util.HashSet<String>();
+        for (String uid : order) {
+            for (CustomPacks.Info i : infos) {
+                if (i.uid.equals(uid) && added.add(uid)) { shown.add(i); break; }
+            }
+        }
+        for (CustomPacks.Info i : infos) if (added.add(i.uid)) shown.add(i);
+        myContentInner.addView(sectionHeader("已导入内容包"), wrap());
+        if (shown.isEmpty()) {
+            myContentInner.addView(grayTip("还没有导入任何内容包。"), wrap());
+        } else {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackgroundDrawable(pill(C_CARD));
+            for (int i = 0; i < shown.size(); i++) {
+                if (i > 0) box.addView(orderDivider());
+                box.addView(customPackRow(shown.get(i), shown), wrap());
+            }
+            LinearLayout.LayoutParams blp = wrap();
+            blp.topMargin = dp(6);
+            myContentInner.addView(box, blp);
+        }
+        myContentInner.addView(grayTip("拓展包按这里的加载顺序（▲▼）依次叠加，后面的覆盖前面的；独立自定义科目在「科目管理」里调整首页顺序。"), wrap());
+        padInner(myContentInner);
+        if (keepY >= 0) scrollToY(myContentScroll, keepY);
+        else scrollToTop(myContentScroll);
+    }
+
+    private View customPackRow(final CustomPacks.Info info, final java.util.List<CustomPacks.Info> shown) {
+        final boolean isExt = "extension".equals(info.kind);
+        final boolean disabled = prefList(PREF_CUSTOM_DISABLED).contains(info.uid);
+        String st = customPackStatus.get(info.uid);
+        if (st == null) {
+            st = disabled ? "disabled" : (isExt && !subjectMap.containsKey(info.extendsKey) ? "no_base" : "ok");
+        }
+        String stateText = "生效中";
+        int stateColor = C_SUB;
+        if (disabled) {
+            stateText = "已停用";
+        } else if ("no_base".equals(st)) {
+            stateText = "底包未安装，暂不生效"; stateColor = C_HI;
+        } else if (st.startsWith("missing:")) {
+            stateText = "生效中 · 覆盖目标缺失 " + st.substring(8); stateColor = C_HI;
+        } else if ("error".equals(st)) {
+            stateText = "读取失败，请重新导入或删除"; stateColor = 0xFFFF8A80;
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(8), dp(8));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nm = new TextView(this);
+        nm.setText(info.name.length() == 0 ? info.uid : info.name);
+        nm.setTextSize(m.backSize);
+        nm.setTextColor(disabled ? C_SUB : C_TEXT);
+        nm.setTypeface(Typeface.DEFAULT_BOLD);
+        nm.setPadding(dp(4), dp(2), dp(4), dp(2));
+        nm.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(nm);
+        if (isExt) {
+            int pos = -1;
+            for (int i = 0; i < shown.size(); i++) if (shown.get(i).uid.equals(info.uid)) { pos = i; break; }
+            boolean canUp = false, canDown = false;
+            for (int i = pos - 1; i >= 0; i--) if ("extension".equals(shown.get(i).kind)) { canUp = true; break; }
+            for (int i = pos + 1; i < shown.size(); i++) if ("extension".equals(shown.get(i).kind)) { canDown = true; break; }
+            TextView up = orderBtn("▲", canUp, new View.OnClickListener() {
+                public void onClick(View v) { moveCustomPack(info.uid, -1, shown); }
+            });
+            TextView dn = orderBtn("▼", canDown, new View.OnClickListener() {
+                public void onClick(View v) { moveCustomPack(info.uid, 1, shown); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(2); lp.rightMargin = dp(2);
+            top.addView(up, lp);
+            top.addView(dn, lp);
+        }
+        row.addView(top, wrap());
+        String type = isExt ? ("拓展包 · " + subjectNameFor(info.extendsKey)) : "独立自定义科目";
+        TextView sub = new TextView(this);
+        sub.setText(type + " · " + info.uid + " · " + info.nodeCount + " 个节点");
+        sub.setTextSize(m.subtitleSize - 2.5f);
+        sub.setTextColor(C_SUB);
+        sub.setPadding(dp(4), dp(1), dp(4), dp(1));
+        row.addView(sub, wrap());
+        TextView stv = new TextView(this);
+        stv.setText(stateText);
+        stv.setTextSize(m.subtitleSize - 2f);
+        stv.setTextColor(stateColor);
+        stv.setPadding(dp(4), dp(1), dp(4), dp(2));
+        row.addView(stv, wrap());
+        LinearLayout acts = new LinearLayout(this);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        acts.setGravity(Gravity.CENTER_VERTICAL);
+        acts.addView(customActBtn(disabled ? "启用" : "停用", C_PRIMARY, new View.OnClickListener() {
+            public void onClick(View v) { toggleCustomPack(info.uid); }
+        }));
+        acts.addView(customActBtn("重命名", C_PRIMARY, new View.OnClickListener() {
+            public void onClick(View v) { promptRenameCustomPack(info); }
+        }));
+        acts.addView(customActBtn("删除", 0xFFFF6B6B, new View.OnClickListener() {
+            public void onClick(View v) { confirmDeleteCustomPack(info); }
+        }));
+        LinearLayout.LayoutParams alp = wrap();
+        alp.topMargin = dp(3);
+        row.addView(acts, alp);
+        return row;
+    }
+
+    private TextView customActBtn(String text, int color, final View.OnClickListener l) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(m.subtitleSize - 1.5f);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        t.setBackgroundDrawable(pill(C_PILL));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { vibrate(); l.onClick(v); }
+        });
+        return t;
+    }
+
+    private void toggleCustomPack(String uid) {
+        java.util.List<String> dis = prefList(PREF_CUSTOM_DISABLED);
+        boolean was = dis.contains(uid);
+        if (was) dis.remove(uid); else dis.add(uid);
+        prefs.edit().putString(PREF_CUSTOM_DISABLED, TextUtils.join(",", dis)).apply();
+        reloadCustomPacksAndRebuild(was ? "已启用" : "已停用");
+    }
+
+    private void moveCustomPack(String uid, int dir, java.util.List<CustomPacks.Info> shown) {
+        java.util.List<String> order = new java.util.ArrayList<String>();
+        for (CustomPacks.Info i : shown) order.add(i.uid);
+        int pos = order.indexOf(uid);
+        if (pos < 0) return;
+        int swap = -1;
+        for (int i = pos + dir; i >= 0 && i < shown.size(); i += dir) {
+            if ("extension".equals(shown.get(i).kind)) { swap = i; break; }
+        }
+        if (swap < 0) return;
+        String t = order.get(pos);
+        order.set(pos, order.get(swap));
+        order.set(swap, t);
+        prefs.edit().putString(PREF_CUSTOM_ORDER, TextUtils.join(",", order)).apply();
+        reloadCustomPacksAndRebuild(null);
+    }
+
+    private void promptRenameCustomPack(final CustomPacks.Info info) {
+        apiInputDialog("重命名内容包", "新的显示名（最多 30 字）", info.name, false, new ApiTextSink() {
+            public void onText(String text) {
+                final String name = text == null ? "" : text.trim();
+                if (name.length() == 0) { toast("名称不能为空"); return; }
+                if (name.length() > ContentValidator.MAX_PACK_NAME) { toast("名称不能超过 30 个字"); return; }
+                new Thread(new Runnable() {
+                    public void run() {
+                        try {
+                            CustomPacks.renamePack(getFilesDir(), info.uid, name);
+                        } catch (Exception e) {
+                            final String msg = e.getMessage() == null ? "重命名失败" : e.getMessage();
+                            runOnUiThread(new Runnable() { public void run() { toast(msg); } });
+                            return;
+                        }
+                        showPageLoadingAndWait("正在更新内容包…");
+                        Exception err = null;
+                        try {
+                            loadData();
+                            loadMarks();
+                        } catch (Exception e) { err = e; }
+                        final Exception fe = err;
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (fe != null) {
+                                    hidePageLoading();
+                                    toast("载入失败：" + fe.getMessage());
+                                    if (screen == S_MYCONTENT) renderMyContent();
+                                    return;
+                                }
+                                loadOrderKeys();
+                                saveOrderKeys();
+                                rebuildUi(S_MYCONTENT);
+                                toast("已重命名：" + name);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+    }
+
+    private void confirmDeleteCustomPack(final CustomPacks.Info info) {
+        final String nm = info.name.length() == 0 ? info.uid : info.name;
+        confirmAction("删除「" + nm + "」？",
+                "会删除这个自定义内容包的本体与备份，不可恢复。官方底包不受影响。",
+                "删除", 0xFFFF8A80, new Runnable() {
+                    public void run() {
+                        try {
+                            CustomPacks.deletePack(getFilesDir(), info.uid);
+                            java.util.List<String> order = prefList(PREF_CUSTOM_ORDER);
+                            if (order.remove(info.uid)) prefs.edit().putString(PREF_CUSTOM_ORDER, TextUtils.join(",", order)).apply();
+                            java.util.List<String> dis = prefList(PREF_CUSTOM_DISABLED);
+                            if (dis.remove(info.uid)) prefs.edit().putString(PREF_CUSTOM_DISABLED, TextUtils.join(",", dis)).apply();
+                        } catch (Exception ignored) { }
+                        reloadCustomPacksAndRebuild("已删除：" + nm);
+                    }
+                });
+    }
+
+    private void pickCustomPack() {
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("*/*");
+        it.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        try {
+            startActivityForResult(it, REQ_CUSTOM_PACK);
+        } catch (Exception e) {
+            confirmAction("打不开文件选择器", "这台设备没有可用的系统文件选择器，无法导入 .zip 资料包。", "知道了", C_PRIMARY, null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_CUSTOM_PACK) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        importCustomPack(data.getData());
+    }
+
+    private void importCustomPack(final Uri uri) {
+        new Thread(new Runnable() {
+            public void run() {
+                File tmpZip = null;
+                try {
+                    File td = CustomPacks.tmpDir(getFilesDir());
+                    if (!td.isDirectory() && !td.mkdirs()) throw new Exception("无法创建临时目录");
+                    tmpZip = new File(td, "pick-" + System.currentTimeMillis() + ".zip");
+                    InputStream is = getContentResolver().openInputStream(uri);
+                    if (is == null) throw new Exception("无法读取选择的文件");
+                    FileOutputStream fos = new FileOutputStream(tmpZip);
+                    long total = 0;
+                    try {
+                        byte[] buf = new byte[32 * 1024];
+                        int n;
+                        while ((n = is.read(buf)) > 0) {
+                            total += n;
+                            if (total > CustomPacks.MAX_ZIP_BYTES) throw new Exception("zip 文件太大（上限 20MB）");
+                            fos.write(buf, 0, n);
+                        }
+                        fos.flush();
+                    } finally {
+                        try { is.close(); } catch (Exception ignored) { }
+                        try { fos.close(); } catch (Exception ignored) { }
+                    }
+                    if (total == 0) throw new Exception("选择的文件是空的");
+                    CustomPacks.ImportResult res = CustomPacks.importZip(tmpZip, getFilesDir());
+                    if (res.ok) {
+                        java.util.List<String> order = prefList(PREF_CUSTOM_ORDER);
+                        if (!order.contains(res.info.uid)) {
+                            order.add(res.info.uid);
+                            prefs.edit().putString(PREF_CUSTOM_ORDER, TextUtils.join(",", order)).apply();
+                        }
+                        if (!res.updated) {
+                            java.util.List<String> dis = prefList(PREF_CUSTOM_DISABLED);
+                            if (dis.remove(res.info.uid)) prefs.edit().putString(PREF_CUSTOM_DISABLED, TextUtils.join(",", dis)).apply();
+                        }
+                        final String msg = (res.updated ? "已更新：" : "已导入：") + res.info.name + "（" + res.nodeCount + " 个节点）";
+                        reloadCustomPacksAndRebuild(msg);
+                    } else {
+                        showImportErrors(res.errors);
+                    }
+                } catch (Exception e) {
+                    java.util.List<String> errs = new java.util.ArrayList<String>();
+                    errs.add(e.getMessage() == null ? String.valueOf(e) : e.getMessage());
+                    showImportErrors(errs);
+                } finally {
+                    if (tmpZip != null) tmpZip.delete();
+                }
+            }
+        }).start();
+    }
+
+    private void showImportErrors(final java.util.List<String> errors) {
+        for (String e : errors) log("CUSTOM", "导入失败：" + e);
+        runOnUiThread(new Runnable() {
+            public void run() {
+                StringBuilder sb = new StringBuilder();
+                int shown = 0;
+                for (String e : errors) {
+                    if (shown >= 8) break;
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append("· ").append(e);
+                    shown++;
+                }
+                if (errors.size() > shown) sb.append("\n…还有 ").append(errors.size() - shown).append(" 条，请用 tools/check_custom.py 查看全部");
+                confirmAction("导入失败", sb.toString(), "知道了", C_PRIMARY, null);
+            }
+        });
+    }
+
+    /** 后台重读知识库与自定义包，完成后重建当前「我的内容」页。 */
+    private void reloadCustomPacksAndRebuild(final String toastMsg) {
+        new Thread(new Runnable() {
+            public void run() {
+                showPageLoadingAndWait("正在更新内容包…");
+                Exception err = null;
+                try {
+                    loadData();
+                    loadMarks();
+                } catch (Exception e) { err = e; }
+                final Exception fe = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (fe != null) {
+                            hidePageLoading();
+                            toast("载入失败：" + fe.getMessage());
+                            if (screen == S_MYCONTENT) renderMyContent();
+                            return;
+                        }
+                        loadOrderKeys();
+                        saveOrderKeys();
+                        rebuildUi(S_MYCONTENT);
+                        if (toastMsg != null && toastMsg.length() > 0) toast(toastMsg);
+                    }
+                });
+            }
+        }).start();
     }
 
     // ================= 单词：词书 / 索引 / 进度 =================

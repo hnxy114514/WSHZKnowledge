@@ -1,0 +1,7 @@
+{
+  "v": 17,
+  "kind": "extension",
+  "uid": "example-math-ext-001",
+  "name": "数学易错补充",
+  "extends": "math"
+}

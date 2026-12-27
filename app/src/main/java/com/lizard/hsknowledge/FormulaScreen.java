@@ -10,8 +10,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,6 +43,7 @@ final class FormulaScreen {
     private EditText searchBox;
 
     private String curKey = "";
+    private int curRev = -1;
     private List<FormulaData.Group> all = new ArrayList<FormulaData.Group>();
     private List<FormulaData.Group> shown = new ArrayList<FormulaData.Group>();
     private String query = "";
@@ -89,9 +88,12 @@ final class FormulaScreen {
         String key = a.curSubject == null ? "" : a.curSubject.key;
         String subjName = a.curSubject == null ? "" : a.curSubject.name;
         title.setText(subjName.length() > 0 ? ("公式汇总 · " + subjName) : "公式汇总");
-        if (!key.equals(curKey)) {
+        int rev = a.formulaDataRevision;
+        if (!key.equals(curKey) || rev != curRev) {
             curKey = key;
-            all = FormulaData.get(key, loadJson(key));
+            curRev = rev;
+            // W6：官方底包公式 + 生效拓展包追加的公式组；独立自定义科目读自己包的 modules/formulas.json
+            all = FormulaData.get(key, a.formulaJsonFor(key));
         }
         level = 0;
         chapter = null;
@@ -316,19 +318,4 @@ final class FormulaScreen {
         return AiScene.shorten(sb.toString(), AiScene.BODY_LIMIT);
     }
 
-    /** 懒加载本科 formulas.json；没有文件就返回 null（页面显示空态）。 */
-    private String loadJson(String key) {
-        if (key == null || key.length() == 0) return null;
-        try {
-        InputStream is = SubjectStore.openPath(a, "data/" + key + "/modules/formulas.json");
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            is.close();
-            return new String(bos.toByteArray(), "UTF-8");
-        } catch (Exception e) {
-            return null;
-        }
-    }
 }

@@ -1,0 +1,17 @@
+{
+  "v": 17,
+  "nodes": [
+    {
+      "id": "u-example-notes-group-001",
+      "name": "示例分组",
+      "children": [
+        {
+          "id": "u-example-notes-001",
+          "name": "示例知识点",
+          "body": "这是独立自定义科目的示例知识点。\n所有节点 ID 都必须以 u- 开头、全局不重复。",
+          "star": 2
+        }
+      ]
+    }
+  ]
+}

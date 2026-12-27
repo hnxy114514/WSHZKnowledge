@@ -59,7 +59,8 @@ final class SubjectStore {
         }
     }
 
-    /** 以 data/<key>/... 读一个科目文件：现在一律走私有目录；catalog.json 等非科目 asset 仍读 assets。 */
+    /** 以 data/<key>/... 读一个科目文件：官方科目走私有目录；catalog.json 等非科目 asset 仍读 assets。
+     *  W6 自定义包的图片路径是 custom/<uid>/<kind>/img/...，也从私有目录读对应包。 */
     static InputStream openPath(Context c, String path) throws IOException {
         if (path != null && path.startsWith("data/")) {
             String rest = path.substring(5);
@@ -68,6 +69,15 @@ final class SubjectStore {
                 String key = rest.substring(0, i);
                 String rel = rest.substring(i + 1);
                 return new FileInputStream(new File(dir(c, key), rel));
+            }
+        }
+        if (path != null && path.startsWith("custom/")) {
+            String rest = path.substring(7);
+            int i = rest.indexOf('/');
+            if (i > 0) {
+                String uid = rest.substring(0, i);
+                String rel = rest.substring(i + 1);
+                return new FileInputStream(new File(CustomPacks.packDir(c.getFilesDir(), uid), rel));
             }
         }
         return c.getAssets().open(path);
