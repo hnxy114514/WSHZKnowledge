@@ -106,6 +106,20 @@ def git(*args):
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
+TEXT_SUFFIXES = (".java", ".kt", ".py", ".md", ".txt", ".json", ".xml", ".sh",
+                 ".js", ".css", ".html", ".yml", ".yaml", ".properties", ".csv")
+
+
+def normalize_upload_bytes(path, raw):
+    """API 上传读的是工作区，不是 Git 索引；Windows autocrlf=true 会把 LF 变 CRLF。
+    文本文件统一回 LF，否则远端 blob 和本地 Git 树会只差换行符。"""
+    name = os.path.basename(path).lower()
+    if (path.lower().endswith(TEXT_SUFFIXES) or name in (".gitignore", ".gitattributes", "license")) \
+            and b"\x00" not in raw:
+        return raw.replace(b"\r\n", b"\n")
+    return raw
+
+
 def sync_local_main(token):
     """发布/API 提交完成后，把本地 main 对齐到远端同一个提交。
 
@@ -300,6 +314,7 @@ def api_commit(token, files, message):
             entries.append({"path": f, "mode": "100644", "type": "blob", "sha": None})
             continue
         raw = io.open(os.path.join(ROOT, f), "rb").read()
+        raw = normalize_upload_bytes(f, raw)
         b = api("POST", "/repos/%s/git/blobs" % REPO,
                 {"content": base64.b64encode(raw).decode(), "encoding": "base64"}, token=token)
         entries.append({"path": f, "mode": "100644", "type": "blob", "sha": b["sha"]})
