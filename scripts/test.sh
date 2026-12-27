@@ -34,7 +34,7 @@ echo "== 编译 =="
   "$SRC/WordProgress.java" "$SRC/WordDayStats.java" "$SRC/WordSession.java" \
   "$SRC/Semver.java" "$SRC/ReviewQueue.java" "$SRC/Rhythm.java" "$SRC/BubbleQueue.java" "$SRC/SubjectUpdatePolicy.java" "$SRC/SubjectDownloadBatch.java" "$SRC/SubjectStore.java" "$SRC/SubjectPackInstaller.java" "$SRC/UpdatePolicy.java" \
   "$SRC/SyncPolicy.java" "$SRC/DictFiles.java" "$SRC/ContentValidator.java" \
-  "$SRC/EquationParser.java" "$SRC/LatexNorm.java" "$SRC/FormulaWrap.java" "$SRC/FormulaData.java" "$SRC/ChemEqData.java" "$SRC/PtableData.java" "$SRC/SubjectEntryPolicy.java" \
+  "$SRC/EquationParser.java" "$SRC/LatexNorm.java" "$SRC/FormulaWrap.java" "$SRC/LatexArgs.java" "$SRC/FormulaData.java" "$SRC/ChemEqData.java" "$SRC/PtableData.java" "$SRC/SubjectEntryPolicy.java" \
   "$SRC/Eta.java" "$SRC/RoundState.java" \
   "$SRC/AiClient.java" "$SRC/AiContext.java" "$SRC/AiScene.java" \
   "$SRC/LegalGate.java" "$SRC/StarGate.java" "$SRC/AboutInfo.java" "$SRC/CrownScroll.java" \

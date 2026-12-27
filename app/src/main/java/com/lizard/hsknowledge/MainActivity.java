@@ -7792,42 +7792,9 @@ public class MainActivity extends Activity {
     }
 
     private static String readArg(String s, int pos, int[] used) {
-        int n = s.length();
-        // 跳过空白（2026-12-22）：\frac{a} {\sqrt{2}} 这种写法，空格不能被当成第二个参数，
-        // 否则分母成了空格，真正的 {\sqrt{2}} 落到分式外当普通文本、花括号原样显示
-        // （问 AI 界面里嵌套分式渲染异常的根因）。
-        while (pos < n) {
-            char ws = s.charAt(pos);
-            if (ws == ' ' || ws == '\n' || ws == '\t' || ws == '\r') pos++;
-            else break;
-        }
-        if (pos >= n) { used[0] = pos; return ""; }
-        if (s.charAt(pos) == '{') {
-            int depth = 0, i = pos;
-            StringBuilder sb = new StringBuilder();
-            while (i < n) {
-                char c = s.charAt(i);
-                if (c == '{') { depth++; if (depth > 1) sb.append(c); }
-                else if (c == '}') {
-                    depth--;
-                    if (depth == 0) { i++; break; }
-                    sb.append(c);
-                } else sb.append(c);
-                i++;
-            }
-            used[0] = i;
-            return sb.toString();
-        }
-        char c = s.charAt(pos);
-        if (c == '\\') {
-            int j = pos + 1;
-            while (j < n && Character.isLetter(s.charAt(j))) j++;
-            if (j > pos + 1) { used[0] = j; return s.substring(pos, j); }
-            used[0] = Math.min(n, pos + 2);
-            return s.substring(pos, used[0]);
-        }
-        used[0] = pos + 1;
-        return String.valueOf(c);
+        // 统一交给可单测的 LatexArgs：除了 ASCII 空白，还要跳过 FormulaWrap
+        // 插入的 WORD JOINER，否则嵌套分数会把它当分母、真正的 {R} 漏到外面。
+        return LatexArgs.read(s, pos, used);
     }
 
     private static String latexToText(String s) {
@@ -8312,7 +8279,10 @@ public class MainActivity extends Activity {
             float[] in = measList(grp.kids.get(0), p, size);
             float barH = Math.max(inkTop(grp.kids.get(0), p, size) + size * 0.10f, size * 0.62f);
             float w = size * 0.52f + in[0] + size * 0.03f;
-            return new float[]{w, barH, size * 0.10f};
+            // 根号里是分式时，分母会探到基线以下远超根号本身的 0.10×字号；旧值把行高锁成
+            // 0.10×字号，分母就被裁掉（\sqrt{\frac{GM}{R}} 的 R 不见了）。下伸要取内部实际高度。
+            float desc = Math.max(size * 0.10f, in[2] + size * 0.02f);
+            return new float[]{w, barH, desc};
         }
         if (grp.type == 6) {
             float[] in = measList(grp.kids.get(0), p, size);

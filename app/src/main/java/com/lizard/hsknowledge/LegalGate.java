@@ -8,8 +8,9 @@ package com.lizard.hsknowledge;
 public final class LegalGate {
 
     // v4：补 GitHub 登录令牌与「一键 Star」条款（2026-12-20）。
+    // v5：User Agreement / Privacy Policy add Mojuan and CNExams question-bank sources and licenses (2026-12-28).
     // 改这里会让所有老用户下次启动重新同意一次，别随手动。
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     private LegalGate() { }
 

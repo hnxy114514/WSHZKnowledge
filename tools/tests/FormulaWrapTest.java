@@ -45,6 +45,33 @@ public final class FormulaWrapTest {
         T.eq(true, s.indexOf("\u2060") > 0, "含 \\frac 的公式也插了 WJ");
         T.eq(false, s.contains("\\frac{C_{M}^{k}}"), "公式片段内部被 WJ 粘住（没有可断行的边界）");
 
+        T.o("嵌套公式：WJ 不能挡住 \\frac 的第二个参数");
+        // \sqrt 会把内部的 \frac{GM}{R} 整个当参数，keepInline 在分子分母之间插 WJ；
+        // readArg 必须跳过它，否则 R 会留在分式外显示成 {R}。
+        s = FormulaWrap.normalize("v=\\sqrt{\\frac{GM}{R}}", FormulaWrap.MODE_INLINE);
+        T.eq(true, s.contains("\\sqrt"), "sqrt 命令名完整");
+        int k = s.indexOf("\\frac") + "\\frac".length();
+        int[] used = new int[1];
+        String num = LatexArgs.read(s, k, used).replace("\u2060", "").replace("\u00A0", "").trim();
+        String den = LatexArgs.read(s, used[0], used).replace("\u2060", "").replace("\u00A0", "").trim();
+        T.eq("GM", num, "sqrt 内分数的分子读完");
+        T.eq("R", den, "sqrt 内分数的分母跳过 WJ 读到 R（不是 {R}）");
+        T.eq('}', s.charAt(used[0] - 1), "分母读完正好落在 R 的右花括号后");
+
+        s = FormulaWrap.normalize("\\left\\{ \\sin \\frac{7\\pi}{6},\\cos \\frac{5\\pi}{3},\\tan \\frac{5\\pi}{4} \\right\\}",
+                FormulaWrap.MODE_INLINE);
+        String[] dens = {"6", "3", "4"};
+        int from = 0;
+        for (int i = 0; i < dens.length; i++) {
+            int p = s.indexOf("\\frac", from);
+            T.eq(true, p >= 0, "集合题第 " + (i + 1) + " 个分数存在");
+            k = p + "\\frac".length();
+            LatexArgs.read(s, k, used);
+            den = LatexArgs.read(s, used[0], used).replace("\u2060", "").replace("\u00A0", "").trim();
+            T.eq(dens[i], den, "集合题第 " + (i + 1) + " 个分数分母读到 " + dens[i]);
+            from = used[0];
+        }
+
         T.o("边界");
         T.eq("", FormulaWrap.normalize(null, FormulaWrap.MODE_ATOMIC), "null 安全");
         T.eq("", FormulaWrap.normalize("", FormulaWrap.MODE_ATOMIC), "空串安全");
