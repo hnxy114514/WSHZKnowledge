@@ -2,6 +2,14 @@
  "version": 1,
  "log": [
   {
+   "v": "5.6.1pre2",
+   "d": "12-28",
+   "items": [
+    "W3：公式引擎抽成独立 FormulaEngine，补 Norm→latexToText→parseInl 结构回归测试（根号内分式、集合分式）。",
+    "W4：新增 ScreenRegistry 屏幕注册表，38 屏 View/滚动/懒建/返回目标统一登记；showScreen 不再维护两套手写 View 数组。"
+   ]
+  },
+  {
    "v": "5.6.1pre1",
    "d": "12-28",
    "items": [
