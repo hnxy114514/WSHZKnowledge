@@ -273,6 +273,8 @@ public class MainActivity extends Activity {
     private final List<SubjectStore.Entry> subjectCatalog = new ArrayList<SubjectStore.Entry>();
     /** 九科下载的纯状态机：最多 3 并发 + 排队，完成/失败状态保留到统一刷新。 */
     private final SubjectDownloadBatch subjectBatch = new SubjectDownloadBatch();
+    /** 自动更新进度：只有自动模式才非空；手动下载仍由科目管理页显示进度。 */
+    private SubjectDownloadProgress autoUpdateProgress;
     private final Map<String, TextView> subjectDlViews = new HashMap<String, TextView>();
     private final Object subjectDataLock = new Object();
     private boolean subjectReloadRunning = false;
@@ -13432,7 +13434,7 @@ public class MainActivity extends Activity {
 
     /**
      * 每次打开软件：如果「更新提醒」或「自动更新」开着，拉一次远端目录 → 看已安装科目有没有更高 rev。
-     * 提醒=弹一次窗（每次启动最多一次）；自动=直接逐个下载更新（可并发），只给一条排队提示。
+     * 提醒=弹一次窗（每次启动最多一次）；自动=直接逐个下载更新（可并发），并按总体进度每 20% 提示。
      */
     private void checkSubjectUpdatesOnOpen() {
         boolean notify = prefs.getBoolean(PREF_SUBJECT_UPDATE_NOTIFY, true);
@@ -13475,8 +13477,23 @@ public class MainActivity extends Activity {
         }
         if (updates.isEmpty()) return;
         if (auto) {
-            showBubble("检测到数据库更新，正在自动更新");
+            boolean fresh = autoUpdateProgress == null;
+            if (fresh) autoUpdateProgress = new SubjectDownloadProgress();
+            for (SubjectStore.Entry e : updates) {
+                if (e.minApp > 0 && e.minApp > appVersionCode()) continue;
+                autoUpdateProgress.addTarget(e.key, e.size);
+            }
+            if (fresh) {
+                if (autoUpdateProgress.targetCount() == 0) {
+                    // 全部高于当前 App 的最低要求：downloadSubject 会逐条提示不能下载的原因。
+                    autoUpdateProgress = null;
+                    showBubble("检测到数据库更新，正在自动更新");
+                } else {
+                    showBubble("检测到数据库更新：共 " + autoUpdateProgress.targetCount() + " 科，正在自动更新");
+                }
+            }
             for (SubjectStore.Entry e : updates) downloadSubject(e);
+            maybeNotifyAutoUpdateProgress();
             return;
         }
         if (subjectUpdatePromptShown) return;
@@ -13502,8 +13519,18 @@ public class MainActivity extends Activity {
                 if (!subjectBatch.setProgress(key, stage, pct)) return;
                 TextView view = subjectDlViews.get(key);
                 if (view != null) view.setText(subjectDlLabel(subjectBatch.get(key)));
+                maybeNotifyAutoUpdateProgress();
             }
         });
+    }
+
+    /** 自动更新时把新跨过的 20/40/60/80/100 逐个排进小提示队列；只在主线程调用。 */
+    private void maybeNotifyAutoUpdateProgress() {
+        if (autoUpdateProgress == null) return;
+        List<Integer> crossed = autoUpdateProgress.takeMilestones(subjectBatch);
+        for (int pct : crossed) {
+            showBubble(pct >= 100 ? "数据库更新进度：100%，正在载入" : "数据库更新进度：" + pct + "%");
+        }
     }
 
     /** 把科目加入下载队列：最多 3 个 ACTIVE，其余 QUEUED；全部活动任务结束后才统一 loadData。 */
@@ -13601,6 +13628,7 @@ public class MainActivity extends Activity {
                 fe == null ? null : fe.getMessage());
         if (fe != null) toast("下载失败：" + fe.getMessage());
         subjectDlMsg = subjectBatch.summary();
+        maybeNotifyAutoUpdateProgress();
         for (SubjectDownloadBatch.Item it : next) startSubjectDownloadWorker(it.key);
         afterSubjectDownloadFinished();
     }
@@ -13615,6 +13643,11 @@ public class MainActivity extends Activity {
         if (subjectBatch.hasDone()) {
             startSubjectDataReload();
             return;
+        }
+        if (autoUpdateProgress != null) {
+            int failN = subjectBatch.count(SubjectDownloadBatch.FAILED);
+            autoUpdateProgress = null;
+            if (failN > 0) showBubble("数据库更新未完成：失败 " + failN + " 科，可在科目管理里重试");
         }
         if (screen == S_ORDER) renderOrder();
     }
@@ -13641,6 +13674,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         subjectReloadRunning = false;
                         if (fe != null) {
+                            autoUpdateProgress = null;
                             subjectReloadRestorePending = false;
                             hidePageLoading();
                             subjectReloadError = "载入失败：" + fe.getMessage();
@@ -13651,12 +13685,18 @@ public class MainActivity extends Activity {
                         }
                         int doneN = subjectBatch.count(SubjectDownloadBatch.DONE);
                         int failN = subjectBatch.count(SubjectDownloadBatch.FAILED);
+                        boolean autoFeedback = autoUpdateProgress != null;
+                        autoUpdateProgress = null;
                         subjectBatch.clearDone();
                         subjectReloadError = "";
                         subjectDlMsg = "已完成 " + doneN + " 科" + (failN > 0 ? "，" + failN + " 科失败" : "");
                         loadOrderKeys();
                         saveOrderKeys();
                         rebuildUi(screen);
+                        if (autoFeedback) {
+                            if (failN > 0) showBubble("数据库更新结束：完成 " + doneN + " 科，失败 " + failN + " 科");
+                            else showBubble("数据库更新完成：已更新 " + doneN + " 科");
+                        }
                     }
                 });
             }
