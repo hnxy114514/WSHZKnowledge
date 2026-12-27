@@ -474,6 +474,7 @@ public class MainActivity extends Activity {
     private int reloadExtraY = -1;
     private String reloadSubjectKey = "";
     private String reloadNodeId = "";
+    private String reloadNodeQuery = "";
     private int reloadNodeY = -1;
     private String reloadSearchQuery = "";
     private int reloadSearchY = -1;
@@ -13701,6 +13702,7 @@ public class MainActivity extends Activity {
         reloadExtraY = (extraScroll == null) ? -1 : extraScroll.getScrollY();
         reloadSubjectKey = (curSubject == null) ? "" : curSubject.key;
         reloadNodeId = (curNode == null || curNode.id == null) ? "" : curNode.id;
+        reloadNodeQuery = (itemSearchBox == null) ? "" : itemSearchBox.getText().toString();
         reloadNodeY = (nodeList == null || nodeList.sc == null) ? -1 : nodeList.sc.getScrollY();
         reloadSearchQuery = (gSearchBox == null) ? "" : gSearchBox.getText().toString();
         reloadSearchY = (searchList == null || searchList.sc == null) ? -1 : searchList.sc.getScrollY();
@@ -13759,6 +13761,7 @@ public class MainActivity extends Activity {
             }
         }
         renderNodes();
+        if (reloadNodeQuery.length() > 0) itemSearchBox.setText(reloadNodeQuery);
         if (reloadNodeY >= 0) nodeList.savedY = reloadNodeY;
         restoreNext[S_NODE] = true;
         return false;
@@ -13778,6 +13781,7 @@ public class MainActivity extends Activity {
             // 反馈详情这类没有知识点 id 的正文页：用打开时的快照；它不受科目数据重载影响。
             openDetailCards(detailSnapTitle, detailSnapCards, detailSnapPath, detailBack,
                     detailSnapImg, detailSnapExtras, curDetailId, false);
+            if (detailBack == S_MYFEEDBACK && curIssue != null) addIssueActions(curIssue);
             scrollToY(detailScroll, reloadDetailY);
             return true;
         }
