@@ -493,6 +493,14 @@ def main():
         code, out = git("add", "--", *to_add)
         if code != 0:
             raise Fail("git add 失败:\n%s" % out[-800:])
+    # 删除也要进本地提交：工作区删除（ D）没被上面 git add 带上，会导致本地 commit 的树和
+    # API 提交的树不一致、工作区变脏，sync_local_main 就会拒绝 reset。用 rm --cached 只动索引，
+    # 不会把 git rm --cached 之后还在磁盘上的文件重新加回索引（--ignore-unmatch 兼容已暂存删除）。
+    del_list = sorted(deleted_set)
+    if del_list:
+        code, out = git("rm", "--cached", "--ignore-unmatch", "--", *del_list)
+        if code != 0:
+            raise Fail("git rm --cached 失败:\n%s" % out[-800:])
     code, out = git("commit", "-m", "发布 %s" % new_ver)
     if code != 0:
         raise Fail("git commit 失败:\n%s" % out[-800:])
