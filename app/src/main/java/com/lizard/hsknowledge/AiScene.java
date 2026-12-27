@@ -12,6 +12,10 @@ public final class AiScene {
     public static final String EXAMPLE = "example";
     public static final String WORD = "word";
     public static final String SENTENCE = "sentence";
+    /** 公式汇总页的一条公式。 */
+    public static final String FORMULA = "formula";
+    /** 化学方程式页的一条方程式。 */
+    public static final String EQUATION = "equation";
 
     /** 引用正文的上限（超过截断，防 token 爆炸）。 */
     public static final int BODY_LIMIT = 1500;
@@ -24,6 +28,8 @@ public final class AiScene {
         TEMPLATES.put(EXAMPLE, "用户在「{subject} / {parent}」的例题页提问，题干：{q}；解析：{a}");
         TEMPLATES.put(WORD, "用户在单词「{word}」（{book}）的详情页提问，释义：{meaning}");
         TEMPLATES.put(SENTENCE, "用户在每日一句页提问，句子：{sentence}");
+        TEMPLATES.put(FORMULA, "用户在「{subject}」的公式汇总页提问，公式：{name}：{body}");
+        TEMPLATES.put(EQUATION, "用户在「{subject}」的化学方程式页提问，方程式：{name}：{body}");
     }
 
     public static String defaultTemplate(String scene) {

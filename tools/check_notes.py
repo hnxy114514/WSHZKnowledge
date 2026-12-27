@@ -52,6 +52,31 @@ def load_trees():
     """加载所有科目源文件，返回 [(科目名, TREE)]；ext_*.py 是扩展数据、不是科目。"""
     out = []
     for fn in sorted(os.listdir(SUBJECTS)):
+        d = os.path.join(SUBJECTS, fn)
+        if os.path.isdir(d):
+            tp = os.path.join(d, 'tree.py')
+            if not os.path.isfile(tp):
+                continue
+            spec = importlib.util.spec_from_file_location('sub_' + fn, tp)
+            mod = importlib.util.module_from_spec(spec)
+            try:
+                spec.loader.exec_module(mod)
+            except Exception as e:
+                print('跳过 %s：%s' % (fn, e))
+                continue
+            init_p = os.path.join(d, '__init__.py')
+            name = fn
+            if os.path.isfile(init_p):
+                try:
+                    ispec = importlib.util.spec_from_file_location('sub_init_' + fn, init_p)
+                    imod = importlib.util.module_from_spec(ispec)
+                    ispec.loader.exec_module(imod)
+                    name = getattr(imod, 'NAME', fn)
+                except Exception:
+                    pass
+            if hasattr(mod, 'TREE'):
+                out.append((name, mod.TREE))
+            continue
         if not fn.endswith('.py') or fn.startswith('ext_') or fn.startswith('_'):
             continue
         path = os.path.join(SUBJECTS, fn)

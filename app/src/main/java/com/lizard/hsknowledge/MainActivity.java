@@ -361,6 +361,9 @@ public class MainActivity extends Activity {
     // 存的是异或 + Base64 的混淆串（不是加密，只为不让明文躺在备份/日志里）。
     private static final String API_SECRET_PREF = "ai_api_secret";
     private static final String API_SECRET_KEY = "k";
+    /** GitHub 登录令牌独立存放，并在备份/迁移规则里排除；不能继续放进 settings。 */
+    private static final String GH_SECRET_PREF = "gh_secret";
+    private static final String GH_TOKEN_KEY = "gh_token";
     /** 预设：0 = DeepSeek 官方，1 = OpenAI 官方，2 = 自定义。 */
     private static final String[] API_PRESETS = {"DeepSeek 官方", "OpenAI 官方", "自定义"};
     private static final String[] API_PRESET_BASE = {
@@ -14858,8 +14861,18 @@ public class MainActivity extends Activity {
     }
 
     private void loadGitHub() {
-        ghToken = prefs.getString("gh_token", null);
-        if (ghToken != null && ghToken.length() == 0) ghToken = null;
+        SharedPreferences gp = ghSecretPrefs();
+        String token = gp.getString(GH_TOKEN_KEY, null);
+        // 升级路径：老版本把 token 存在可备份的 settings 里；读到旧值时搬走，并把旧键删掉。
+        if (prefs.contains(GH_TOKEN_KEY)) {
+            String old = prefs.getString(GH_TOKEN_KEY, null);
+            if ((token == null || token.length() == 0) && old != null && old.length() > 0) {
+                token = old;
+                gp.edit().putString(GH_TOKEN_KEY, old).apply();
+            }
+            prefs.edit().remove(GH_TOKEN_KEY).apply();
+        }
+        ghToken = (token == null || token.length() == 0) ? null : token;
         String lg = prefs.getString("gh_login", "");
         ghLogin = (lg == null || lg.length() == 0) ? null : lg;
     }
@@ -14867,9 +14880,14 @@ public class MainActivity extends Activity {
     private void saveGitHub(String token, String login) {
         ghToken = token;
         ghLogin = login;
-        SharedPreferences.Editor e = prefs.edit().putString("gh_token", token == null ? "" : token);
+        ghSecretPrefs().edit().putString(GH_TOKEN_KEY, token == null ? "" : token).apply();
+        SharedPreferences.Editor e = prefs.edit().remove(GH_TOKEN_KEY);
         if (login != null) e.putString("gh_login", login);
         e.apply();
+    }
+
+    private SharedPreferences ghSecretPrefs() {
+        return getSharedPreferences(GH_SECRET_PREF, Context.MODE_PRIVATE);
     }
 
     /** 登录流程结束后的 UI 收尾；后台线程调用安全。 */
@@ -14891,8 +14909,9 @@ public class MainActivity extends Activity {
         dismissCodeDialog();
         ghToken = null;
         ghLogin = null;
+        ghSecretPrefs().edit().remove(GH_TOKEN_KEY).apply();
         // 昵称与头像也要清：否则退出后个人页还显示着上一个人的信息
-        prefs.edit().remove("gh_token").remove("gh_login")
+        prefs.edit().remove(GH_TOKEN_KEY).remove("gh_login")
                 .remove("gh_name").remove("gh_avatar")
                 .remove("gh_starred").apply();   // star 解锁状态跟着账号走，换了人就重判
         profAvatar.setImageDrawable(null);

@@ -111,7 +111,9 @@ def touch_ids(titles):
 
 
 def apply_block(b, write):
-    path = os.path.join(TOOLS, 'subjects', b['key'] + '.py')
+    path = os.path.join(TOOLS, 'subjects', b['key'], 'tree.py')
+    if not os.path.isfile(path):
+        path = os.path.join(TOOLS, 'subjects', b['key'] + '.py')
     if not os.path.isfile(path):
         return '科目文件不存在：%s' % path
     src = io.open(path, encoding='utf-8').read()

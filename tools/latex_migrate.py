@@ -300,12 +300,19 @@ def main():
     ap = argparse.ArgumentParser(description="把知识点源文件里的 Unicode 数学写法迁成 LaTeX 命令（P2-B）")
     ap.add_argument("--apply", action="store_true", help="写回文件；不加只预览统计")
     args = ap.parse_args()
-    files = sorted(f for f in os.listdir(SUBJ_DIR) if f.endswith(".py"))
+    files = []          # (显示名, 绝对路径)
+    for name in sorted(os.listdir(SUBJ_DIR)):
+        p = os.path.join(SUBJ_DIR, name)
+        if os.path.isdir(p):
+            for sub in sorted(os.listdir(p)):
+                if sub.endswith(".py"):
+                    files.append((name + "/" + sub, os.path.join(p, sub)))
+        elif name.endswith(".py"):
+            files.append((name, p))
     total = collections.Counter()
     total_tokens = 0
     changed_files = 0
-    for fn in files:
-        path = os.path.join(SUBJ_DIR, fn)
+    for fn, path in files:
         src = io.open(path, encoding="utf-8", newline="").read()
         new_src, counts, ntok = migrate_source(src, path)
         if ntok:

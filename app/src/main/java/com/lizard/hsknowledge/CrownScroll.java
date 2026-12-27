@@ -1,8 +1,11 @@
 package com.lizard.hsknowledge;
 
 /** 表冠 / 滚轮滚动量计算（纯逻辑，可桌面单测）。
- *  手表表冠在 Android 上一般走 MotionEvent.ACTION_SCROLL：AXIS_VSCROLL 优先，没有再取 AXIS_SCROLL；
- *  轴值为正 = 往下翻（scrollY 增大），与鼠标滚轮一致。 */
+ *  手表表冠在 Android 上一般走 MotionEvent.ACTION_SCROLL：AXIS_VSCROLL 优先，没有再取 AXIS_SCROLL。
+ *
+ *  2026-12-19 真机反馈：默认（关闭「反方向」）时方向是反的，打开「反方向」才正常，
+ *  说明设备上报的轴值方向与屏幕内容方向相反（OTG/表冠常见）。所以**默认取反**：
+ *  轴值为正 = 内容往下走（scrollY 增大），不需要用户去设置里再勾「反方向」。 */
 final class CrownScroll {
     private CrownScroll() { }
 
@@ -16,7 +19,8 @@ final class CrownScroll {
     static int delta(float axis, int viewportHeight, int speedLevel, boolean reverse) {
         if (viewportHeight <= 0 || Float.isNaN(axis) || Float.isInfinite(axis) || axis == 0f) return 0;
         int lvl = speedLevel < 0 ? 0 : (speedLevel >= SPEEDS.length ? SPEEDS.length - 1 : speedLevel);
-        float a = reverse ? -axis : axis;
+        // 默认取反（真机轴值与视觉方向相反）；打开「反方向」则回到不取反
+        float a = reverse ? axis : -axis;
         int d = Math.round(a * viewportHeight * SPEEDS[lvl]);
         if (d > viewportHeight) d = viewportHeight;
         if (d < -viewportHeight) d = -viewportHeight;

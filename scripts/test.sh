@@ -11,8 +11,9 @@ AND="$SDK/platforms/android-34/android.jar"
 JAR="build/testlib/json-20231013.jar"
 OUT="build/testclasses"
 SRC="app/src/main/java/com/lizard/hsknowledge"
-JAVAC="/c/Program Files/Java/jdk-21/bin/javac"
-JAVA="/c/Program Files/Java/jdk-21/bin/java"
+JAVA_HOME_USE="${HZ_JAVA_HOME:-${JAVA_HOME:-/c/Program Files/Java/jdk-21}}"
+JAVAC="$JAVA_HOME_USE/bin/javac"
+JAVA="$JAVA_HOME_USE/bin/java"
 
 if [ ! -f "$AND" ]; then
   echo "找不到 android.jar：$AND"

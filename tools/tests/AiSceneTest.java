@@ -27,6 +27,8 @@ public final class AiSceneTest {
         Map<String, String> esc = new java.util.HashMap<String, String>();
         esc.put("a", "$1\\x");
         T.eq("$1\\x", AiScene.render("{a}", esc), "变量值含 $ 和反斜杠安全");
+        T.eq(true, AiScene.defaultTemplate(AiScene.FORMULA).contains("{name}"), "formula 场景模板");
+        T.eq(true, AiScene.defaultTemplate(AiScene.EQUATION).contains("{body}"), "equation 场景模板");
         System.exit(T.done("AiScene"));
     }
 }

@@ -106,6 +106,39 @@ def git(*args):
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
+def sync_local_main(token):
+    """发布/API 提交完成后，把本地 main 对齐到远端同一个提交。
+
+    网络慢时普通 fetch 会因 1KB/s 阈值断开；这里用 --depth=1 + lowSpeedLimit=0。
+    不强制推送、不改 tag；只做发布收尾的本地对齐。
+    """
+    code, out = git("status", "--porcelain")
+    if code != 0 or (out or "").strip():
+        print("  本地工作区有未提交改动，不对齐（避免丢掉非发布改动）")
+        return False
+    try:
+        head = api("GET", "/repos/%s/commits/main" % REPO, token=token).get("sha", "")
+    except Exception as e:
+        print("  本地对齐失败：取远端 main 失败：%s" % e)
+        return False
+    code, out = git("-c", "http.lowSpeedLimit=0", "-c", "http.lowSpeedTime=999999",
+                    "-c", "http.version=HTTP/1.1", "fetch", "--depth=1", "origin", "main")
+    if code != 0:
+        print("  本地对齐失败（git fetch）：\n" + out[-500:])
+        return False
+    code, out = git("rev-parse", "origin/main")
+    got = (out or "").strip().splitlines()[-1] if (out or "").strip() else ""
+    if code != 0 or not got or got != head:
+        print("  本地对齐失败：origin/main=%s，远端 main=%s" % (got, head))
+        return False
+    code, out = git("reset", "--hard", "origin/main")
+    if code != 0:
+        print("  本地对齐失败（git reset）：\n" + out[-500:])
+        return False
+    print("  本地 main 已对齐远端 %s" % got)
+    return True
+
+
 def read_manifest():
     t = io.open(MANIFEST, encoding="utf-8").read()
     m = re.search(r'android:versionName="([^"]+)"', t)
@@ -553,6 +586,9 @@ def main():
         print("\nFAIL:")
         for f in fails:
             print("  -", f)
+        return 1
+    if not sync_local_main(token):
+        print("\nFAIL: 发布已完成，但本地 main 未能对齐远端；网络恢复后请手动 fetch/reset")
         return 1
     print("\nPASS: %s 已发布，远端包/Release/beta 全部核对通过（总耗时 %.0f 秒）"
           % (new_ver, time.time() - t0))

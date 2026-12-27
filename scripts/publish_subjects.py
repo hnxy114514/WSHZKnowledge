@@ -64,6 +64,12 @@ def main():
         print("dry-run：未提交（%d 个文件）" % len(files))
         return 0
 
+    try:
+        P.run([P.BASH, "scripts/check_all.sh"], timeout=900)
+    except P.Fail as e:
+        print("资料发布前全量门禁失败：\n%s" % e)
+        return 1
+
     token = P.load_token()
     sha = P.api_commit(token, files, args.message)
     print("远端资料 commit", sha)
@@ -78,6 +84,13 @@ def main():
         print("本地提交失败：" + (cm.stderr or cm.stdout)[-700:])
         return 1
     print("本地提交完成:", (cm.stdout or "").splitlines()[0] if cm.stdout else "")
+    st = git("status", "--porcelain")
+    if st.returncode == 0 and not (st.stdout or "").strip():
+        if not P.sync_local_main(token):
+            print("本地 main 未对齐远端（材料已提交，可检查网络后手动 fetch/reset）")
+            return 1
+    else:
+        print("工作区还有未提交改动，未自动对齐本地 main；先提交/清理后再对齐")
     return 0
 
 

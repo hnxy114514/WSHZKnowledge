@@ -83,6 +83,9 @@ cp "$PROJ/dict/books.json" "$PROJ/app/src/main/assets/dict_books.json"
 # 助记图索引：词头 → 图片地址，任何词书命中都能用
 python "$PROJ/tools/gen_pics.py" || { echo "助记图索引生成失败"; exit 1; }
 
+echo "== 1.6 全量门禁（编不过、测试/数据/生成副本/密钥边界任一失败都中止）=="
+bash "$PROJ/scripts/check_all.sh" || { echo "全量门禁失败，构建中止"; exit 1; }
+
 echo "== 2. 清理 =="
 python - "$BUILD" "$OUT" <<'PY'
 import os, shutil, sys, time
