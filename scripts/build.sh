@@ -30,16 +30,19 @@ RES="$SRC/res"
 MAN="$SRC/AndroidManifest.xml"
 OUT="$PROJ/build/腕上知识汇总.apk"
 
-echo "== 1. 生成知识库（subjects → assets/data）=="
+echo "== 1. 生成知识库（subjects → build/generated/data；assets 只留 catalog/order）=="
 cd "$PROJ/tools"
-# 数据源没变就跳过生成：改 Java / 改文档时没必要把九科重新算一遍（原来固定烧 75 秒，
-# 其中 73 秒是去重时的两两比对）。指纹取「科目源文件 + build_authored.py + latex_migrate.py + formulas.py + equations.py + latex_spec.py + ids.json」的内容，
+# 数据源没变就跳过生成：改 Java / 改文档时没必要把九科重新算一遍。
+# 指纹取「科目源目录全部内容（tree.json/tree.py/formulas/…/源图片）+ 构建脚本 + 内容存储/校验/配图绑定 + ids.json」的内容，
 # 不看 mtime——git 切分支、复制目录都会改 mtime，内容哈希才靠谱。产物不全也强制重跑。
 DATA_STAMP="$BUILD/.data_stamp"
 DATA_SIG=$(python - "$PROJ" <<'PY'
 import hashlib, os, sys
 root = sys.argv[1]
 files = [os.path.join(root, 'tools', 'build_authored.py'),
+         os.path.join(root, 'tools', 'content_store.py'),
+         os.path.join(root, 'tools', 'content_schema.py'),
+         os.path.join(root, 'tools', 'img_map.py'),
          os.path.join(root, 'tools', 'latex_migrate.py'),
          os.path.join(root, 'tools', 'formulas.py'),
          os.path.join(root, 'tools', 'equations.py'),
@@ -47,20 +50,20 @@ files = [os.path.join(root, 'tools', 'build_authored.py'),
          os.path.join(root, 'tools', 'latex_spec.py'),
          os.path.join(root, 'tools', 'ids.json')]
 sd = os.path.join(root, 'tools', 'subjects')
-for f in sorted(os.listdir(sd)):
-    p = os.path.join(sd, f)
-    if os.path.isdir(p):
-        files += [os.path.join(p, x) for x in sorted(os.listdir(p)) if x.endswith('.py')]
-    elif f.endswith('.py'):
-        files.append(p)
+for dp, dirs, fns in os.walk(sd):
+    dirs[:] = sorted(x for x in dirs if x != '__pycache__')
+    for fn in sorted(fns):
+        if not fn.endswith(('.py', '.json', '.png', '.jpg', '.jpeg', '.webp')):
+            continue
+        files.append(os.path.join(dp, fn))
 h = hashlib.md5()
 for f in files:
-    h.update(os.path.basename(f).encode('utf-8'))
+    h.update(os.path.relpath(f, os.path.join(root, 'tools')).replace(os.sep, '/').encode('utf-8'))
     h.update(open(f, 'rb').read())
 print(h.hexdigest())
 PY
 )
-DATA_COUNT=$(find "$PROJ/app/src/main/assets/data" -mindepth 2 -maxdepth 2 -name 'subject.json' 2>/dev/null | wc -l)
+DATA_COUNT=$(find "$PROJ/build/generated/data" -mindepth 2 -maxdepth 2 -name 'subject.json' 2>/dev/null | wc -l)
 if [ -f "$DATA_STAMP" ] && [ "$(cat "$DATA_STAMP")" = "$DATA_SIG" ] && [ "$DATA_COUNT" -ge 9 ]; then
     echo "   数据源没变，跳过生成（约省 75 秒）"
 else

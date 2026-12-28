@@ -14,13 +14,14 @@
 """
 import collections
 import datetime
-import importlib.util
 import json
 import os
 import random
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import content_store as CS
 KEYS = ['chinese', 'math', 'english', 'physics', 'chem', 'bio', 'politics', 'history', 'geography']
 SUBJ = dict(zip(KEYS, ['语文', '数学', '英语', '物理', '化学', '生物', '政治', '历史', '地理']))
 SKIP_PATH = ('2.4 必背 60 篇', '优美语段')
@@ -28,19 +29,11 @@ REC = os.path.join(ROOT, 'local', '抽取记录.json')
 OUT_DIR = os.path.join(ROOT, 'build', '_review')
 
 
-def load(key):
-    path = os.path.join(ROOT, 'tools', 'subjects', key + '.py')
-    spec = importlib.util.spec_from_file_location(key, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def collect():
     out = []
     for k in KEYS:
-        mod = load(k)
-        name = getattr(mod, 'NAME', k)
+        name, _feats = CS.load_meta(k)
+        tree = CS.load_tree(k)
 
         def walk(nodes, path):
             for n in nodes:
@@ -56,7 +49,7 @@ def collect():
                                 'path': ' › '.join(p[1:]),
                                 'title': n.get('name', ''),
                                 'body': n.get('body') or ''})
-        walk(mod.TREE, [name])
+        walk(tree, [name])
     return out
 
 

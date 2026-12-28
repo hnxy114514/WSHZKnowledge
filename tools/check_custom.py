@@ -499,7 +499,7 @@ def check_zip(zip_path):
         # 与仓库当前官方底包对照（如果存在）
         if isinstance(meta, dict) and kind == "extension" and isinstance(meta.get("extends"), str):
             base = meta["extends"]
-            base_nodes_path = os.path.join(ROOT, "app", "src", "main", "assets", "data", base, "knowledge", "nodes.json")
+            base_nodes_path = os.path.join(ROOT, "build", "generated", "data", base, "knowledge", "nodes.json")
             if os.path.isfile(base_nodes_path):
                 try:
                     base_nodes = json.load(open(base_nodes_path, encoding="utf-8"))
@@ -522,7 +522,7 @@ def check_zip(zip_path):
                         nid = nd.get("id", "")
                         if isinstance(nid, str) and nid and not nid.startswith("u-") and stable_key(nid) not in base_ids:
                             errors.append("覆盖目标不存在：底包 %s 里没有节点 %s" % (base, nid))
-                    base_formula_path = os.path.join(ROOT, "app", "src", "main", "assets", "data", base, "modules", "formulas.json")
+                    base_formula_path = os.path.join(ROOT, "build", "generated", "data", base, "modules", "formulas.json")
                     if formulas is not None and os.path.isfile(base_formula_path):
                         try:
                             bf = json.load(open(base_formula_path, encoding="utf-8"))

@@ -109,15 +109,16 @@ final class WordSyncController {
         a.lastAutoSyncAt = now;
 
         final String session = buildSessionJson();
-        new Thread(new Runnable() {
+        a.runBg("autosynchome", new Runnable() {
             public void run() {
                 String err = WordCloud.sync(a, a.dictDir(), session);
+                if (err != null) a.noteFailure("word-sync", "pull", new Exception(err));
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
                 if (err != null) {
-                    if (pulledBooks > 0) a.runOnUiThread(new Runnable() {
+                    if (pulledBooks > 0) a.postUi(new Runnable() {
                         public void run() {
                             a.reloadCurBookProgress();
                             a.wordIdxReady = false;
@@ -127,7 +128,7 @@ final class WordSyncController {
                     return;
                 }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         a.reloadCurBookProgress();
                         if (pulled != null) applySession(pulled);
@@ -140,7 +141,7 @@ final class WordSyncController {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     void autoSyncResume() {
@@ -150,15 +151,16 @@ final class WordSyncController {
         a.lastResumeSyncAt = now;
         final String session = buildSessionJson();
         final int atScreen = a.screen;
-        new Thread(new Runnable() {
+        a.runBg("autosyncresume", new Runnable() {
             public void run() {
                 String err = WordCloud.sync(a, a.dictDir(), session);
+                if (err != null) a.noteFailure("word-sync", "pull", new Exception(err));
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
                 if (err != null) {
-                    if (pulledBooks > 0) a.runOnUiThread(new Runnable() {
+                    if (pulledBooks > 0) a.postUi(new Runnable() {
                         public void run() {
                             if (!a.alive()) return;
                             a.reloadCurBookProgress();
@@ -169,7 +171,7 @@ final class WordSyncController {
                     return;
                 }
                 if (pulled == null && pulledBooks == 0 && !pulledToday && !pulledRhythm) return;
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         if (!a.alive()) return;
                         a.reloadCurBookProgress();
@@ -183,7 +185,7 @@ final class WordSyncController {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     void autoPush() {
@@ -192,15 +194,16 @@ final class WordSyncController {
         if (now - a.lastPushAt < 8000) return;    // 来回切页、进出前后台别重复打网络
         a.lastPushAt = now;
         final String session = buildSessionJson();
-        new Thread(new Runnable() {
+        a.runBg("autopush", new Runnable() {
             public void run() {
                 String err = WordCloud.push(a, a.dictDir(), session);
+                if (err != null) a.noteFailure("word-sync", "push", new Exception(err));
                 if (err != null) {
                     // 推失败（网络/坚果云 5xx）：下一轮自动同步立刻重试，别被 8 秒节流吞掉
                     a.lastPushAt = 0;
                 }
             }
-        }).start();
+        });
     }
 
     /**
@@ -217,10 +220,11 @@ final class WordSyncController {
         }
         a.lastPushAt = now;
         final String session = buildSessionJson();
-        new Thread(new Runnable() {
+        a.runBg("autopushfromstudy", new Runnable() {
             public void run() {
                 final String err = WordCloud.push(a, a.dictDir(), session);
-                a.runOnUiThread(new Runnable() {
+                if (err != null) a.noteFailure("word-sync", "push", new Exception(err));
+                a.postUi(new Runnable() {
                     public void run() {
                         if (!a.alive()) return;
                         if (err == null) {
@@ -232,7 +236,7 @@ final class WordSyncController {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     // ---------------- 小工具 ----------------

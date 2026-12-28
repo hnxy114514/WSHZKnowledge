@@ -14,7 +14,7 @@ import equations as equation_mod
 import ptable as ptable_mod
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # tools/check_data.py -> 仓库根
-DATA = os.path.join(ROOT, "app", "src", "main", "assets", "data")
+DATA = os.path.join(ROOT, "build", "generated", "data")
 ASSETS = os.path.join(ROOT, "app", "src", "main", "assets")
 
 SUBJ_CODE = {"chinese":"CH","math":"MA","english":"EN","physics":"PH","chem":"CM",
@@ -87,7 +87,7 @@ def stable_id(nid):
 
 
 def check_image_ref(where, p, subj, kind):
-    """图片引用写相对 knowledge/ 或 examples/ 的 img/...；实际在 data/<subj>/<kind>/img/ 下。"""
+    """图片引用写相对 knowledge/ 或 examples/ 的 img/...；实际在 build/generated/data/<subj>/<kind>/img/ 下。"""
     if not isinstance(p, str) or not p.strip():
         add('配图路径为空', where)
         return
@@ -101,11 +101,11 @@ def check_image_ref(where, p, subj, kind):
     if os.path.splitext(p)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
         add('配图格式不支持', '%s：%s' % (where, p))
         return
-    fp = os.path.join(ASSETS, 'data', subj, kind, p.replace('/', os.sep))
+    fp = os.path.join(DATA, subj, kind, p.replace('/', os.sep))
     if not os.path.isfile(fp):
         add('引用的配图文件不存在', '%s：%s' % (where, p))
         return
-    image_refs.add('data/%s/%s/%s' % (subj, kind, p))
+    image_refs.add('%s/%s/%s' % (subj, kind, p))
 
 
 GROUP_RE = re.compile(r'^[A-Z]{2}(-\d+)+$')
@@ -233,7 +233,7 @@ def walk(nodes, subj, path):
 
 
 if not order_list:
-    add('科目清单为空', 'assets/data/order.json 里没有 order')
+    add('科目清单为空', 'build/generated/data/order.json 里没有 order（先跑 build_authored.py）')
 for oe in order_list:
     subj = (oe or {}).get('s', '')
     if not subj:
@@ -368,12 +368,12 @@ old_img_root = os.path.join(ASSETS, 'img')
 if os.path.exists(old_img_root):
     add('旧的顶层 assets/img 目录还在', old_img_root)
 orphans = []
-data_root = os.path.join(ASSETS, 'data')
+data_root = DATA
 for dp, _dirs, fns in os.walk(data_root):
     for fn in fns:
         if os.path.splitext(fn)[1].lower() not in ('.png', '.jpg', '.jpeg', '.webp'):
             continue
-        rel = os.path.relpath(os.path.join(dp, fn), ASSETS).replace(os.sep, '/')
+        rel = os.path.relpath(os.path.join(dp, fn), DATA).replace(os.sep, '/')
         if rel not in image_refs:
             orphans.append(rel)
 if orphans:

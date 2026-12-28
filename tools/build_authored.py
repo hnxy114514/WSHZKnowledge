@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""把 tools/subjects/<科目>.py 的递归节点树合成为 App 用的分科数据
-（assets/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json + modules/）。
+"""把统一内容源 tools/subjects/<key>/tree.json 的递归节点树合成为分科数据（W5）
+（build/generated/data/<s>/subject.json + knowledge/nodes.json + examples/examples.json + modules/ + img/）。
+assets/data 只保留 catalog.json / order.json；tree.py 是生成的兼容副本。
 源文件只写内容：分组节点 = name + children，叶子 = name + body；层级可以任意深。
 编号 / 日期 / 星级由本脚本按层级路径自动生成，源文件不写。"""
-import json, os, importlib.util, sys, re, difflib, hashlib
+import json, os, importlib.util, sys, re, difflib, hashlib, shutil
 from datetime import date
 from collections import Counter
 
@@ -15,6 +16,7 @@ import latex_migrate as LM
 import formulas as FM
 import equations as EQ
 import ptable as PT
+import content_store as CS
 
 # ---------- LaTeX 标准化（数据层，UI 只负责渲染，二者解耦） ----------
 SUP_MAP = {'⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
@@ -148,37 +150,26 @@ def to_subject(key, data):
 
 
 def load_subject(key):
-    """读取科目源：优先 tools/subjects/<key>/ 包（__init__ / tree.py / formulas.py），
-    回退旧的单文件 tools/subjects/<key>.py。"""
+    """读取科目源：唯一内容源是 tools/subjects/<key>/tree.json（W5），
+    NAME/FEATURES 在 __init__.py，公式/方程式/周期表仍是同目录的 Python 数据模块。"""
     pkg = os.path.join(TOOLS, "subjects", key)
-    if os.path.isdir(pkg):
-        init = load_module("subjects/" + key + "/__init__.py")
-        tree_mod = load_module("subjects/" + key + "/tree.py")
-        name = getattr(init, "NAME", key)
-        tree = getattr(tree_mod, "TREE", [])
-        feats = list(getattr(init, "FEATURES", []))
-        fp = os.path.join(pkg, "formulas.py")
-        formulas = None
-        if os.path.isfile(fp):
-            formulas = getattr(load_module("subjects/" + key + "/formulas.py"), "FORMULAS", None)
-        ep = os.path.join(pkg, "equations.py")
-        equations = None
-        if os.path.isfile(ep):
-            equations = getattr(load_module("subjects/" + key + "/equations.py"), "EQUATIONS", None)
-        pp = os.path.join(pkg, "ptable.py")
-        ptable = None
-        if os.path.isfile(pp):
-            ptable = getattr(load_module("subjects/" + key + "/ptable.py"), "PTABLE", None)
-        return {"name": name, "nodes": tree, "features": feats, "formulas": formulas,
-                "equations": equations, "ptable": ptable}
-    mod = load_module("subjects/" + key + ".py")
-    name = getattr(mod, "NAME", key)
-    tree = getattr(mod, "TREE", [])
-    feats = list(getattr(mod, "FEATURES", []))
-    return {"name": name, "nodes": tree, "features": feats,
-            "formulas": getattr(mod, "FORMULAS", None),
-            "equations": getattr(mod, "EQUATIONS", None),
-            "ptable": getattr(mod, "PTABLE", None)}
+    name, feats = CS.load_meta(key)
+    tree = CS.load_tree(key)
+    feats = list(feats)
+    fp = os.path.join(pkg, "formulas.py")
+    formulas = None
+    if os.path.isfile(fp):
+        formulas = getattr(load_module("subjects/" + key + "/formulas.py"), "FORMULAS", None)
+    ep = os.path.join(pkg, "equations.py")
+    equations = None
+    if os.path.isfile(ep):
+        equations = getattr(load_module("subjects/" + key + "/equations.py"), "EQUATIONS", None)
+    pp = os.path.join(pkg, "ptable.py")
+    ptable = None
+    if os.path.isfile(pp):
+        ptable = getattr(load_module("subjects/" + key + "/ptable.py"), "PTABLE", None)
+    return {"name": name, "nodes": tree, "features": feats, "formulas": formulas,
+            "equations": equations, "ptable": ptable}
 
 
 subjects = []
@@ -1264,11 +1255,29 @@ def subject_content_digest(sdir):
             h.update(b"\0")
     return h.hexdigest()
 
-# 分科输出：每科一个文件夹（subject.json + knowledge/nodes.json + examples/examples.json + modules/）+ order.json 索引
-data_dir = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data")
-data_dir = os.path.abspath(data_dir)
-if not os.path.isdir(data_dir):
-    os.makedirs(data_dir)
+# 分科输出（W5）：展开的九科数据进生成区 build/generated/data；app/src/main/assets/data 只留
+# catalog.json（云端目录实际打进 APK）与 order.json。内容图片源在 tools/subjects/<key>/assets/，构建时复制进来。
+generated_data_dir = os.path.abspath(os.path.join(TOOLS, "..", "build", "generated", "data"))
+assets_data_dir = os.path.abspath(os.path.join(TOOLS, "..", "app", "src", "main", "assets", "data"))
+data_dir = generated_data_dir
+os.makedirs(data_dir, exist_ok=True)
+os.makedirs(assets_data_dir, exist_ok=True)
+
+
+def sync_source_assets(key, sdir):
+    total = 0
+    for kind in ("knowledge", "examples"):
+        src = os.path.join(TOOLS, "subjects", key, "assets", kind, "img")
+        dst = os.path.join(sdir, kind, "img")
+        if os.path.isdir(dst):
+            shutil.rmtree(dst)
+        if os.path.isdir(src):
+            os.makedirs(os.path.join(sdir, kind), exist_ok=True)
+            shutil.copytree(src, dst)
+            total += sum(1 for fn in os.listdir(dst) if os.path.isfile(os.path.join(dst, fn)))
+    return total
+
+
 subject_meta = {}
 for s in ordered:
     subj = to_output_subject(s)
@@ -1279,6 +1288,7 @@ for s in ordered:
     kdir = os.path.join(sdir, "knowledge")
     edir = os.path.join(sdir, "examples")
     os.makedirs(kdir, exist_ok=True)
+    sync_source_assets(s["s"], sdir)
     # 不留任何缩进和空格：这是 App 的产物、没人手改，但每多一个空格都要在手表上多解析一会儿。
     # 原来 indent=1 让文件里约 12% 是空白，去掉后体积和解析时间一起降。
     subject_meta[s["s"]] = dict(subj)   # rev/digest 要等 modules 写完后再统一定、写 subject.json
@@ -1296,10 +1306,11 @@ for s in ordered:
     old_fp = os.path.join(data_dir, s["s"] + ".json")
     if os.path.exists(old_fp):
         os.remove(old_fp)            # 旧的「每科一个文件」布局：迁移后清掉
-order_fp = os.path.join(data_dir, "order.json")
-with open(order_fp, "w", encoding="utf-8") as f:
-    json.dump({"v": DATA_VERSION, "order": [{"s": s["s"], "name": s["name"]} for s in ordered]},
-              f, ensure_ascii=False, separators=(",", ":"))
+_order_obj = {"v": DATA_VERSION, "order": [{"s": s["s"], "name": s["name"]} for s in ordered]}
+_order_text = json.dumps(_order_obj, ensure_ascii=False, separators=(",", ":"))
+for order_fp in (os.path.join(data_dir, "order.json"), os.path.join(assets_data_dir, "order.json")):
+    with open(order_fp, "w", encoding="utf-8") as f:
+        f.write(_order_text)
 # 删除旧的合并文件（不再使用）
 old_fp = os.path.join(TOOLS, "..", "app", "src", "main", "assets", "knowledge.json")
 old_fp = os.path.abspath(old_fp)
@@ -1355,7 +1366,7 @@ print("科目版本:", " ".join(rev_parts))
 
 n_group = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if not is_leaf(_n))
 n_item = sum(1 for s in ordered for _n, _p, _d in walk_all(s["nodes"]) if is_leaf(_n))
-print("已生成分科数据 assets/data/<科目>/（subject.json + knowledge/nodes.json + examples/examples.json + modules/）+ order.json")
+print("已生成分科数据 build/generated/data/<科目>/（subject.json + knowledge/nodes.json + examples/examples.json + modules/ + img/）；assets/data 只保留 catalog.json/order.json")
 print("科目:", [s["name"] for s in ordered])
 print("分组数:", n_group, " 叶子数:", n_item)
 print("配图绑定:", img_total, " 分数化节数:", frac_n, " 人工标重点:", hl_total, "未匹配:", hl_miss)

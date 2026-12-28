@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""化学元素周期表（P5）：读 tools/subjects/chem/ptable.py 的 PTABLE，校验，
-输出 assets/data/chem/modules/ptable.json。
+输出 build/generated/data/chem/modules/ptable.json（W5）。
 
 源格式（list，118 条，按原子序数）：
 PTABLE = [
@@ -25,7 +25,7 @@ from latex_spec import audit_text
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
 SUBJECTS_DIR = os.path.join(TOOLS, "subjects")
-DATA_DIR = os.path.join(ROOT, "app", "src", "main", "assets", "data")
+DATA_DIR = os.path.join(ROOT, "build", "generated", "data")
 
 PTABLE_VERSION = 1
 CATEGORIES = ("碱金属", "碱土金属", "过渡金属", "主族金属", "准金属", "非金属", "稀有气体", "镧系", "锕系")
@@ -201,7 +201,7 @@ def main(argv=None):
     for s, n in stats.items():
         if n:
             print('  %-10s %d 条元素' % (s, n))
-    print('周期表：%s -> assets/data/chem/modules/ptable.json' % '；'.join('%s %d 条' % (s, n) for s, n in stats.items() if n))
+    print('周期表：%s -> build/generated/data/chem/modules/ptable.json' % '；'.join('%s %d 条' % (s, n) for s, n in stats.items() if n))
     return 0
 
 

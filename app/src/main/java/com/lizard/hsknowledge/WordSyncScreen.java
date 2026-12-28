@@ -131,14 +131,14 @@ final class WordSyncScreen {
         a.cloudSyncing = true;
         if (!silent) a.progressShow("正在同步…", "连接坚果云", -1);
         final String session = a.buildSessionJson();
-        new Thread(new Runnable() {
+        a.runBg("docloudsync", new Runnable() {
             public void run() {
                 final String err = WordCloud.sync(a, a.dictDir(), session);
                 final String pulled = WordCloud.takePulled();
                 final int pulledBooks = WordCloud.takePulledCount();
                 final boolean pulledToday = WordCloud.takeTodayChanged();
                 final boolean pulledRhythm = WordCloud.takeRhythmChanged();
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         a.cloudSyncing = false;
                         if (!silent) a.progressHide();
@@ -168,16 +168,16 @@ final class WordSyncScreen {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 绑定：先在后台验证账号（建目录），通过才保存。 */
     void doBind(final String email, final String pass, final String folder) {
         a.progressShow("正在连接坚果云…", "验证账号", -1);
-        new Thread(new Runnable() {
+        a.runBg("dobind", new Runnable() {
             public void run() {
                 final String err = WordCloud.bind(a, email, pass, folder);
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         a.progressHide();
                         if (err != null) {
@@ -189,7 +189,7 @@ final class WordSyncScreen {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 绑定对话框：两个输入框 + 一行说明，样式跟更新弹窗一致。 */

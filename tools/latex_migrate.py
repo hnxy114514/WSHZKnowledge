@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
-"""P2-B：把 tools/subjects/*.py 里的 Unicode 数学写法迁成 LaTeX 命令（也可被 build_authored 复用）。
+"""P2-B/W5：把知识点源树（tools/subjects/<key>/tree.json）里的 Unicode 数学写法迁成 LaTeX 命令（也可被 build_authored / content_schema 复用）。
 
 迁移范围（与 check_data.py 的「非规范写法统计」一致）：
   Unicode 希腊字母 → \\alpha …；× ÷ ≤ ≥ ≠ ± ∓ → \\times \\div \\le \\ge \\ne \\pm \\mp；
   裸函数名 sin/cos/... → \\sin \\cos ...
 
-只在字符串字面量里改，保留原来的引号 / 转义格式；Python 源码里写 ``\\alpha``（解析后的值是 ``\\alpha``）。
+直接在解析后的 JSON 对象字符串上迁移，不再按 Python 源码行/字面量改；源文件写 ``\\alpha``（JSON 里是双反斜杠）。
 命令后面紧跟字母或汉字时插一个空组 ``{}`` 当分隔符（如 ``\\Delta{}x``），渲染器会吃掉空组，
 避免把后面的字并进命令名（本项目的 LaTeX 解析把汉字也当字母）。
 
 用法：python tools/latex_migrate.py            # 只预览统计，不写文件
-      python tools/latex_migrate.py --apply    # 写回 tools/subjects/*.py
+      python tools/latex_migrate.py --apply    # 写回 tree.json 并重新生成 tree.py
 """
 import argparse
 import ast
@@ -238,94 +238,47 @@ def _abs_pos(starts, pos):
     return starts[row - 1] + col
 
 
-def migrate_source(src, path):
-    """把一份 Python 源码里的目标字符串迁掉；返回 (新源码, 计数 Counter, 改动字符串个数)。"""
-    toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
-    ls = _line_starts(src)
-    edits = []
-    counts = collections.Counter()
-    changed_tokens = 0
-    for t in toks:
-        if t.type != tokenize.STRING:
-            continue
-        raw = t.string
-        m = re.match(r"([A-Za-z]*)('''|\"\"\"|'|\")", raw)
-        if not m:
-            continue
-        prefix, quote = m.group(1), m.group(2)
-        start, end = _abs_pos(ls, t.start), _abs_pos(ls, t.end)
-        if src[start:end] != raw:
-            raise SystemExit("%s:%d 源码切片对不上（换行符 / 编码？）" % (path, t.start[0]))
-        val = ast.literal_eval(raw)
-        if not isinstance(val, str):
-            continue
-        new_val, events = _scan(val)
-        if new_val == val:
-            continue                      # 没命中，原样不动
-        if prefix != "":
-            raise SystemExit("%s:%d 带前缀的字符串（%r）里有需要迁移的内容，先人工处理" % (path, t.start[0], prefix))
-        body = raw[len(quote):-len(quote)]
-        dec, starts = decode_with_map(body)
-        if dec != val:
-            raise SystemExit("%s:%d 字面量解码校验失败（转义种类未覆盖）" % (path, t.start[0]))
-        b_edits = []
-        for a, b, kind, name, brace in events:
-            ss = starts[a]
-            se = starts[b - 1] + 1
-            if body[ss:se] != val[a:b]:
-                raise SystemExit("%s:%d 目标片段来自转义序列，无法安全替换：%r" % (path, t.start[0], val[a:b]))
-            repl = "\\\\" + name + ("{}" if brace else "")
-            b_edits.append((ss, se, repl))
-            counts[kind] += 1
-        # 事件按顺序且不重叠；从后往前改（保持前面的下标不变）
-        for ss, se, repl in reversed(b_edits):
-            body = body[:ss] + repl + body[se:]
-        new_raw = quote + body + quote
-        if ast.literal_eval(new_raw) != new_val:
-            raise SystemExit("%s:%d 迁移后字面量校验失败" % (path, t.start[0]))
-        edits.append((start, end, new_raw))
-        changed_tokens += 1
-    new_src = src
-    for start, end, rep in reversed(edits):
-        new_src = new_src[:start] + rep + new_src[end:]
-    if edits:
-        try:
-            compile(new_src, path, "exec")
-        except SyntaxError as e:
-            raise SystemExit("%s 迁移后语法错误：%s" % (path, e))
-    return new_src, counts, changed_tokens
+def migrate_obj(obj, counts, changed):
+    """递归迁移一个 JSON 对象里的所有字符串；counts 按 greek/op/func 计数，changed[0] 记改动字符串数。"""
+    if isinstance(obj, str):
+        new, events = _scan(obj)
+        if new != obj:
+            for _i, _j, kind, _name, _brace in events:
+                counts[kind] += 1
+            changed[0] += 1
+        return new
+    if isinstance(obj, list):
+        return [migrate_obj(x, counts, changed) for x in obj]
+    if isinstance(obj, dict):
+        return {k: migrate_obj(v, counts, changed) for k, v in obj.items()}
+    return obj
 
 
 def main():
-    ap = argparse.ArgumentParser(description="把知识点源文件里的 Unicode 数学写法迁成 LaTeX 命令（P2-B）")
-    ap.add_argument("--apply", action="store_true", help="写回文件；不加只预览统计")
+    ap = argparse.ArgumentParser(description="把知识点源树（tree.json）里的 Unicode 数学写法迁成 LaTeX 命令（P2-B）")
+    ap.add_argument("--apply", action="store_true", help="写回 tree.json 并重新生成 tree.py；不加只预览统计")
     args = ap.parse_args()
-    files = []          # (显示名, 绝对路径)
-    for name in sorted(os.listdir(SUBJ_DIR)):
-        p = os.path.join(SUBJ_DIR, name)
-        if os.path.isdir(p):
-            for sub in sorted(os.listdir(p)):
-                if sub.endswith(".py"):
-                    files.append((name + "/" + sub, os.path.join(p, sub)))
-        elif name.endswith(".py"):
-            files.append((name, p))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import content_store as CS
     total = collections.Counter()
-    total_tokens = 0
+    total_strings = 0
     changed_files = 0
-    for fn, path in files:
-        src = io.open(path, encoding="utf-8", newline="").read()
-        new_src, counts, ntok = migrate_source(src, path)
-        if ntok:
+    for key in CS.SUBJECT_KEYS:
+        nodes = CS.load_tree(key, validate=False, check_images=False)
+        counts = collections.Counter()
+        changed = [0]
+        new_nodes = migrate_obj(nodes, counts, changed)
+        if changed[0]:
             changed_files += 1
             total.update(counts)
-            total_tokens += ntok
-            print("%-12s 字符串 %3d 个：希腊字母 %4d，运算符 %3d，裸函数名 %3d" % (
-                fn, ntok, counts["greek"], counts["op"], counts["func"]))
+            total_strings += changed[0]
+            print("%-10s 字符串 %3d 个：希腊字母 %4d，运算符 %3d，裸函数名 %3d" % (
+                key, changed[0], counts["greek"], counts["op"], counts["func"]))
             if args.apply:
-                io.open(path, "w", encoding="utf-8", newline="").write(new_src)
+                CS.save_tree(key, new_nodes)
     print("合计：%d 个文件 %d 个字符串；希腊字母 %d，运算符 %d，裸函数名 %d %s" % (
-        changed_files, total_tokens, total["greek"], total["op"], total["func"],
-        "（已写回）" if args.apply else "（预览，未写文件；加 --apply 写回）"))
+        changed_files, total_strings, total["greek"], total["op"], total["func"],
+        "（已写回 tree.json）" if args.apply else "（预览，未写文件；加 --apply 写回）"))
 
 
 if __name__ == "__main__":

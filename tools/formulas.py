@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""公式汇总（P3）：读 tools/subjects/*.py 的 FORMULAS，校验，输出 assets/data/<s>/modules/formulas.json。
+"""公式汇总（P3）：读 tools/subjects/<s>/formulas.py 的 FORMULAS，校验，输出 build/generated/data/<s>/modules/formulas.json（W5）。
 
 源格式（与输出的 groups 同构）：
 FORMULAS = [
@@ -26,7 +26,7 @@ from latex_spec import audit_text
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
 SUBJECTS_DIR = os.path.join(TOOLS, "subjects")
-DATA_DIR = os.path.join(ROOT, "app", "src", "main", "assets", "data")
+DATA_DIR = os.path.join(ROOT, "build", "generated", "data")
 
 FORMULA_VERSION = 1
 NOTE_MAX = 120
@@ -234,7 +234,7 @@ def main(argv=None):
             print('  %-10s %d 组 / %d 条' % (s, g, i))
             total_g += g
             total_i += i
-    print('公式汇总：%d 科 %d 组 %d 条 -> assets/data/<s>/modules/formulas.json' % (sum(1 for s in stats if stats[s][0]), total_g, total_i))
+    print('公式汇总：%d 科 %d 组 %d 条 -> build/generated/data/<s>/modules/formulas.json' % (sum(1 for s in stats if stats[s][0]), total_g, total_i))
     return 0
 
 

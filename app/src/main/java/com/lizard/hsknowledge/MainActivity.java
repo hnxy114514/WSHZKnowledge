@@ -599,6 +599,8 @@ public class MainActivity extends Activity {
             new java.util.HashMap<String, java.util.List<String>>();
     /** 公式数据版本号：自定义内容重载后 +1，供 FormulaScreen 判断是否要重新读公式。 */
     int formulaDataRevision = 0;
+    /** W7：后台任务追踪与生命周期取消。 */
+    private final TaskTracker taskTracker = new TaskTracker();
     // 公式汇总（科目页顶部入口进入）
     LinearLayout formulaScreen;
     // 化学方程式汇总（化学科目页顶部入口进入，P4）
@@ -932,7 +934,7 @@ public class MainActivity extends Activity {
 
     /** 子线程读数据：assets 里的 JSON 解析不碰任何 View。 */
     private void bootLoad() {
-        new Thread(new Runnable() {
+        runBg("bootload", new Runnable() {
             public void run() {
                 long t0 = System.currentTimeMillis();
                 cleanupOldApk();     // 装完新版本后把遗留的安装包删掉
@@ -945,11 +947,11 @@ public class MainActivity extends Activity {
                 long t3 = System.currentTimeMillis();
                 log("BOOT", "cleanup " + (t1 - t0) + "ms · loadData " + (t2 - t1)
                         + "ms · marks/order/daily " + (t3 - t2) + "ms");
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() { bootFinish(); }
                 });
             }
-        }).start();
+        });
     }
 
     /** 数据就绪：等开屏露一下脸，再进主界面。 */
@@ -1856,7 +1858,7 @@ public class MainActivity extends Activity {
         }
         downloadCancel = false;
         if (!silent) progressShow("正在检查更新…", "连接更新服务器", -1);
-        new Thread(new Runnable() {
+        runBg("checkupdate", new Runnable() {
             public void run() {
                 try {
                     final String local = appVersion();
@@ -1874,7 +1876,7 @@ public class MainActivity extends Activity {
                     }
                     final String url = rel.apkUrl;
                     final String notes = rel.notes;
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             if (!alive()) return;
                             progressHide();
@@ -1882,11 +1884,12 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
+                    noteFailure("app-update", "check", e);
                     progressHide();
                     if (!silent) toast("检查更新失败：" + e.getMessage());
                 }
             }
-        }).start();
+        });
     }
 
     /** 更新说明弹窗：先看这次改了什么，再决定「立即更新」还是「稍后」。 */
@@ -2042,23 +2045,24 @@ public class MainActivity extends Activity {
             return;
         }
         updating = true;
-        new Thread(new Runnable() {
+        runBg("startupdate", new Runnable() {
             public void run() {
                 try {
                     // 从弹窗到点下载之间可能又发了新版，动手前再确认一次，别下到上一个版本
                     String useTag = tag, useUrl = url;
                     progressShow("正在确认最新版本…", "连接更新服务器", -1);
                     final String[] got = new String[2];
-                    Thread probe = new Thread(new Runnable() {
+                    Thread probe = runBgThread("app-update-probe", new Runnable() {
                         public void run() {
                             try {
                                 RelInfo rel = fetchReleaseInfo();
                                 got[0] = rel.tag;
                                 got[1] = rel.apkUrl;
-                            } catch (Exception ignored) { }
+                            } catch (Exception e) {
+                                noteFailure("app-update", "probe", e);
+                            }
                         }
                     });
-                    probe.start();
                     try { probe.join(6000); } catch (Exception ignored) { }
                     if (got[0] != null && got[0].length() > 0 && Semver.compare(got[0], useTag) > 0) {
                         useTag = got[0];
@@ -2075,7 +2079,7 @@ public class MainActivity extends Activity {
                     }
                     prefs.edit().putString("downloaded_tag", tagWithV(useTag)).apply();
                     toast("下载完成，正在打开安装程序…");
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             progressHide();
                             if (!foreground) {
@@ -2092,6 +2096,7 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
+                    noteFailure("app-update", "download", e);
                     progressHide();
                     if (downloadCancel) {
                         downloadCancel = false;
@@ -2103,7 +2108,7 @@ public class MainActivity extends Activity {
                     updating = false;   // 下载这条线走完了，才允许下一次更新
                 }
             }
-        }).start();
+        });
     }
 
     private static class RelInfo {
@@ -2332,7 +2337,7 @@ public class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         if (now - lastReProbe < 60000L) return;
         lastReProbe = now;
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() { if (alive() && !routeProbing) startRouteProbe(false); }
         });
     }
@@ -2357,24 +2362,24 @@ public class MainActivity extends Activity {
         }
         if (routeProbing) return;
         routeProbing = true;
-        new Thread(new Runnable() {
+        runBg("startrouteprobe", new Runnable() {
             public void run() {
                 // 两条通道同时探，别让启动等待翻倍
                 final java.util.concurrent.CountDownLatch done =
                         new java.util.concurrent.CountDownLatch(2);
                 final String[] got = new String[2];
-                new Thread(new Runnable() {
+                runBg("route-api-probe", new Runnable() {
                     public void run() {
                         got[0] = probeBest(apiPrefixes(), PROBE_API);
                         done.countDown();
                     }
-                }).start();
-                new Thread(new Runnable() {
+                });
+                runBg("route-raw-probe", new Runnable() {
                     public void run() {
                         got[1] = probeBest(rawPrefixes(), VERSION_JSON_RAW);
                         done.countDown();
                     }
-                }).start();
+                });
                 try {
                     done.await(8, java.util.concurrent.TimeUnit.SECONDS);
                 } catch (Exception ignored) { }
@@ -2394,7 +2399,7 @@ public class MainActivity extends Activity {
                 }
                 routeProbing = false;
                 final String pick = (api != null) ? api : raw;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         if (!alive()) return;
                         refreshRouteHint();
@@ -2411,7 +2416,7 @@ public class MainActivity extends Activity {
                 if (tuningFirstRun) return;
                 showBubble("已连接服务器 · " + routeName(pick));
             }
-        }).start();
+        });
     }
 
     private String[] apiPrefixes() {
@@ -2437,7 +2442,7 @@ public class MainActivity extends Activity {
                 new java.util.concurrent.CountDownLatch(prefixes.length);
         for (int i = 0; i < prefixes.length; i++) {
             final String pre = prefixes[i];
-            new Thread(new Runnable() {
+            runBg("probebest", new Runnable() {
                 public void run() {
                     long t0 = android.os.SystemClock.uptimeMillis();
                     try {
@@ -2454,7 +2459,7 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) { }
                     left.countDown();
                 }
-            }).start();
+            });
         }
         try {
             left.await(6, java.util.concurrent.TimeUnit.SECONDS);
@@ -2496,7 +2501,7 @@ public class MainActivity extends Activity {
     /** 屏幕下方的小提示：入队后按顺序显示，不再覆盖上一条。 */
     private void showBubble(final String text) {
         if (text == null || text.length() == 0) return;
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (root == null) {
                     // 界面还没建好（极少见）：退回系统提示，别把消息吞掉
@@ -2638,7 +2643,7 @@ public class MainActivity extends Activity {
 
     /** 进度卡片：不挡操作、不拦截点击，随时可见下载状态。 */
     void progressShow(final String title, final String detail, final int percent) {
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (root == null) return;
                 if (progBox == null) buildProgressBox();
@@ -2651,7 +2656,7 @@ public class MainActivity extends Activity {
     }
 
     void progressHide() {
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (progBox != null) progBox.setVisibility(View.GONE);
             }
@@ -2887,6 +2892,69 @@ public class MainActivity extends Activity {
     /** Activity 是否还活着。后台线程回来碰 UI 前先查这个，销毁了就别动。 */
     boolean alive() {
         return !isFinishing() && !isDestroyed();
+    }
+
+    /** W7：后台任务统一入口：命名线程 + 生命周期取消 + 异常带来源记录（异常不会再无声消失）。 */
+    TaskTracker.Token runBg(String tag, final Runnable work) {
+        final TaskTracker.Token token = taskTracker.start(tag);
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (!token.isCancelled()) work.run();
+                } catch (Throwable e) {
+                    noteFailure("bg", token.tag, e);
+                } finally {
+                    taskTracker.finish(token);
+                }
+            }
+        }, "hz-" + tag);
+        token.bindThread(t);
+        t.start();
+        return token;
+    }
+
+    /** W7：需要 Thread 句柄（join）的后台任务也走统一追踪器。 */
+    Thread runBgThread(String tag, final Runnable work) {
+        final TaskTracker.Token token = taskTracker.start(tag);
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (!token.isCancelled()) work.run();
+                } catch (Throwable e) {
+                    noteFailure("bg", token.tag, e);
+                } finally {
+                    taskTracker.finish(token);
+                }
+            }
+        }, "hz-" + tag);
+        token.bindThread(t);
+        t.start();
+        return t;
+    }
+
+    void noteFailure(String module, String context, Throwable e) {
+        taskTracker.recordFailure(module, context, e);
+        log("ERR", TaskTracker.describe(module, context, e));
+    }
+
+    /** W7：统一主线程回调入口：Activity 已销毁就不执行。 */
+    void postUi(final Runnable action) {
+        if (action == null) return;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (alive()) action.run();
+            }
+        });
+    }
+
+    /** W7：带任务令牌的主线程回调：Activity 已销毁或任务已取消就不执行。 */
+    void postUi(final TaskTracker.Token token, final Runnable action) {
+        if (action == null) return;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (alive() && !taskTracker.isCancelled(token)) action.run();
+            }
+        });
     }
 
     // ================= 日志记录（默认关，手动开） =================
@@ -5247,7 +5315,7 @@ public class MainActivity extends Activity {
         renderAiApi();
         final String base = aiApiEndpoint;
         final String key = aiApiSecret;
-        new Thread(new Runnable() {
+        runBg("aiapifetchmodels", new Runnable() {
             public void run() {
                 final ApiRes r = apiCall("GET", "/models", null);
                 final List<String> ids = new ArrayList<String>();
@@ -5264,7 +5332,7 @@ public class MainActivity extends Activity {
                     } catch (Throwable ignored) { }
                 }
                 final boolean keep = base.equals(aiApiEndpoint) && key.equals(aiApiSecret);
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         aiApiBusy = null;
                         if (!alive()) return;
@@ -5283,7 +5351,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private void aiApiTest() {
@@ -5297,7 +5365,7 @@ public class MainActivity extends Activity {
         final String base = aiApiEndpoint;
         final String key = aiApiSecret;
         final String model = aiApiModel;
-        new Thread(new Runnable() {
+        runBg("aiapitest", new Runnable() {
             public void run() {
                 ApiRes r;
                 JSONObject p = new JSONObject();
@@ -5319,7 +5387,7 @@ public class MainActivity extends Activity {
                 }
                 final ApiRes res = r;
                 final boolean keep = base.equals(aiApiEndpoint) && key.equals(aiApiSecret);
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         aiApiBusy = null;
                         if (!alive()) return;
@@ -5333,7 +5401,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private String apiReplyText(String body) {
@@ -6401,10 +6469,10 @@ public class MainActivity extends Activity {
         dailyLoadingKinds.add(kind);
         final long mySeq = dailySeq;
         if (manual && dailyHint != null && kind.equals(dailyKind)) dailyHint.setText("正在从网络取句子…");
-        new Thread(new Runnable() {
+        runBg("refreshdaily", new Runnable() {
             public void run() {
                 final List<String> got = DailySentence.fetch(kind);
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         dailyLoadingKinds.remove(kind);
                         if (mySeq != dailySeq) return;      // 用户已经点了取消或又换了一批，这次结果作废
@@ -6452,7 +6520,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private void markDailyDay(String kind) {
@@ -9234,6 +9302,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         log("APP", "onDestroy");
+        taskTracker.cancelAll();
         bubbleHandler.removeCallbacksAndMessages(null);
         dismissCodeDialog();
         dismissUpdateDialog();
@@ -10039,7 +10108,7 @@ public class MainActivity extends Activity {
 
     /** 取数开关：只在「一个都拿不到」时才用缓存兜底。 */
     private void setThanksHint(final String s) {
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (thanksLoadTxt != null) thanksLoadTxt.setText(s);
             }
@@ -10161,7 +10230,7 @@ public class MainActivity extends Activity {
         fade.setFillAfter(true);
         thanksLoading.startAnimation(fade);
 
-        new Thread(new Runnable() {
+        runBg("loadthanks", new Runnable() {
             public void run() {
                 org.json.JSONArray rawArr = null;
                 // 总时限：一个个源试下去最坏能拖几十秒，到点就收手改用缓存
@@ -10220,7 +10289,7 @@ public class MainActivity extends Activity {
                 final List<Map.Entry<String, Integer>> out = list;
                 final boolean cached = fromCache;
                 final boolean got = fetched;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         thanksLoadingBusy = false;
                         thanksLoading.setVisibility(View.GONE);
@@ -10258,7 +10327,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 一行致谢：圆形头像 + 名次/用户名 + 采纳条数。 */
@@ -10568,7 +10637,7 @@ public class MainActivity extends Activity {
             spin.setVisibility(View.VISIBLE);
             iv.setVisibility(View.INVISIBLE);
         }
-        new Thread(new Runnable() {
+        runBg("loadavatar", new Runnable() {
             public void run() {
                 Bitmap got = null;
                 try {
@@ -10597,7 +10666,7 @@ public class MainActivity extends Activity {
                     // 失败就保留首字母头像，不影响名单显示
                 }
                 final Bitmap result = got;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         if (spin != null) spin.setVisibility(View.GONE);
                         iv.setVisibility(View.VISIBLE);
@@ -10605,7 +10674,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 无需登录的 GitHub 读取（公开仓库）。 */
@@ -10983,13 +11052,14 @@ public class MainActivity extends Activity {
                 final String name = text == null ? "" : text.trim();
                 if (name.length() == 0) { toast("名称不能为空"); return; }
                 if (name.length() > ContentValidator.MAX_PACK_NAME) { toast("名称不能超过 30 个字"); return; }
-                new Thread(new Runnable() {
+                runBg("promptrenamecustompack", new Runnable() {
                     public void run() {
                         try {
                             CustomPacks.renamePack(getFilesDir(), info.uid, name);
                         } catch (Exception e) {
+                            noteFailure("custom-import", "rename", e);
                             final String msg = e.getMessage() == null ? "重命名失败" : e.getMessage();
-                            runOnUiThread(new Runnable() { public void run() { toast(msg); } });
+                            postUi(new Runnable() { public void run() { toast(msg); } });
                             return;
                         }
                         showPageLoadingAndWait("正在更新内容包…");
@@ -10997,9 +11067,9 @@ public class MainActivity extends Activity {
                         try {
                             loadData();
                             loadMarks();
-                        } catch (Exception e) { err = e; }
+                        } catch (Exception e) { noteFailure("custom-import", "rename-reload", e); err = e; }
                         final Exception fe = err;
-                        runOnUiThread(new Runnable() {
+                        postUi(new Runnable() {
                             public void run() {
                                 if (fe != null) {
                                     hidePageLoading();
@@ -11014,7 +11084,7 @@ public class MainActivity extends Activity {
                             }
                         });
                     }
-                }).start();
+                });
             }
         });
     }
@@ -11031,7 +11101,7 @@ public class MainActivity extends Activity {
                             if (order.remove(info.uid)) prefs.edit().putString(PREF_CUSTOM_ORDER, TextUtils.join(",", order)).apply();
                             java.util.List<String> dis = prefList(PREF_CUSTOM_DISABLED);
                             if (dis.remove(info.uid)) prefs.edit().putString(PREF_CUSTOM_DISABLED, TextUtils.join(",", dis)).apply();
-                        } catch (Exception ignored) { }
+                        } catch (Exception e) { noteFailure("custom-import", "delete", e); }
                         reloadCustomPacksAndRebuild("已删除：" + nm);
                     }
                 });
@@ -11059,7 +11129,7 @@ public class MainActivity extends Activity {
     }
 
     private void importCustomPack(final Uri uri) {
-        new Thread(new Runnable() {
+        runBg("importcustompack", new Runnable() {
             public void run() {
                 File tmpZip = null;
                 try {
@@ -11101,6 +11171,7 @@ public class MainActivity extends Activity {
                         showImportErrors(res.errors);
                     }
                 } catch (Exception e) {
+                    noteFailure("custom-import", "zip", e);
                     java.util.List<String> errs = new java.util.ArrayList<String>();
                     errs.add(e.getMessage() == null ? String.valueOf(e) : e.getMessage());
                     showImportErrors(errs);
@@ -11108,12 +11179,12 @@ public class MainActivity extends Activity {
                     if (tmpZip != null) tmpZip.delete();
                 }
             }
-        }).start();
+        });
     }
 
     private void showImportErrors(final java.util.List<String> errors) {
         for (String e : errors) log("CUSTOM", "导入失败：" + e);
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 StringBuilder sb = new StringBuilder();
                 int shown = 0;
@@ -11131,16 +11202,16 @@ public class MainActivity extends Activity {
 
     /** 后台重读知识库与自定义包，完成后重建当前「我的内容」页。 */
     private void reloadCustomPacksAndRebuild(final String toastMsg) {
-        new Thread(new Runnable() {
+        runBg("reloadcustompacksandrebuild", new Runnable() {
             public void run() {
                 showPageLoadingAndWait("正在更新内容包…");
                 Exception err = null;
                 try {
                     loadData();
                     loadMarks();
-                } catch (Exception e) { err = e; }
+                } catch (Exception e) { noteFailure("custom-import", "reload", e); err = e; }
                 final Exception fe = err;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         if (fe != null) {
                             hidePageLoading();
@@ -11155,7 +11226,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     // ================= 单词：词书 / 索引 / 进度 =================
@@ -11282,7 +11353,7 @@ public class MainActivity extends Activity {
             toast("离线模式，发音需要联网");
             return;
         }
-        new Thread(new Runnable() {
+        runBg("speakword", new Runnable() {
             public void run() {
                 try {
                     String q;
@@ -11292,19 +11363,19 @@ public class MainActivity extends Activity {
                             + "&type=" + type, f, 600);
                     trimCache(voiceDir(), 5 * 1024 * 1024);
                     final File target = f;
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             target.setLastModified(System.currentTimeMillis());   // 当最近使用时间
                             playVoice(target);
                         }
                     });
                 } catch (Throwable e) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() { toast("发音加载失败，检查网络"); }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     /** 小文件下载（发音 10 KB、助记图 45 KB），不参与词书下载进度。 */
@@ -11355,7 +11426,7 @@ public class MainActivity extends Activity {
             if (prefetching.contains(key)) return;
             prefetching.add(key);
         }
-        new Thread(new Runnable() {
+        runBg("prefetchwordassets", new Runnable() {
             public void run() {
                 try {
                     if (wantVoice) {
@@ -11375,7 +11446,7 @@ public class MainActivity extends Activity {
                     synchronized (prefetching) { prefetching.remove(key); }
                 }
             }
-        }).start();
+        });
     }
 
     private void playVoice(File f) {
@@ -11536,14 +11607,14 @@ public class MainActivity extends Activity {
         }
         if (!online()) return;      // 离线就不占位了，留个空框更难看
 
-        new Thread(new Runnable() {
+        runBg("addwordpicture", new Runnable() {
             public void run() {
                 try {
                     downloadSmall(url, cache, 1);
                     trimCache(picDir(), 20 * 1024 * 1024);
                     final Bitmap bm = decodeScaled(cache, maxW);
                     if (bm == null) throw new Exception("解码失败");
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             cache.setLastModified(System.currentTimeMillis());
                             wPicBm = bm;
@@ -11555,7 +11626,7 @@ public class MainActivity extends Activity {
                 } catch (Throwable e) {
                     // 下回来的是坏文件（镜像回 HTML / 断流）：删掉缓存，下次还能重下
                     try { cache.delete(); } catch (Throwable ignored) { }
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             // 失败了就连占位块一起撤掉，别留一个灰框
                             try { wCardBox.removeView(iv); } catch (Throwable ignored) { }
@@ -11563,7 +11634,7 @@ public class MainActivity extends Activity {
                     });
                 }
             }
-        }).start();
+        });
     }
 
 
@@ -11634,13 +11705,13 @@ public class MainActivity extends Activity {
         }
         if (items.isEmpty()) return;
         final Context ctx = this;
-        new Thread(new Runnable() {
+        runBg("cleanupseededwords", new Runnable() {
             public void run() {
                 boolean ok = WordCloud.stageCleanup(ctx, dictDir(), items);
                 if (!ok) return;   // 失败就留着记录，下次启动重试
                 for (String key : done) prefs.edit().remove(key).apply();
             }
-        }).start();
+        });
     }
 
     boolean bookDownloaded(WordBook b) {
@@ -11655,7 +11726,7 @@ public class MainActivity extends Activity {
         dlStage = "下载中";
         downloadPct = 0;
         renderWordSettings();
-        new Thread(new Runnable() {
+        runBg("downloadwordbook", new Runnable() {
             public void run() {
                 File zip = new File(dictDir(), b.id + ".zip.part");
                 Exception err = null;
@@ -11688,7 +11759,7 @@ public class MainActivity extends Activity {
                     zip.delete();
                 }
                 final Exception fe = err;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         downloadingBook = null;
                         if (fe != null) {
@@ -11708,7 +11779,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     WordBook downloadingBook;
@@ -11730,7 +11801,7 @@ public class MainActivity extends Activity {
     private void showDlProgress(final String stage, final int pct) {
         dlStage = stage;
         downloadPct = pct;
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (dlActView != null) dlActView.setText(dlLabel());
                 else renderWordSettings();
@@ -11954,9 +12025,9 @@ public class MainActivity extends Activity {
             if (!exists) arr.put(idx);
             prefs.edit().putString(key, all.toString()).apply();
             final JSONObject payload = all;
-            new Thread(new Runnable() {
+            runBg("submitvocabcleanup", new Runnable() {
                 public void run() { WordCloud.flushCleanup(MainActivity.this, dictDir(), payload); }
-            }).start();
+            });
         } catch (Throwable ignored) {
         }
     }
@@ -12023,9 +12094,9 @@ public class MainActivity extends Activity {
 
     /** 一轮背完后清掉云端会话（后台，失败静默）。刷词轮不调。 */
     void clearCloudSession() {
-        new Thread(new Runnable() {
+        runBg("clearcloudsession", new Runnable() {
             public void run() { WordCloud.clearSession(MainActivity.this); }
-        }).start();
+        });
     }
 
     private void autoSyncResume() {
@@ -13028,13 +13099,13 @@ public class MainActivity extends Activity {
         if (now - subjectCatalogCheckedAt < 120000L) return;
         subjectCatalogCheckedAt = now;
         subjectCatalogRefreshing = true;
-        new Thread(new Runnable() {
+        runBg("mayberefreshsubjectcatalog", new Runnable() {
             public void run() {
                 try {
                     List<SubjectStore.Entry> got = fetchSubjectCatalogFromNet();
                     if (got != null) {
                         final List<SubjectStore.Entry> fgot = got;
-                        runOnUiThread(new Runnable() {
+                        postUi(new Runnable() {
                             public void run() {
                                 subjectCatalog.clear();
                                 subjectCatalog.addAll(fgot);
@@ -13046,7 +13117,7 @@ public class MainActivity extends Activity {
                     subjectCatalogRefreshing = false;
                 }
             }
-        }).start();
+        });
     }
 
     /** 后台线程：拉远端 subject_packs.json，成功就写 filesDir 缓存（下次启动/离线可用），失败返回 null。 */
@@ -13083,11 +13154,11 @@ public class MainActivity extends Activity {
         }
         if (!hasInstalled) return;
         subjectOpenCheckRunning = true;
-        new Thread(new Runnable() {
+        runBg("checksubjectupdatesonopen", new Runnable() {
             public void run() {
                 List<SubjectStore.Entry> got = fetchSubjectCatalogFromNet();
                 final List<SubjectStore.Entry> fgot = got;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         subjectOpenCheckRunning = false;
                         if (fgot == null) return;
@@ -13098,7 +13169,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 已确认有更高的 rev：自动模式直接开下载；提醒模式弹窗（每次启动最多一次）。 */
@@ -13150,7 +13221,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSubjectDlProgress(final String key, final String stage, final int pct) {
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (!subjectBatch.setProgress(key, stage, pct)) return;
                 TextView view = subjectDlViews.get(key);
@@ -13214,7 +13285,7 @@ public class MainActivity extends Activity {
             finishSubjectDownloadOnUi(key, new Exception("找不到科目信息"));
             return;
         }
-        new Thread(new Runnable() {
+        runBg("startsubjectdownloadworker", new Runnable() {
             public void run() {
                 Exception err = null;
                 File zip = new File(SubjectStore.downloadsRoot(MainActivity.this), ".dl_" + key + ".zip");
@@ -13246,17 +13317,18 @@ public class MainActivity extends Activity {
                             });
                     zip.delete();
                 } catch (Exception ex) {
+                    noteFailure("subject-download", key, ex);
                     err = ex;
                     zip.delete();
                 }
                 final Exception fe = err;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         finishSubjectDownloadOnUi(key, fe);
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private void finishSubjectDownloadOnUi(final String key, final Exception fe) {
@@ -13293,7 +13365,7 @@ public class MainActivity extends Activity {
         subjectReloadRunning = true;
         subjectReloadError = "";
         showPageLoading("正在载入更新的科目…");
-        new Thread(new Runnable() {
+        runBg("startsubjectdatareload", new Runnable() {
             public void run() {
                 Exception err = null;
                 try {
@@ -13304,9 +13376,9 @@ public class MainActivity extends Activity {
                         loadMarks();
                     }
                     if (loadError != null) throw new Exception(loadError);
-                } catch (Exception ex) { err = ex; }
+                } catch (Exception ex) { noteFailure("subject-download", "reload", ex); err = ex; }
                 final Exception fe = err;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         subjectReloadRunning = false;
                         if (fe != null) {
@@ -13336,7 +13408,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 在 loadData 前抓阅读页快照：loadData 会把 Subject/Node 全换成新对象，旧引用不能再用来恢复。 */
@@ -13494,7 +13566,7 @@ public class MainActivity extends Activity {
                 "会删除本机的已下载科目文件，腾出空间。收藏和最近浏览会保留，重新下载后可恢复。",
                 "删除", 0xFFFF8A80, new Runnable() {
                     public void run() {
-                        new Thread(new Runnable() {
+                        runBg("confirmdeletesubject", new Runnable() {
                             public void run() {
                                 Exception err = null;
                                 try {
@@ -13506,7 +13578,7 @@ public class MainActivity extends Activity {
                                     loadMarks();
                                 } catch (Exception ex) { err = ex; }
                                 final Exception fe = err;
-                                runOnUiThread(new Runnable() {
+                                postUi(new Runnable() {
                                     public void run() {
                                         if (fe != null) {
                                             hidePageLoading();
@@ -13524,7 +13596,7 @@ public class MainActivity extends Activity {
                                     }
                                 });
                             }
-                        }).start();
+                        });
                     }
                 });
     }
@@ -13715,7 +13787,7 @@ public class MainActivity extends Activity {
             return;
         }
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 showPageLoading(text);
                 latch.countDown();
@@ -14525,7 +14597,7 @@ public class MainActivity extends Activity {
 
     /** 登录流程结束后的 UI 收尾；后台线程调用安全。 */
     private void afterLoginEnds() {
-        runOnUiThread(new Runnable() {
+        postUi(new Runnable() {
             public void run() {
                 if (!alive()) return;
                 dismissCodeDialog();
@@ -14582,7 +14654,7 @@ public class MainActivity extends Activity {
         fbCode = null;
         fbCodeUrl = null;
         updateFeedbackUi();
-        new Thread(new Runnable() {
+        runBg("dostartdevicelogin", new Runnable() {
             public void run() {
                 try {
                     String body = "client_id=" + GH_CLIENT_ID + "&scope=public_repo";
@@ -14598,7 +14670,7 @@ public class MainActivity extends Activity {
                     fbCode = code;
                     fbCodeUrl = (complete.length() > 0) ? complete
                             : "https://github.com/login/device?user_code=" + code;
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             if (!alive()) return;
                             copyToClipboard(code);
@@ -14613,7 +14685,7 @@ public class MainActivity extends Activity {
                     toast("登录失败：" + netErr(e));
                 }
             }
-        }).start();
+        });
     }
 
     private void pollDeviceToken(String device, int interval) {
@@ -14654,7 +14726,7 @@ public class MainActivity extends Activity {
     }
 
     private void fetchGitHubLogin() {
-        new Thread(new Runnable() {
+        runBg("fetchgithublogin", new Runnable() {
             public void run() {
                 String login = null;
                 try {
@@ -14670,7 +14742,7 @@ public class MainActivity extends Activity {
                 afterLoginEnds();
                 toast(login == null ? "已登录 GitHub" : "已登录 @" + login);
             }
-        }).start();
+        });
     }
 
     /**
@@ -14703,7 +14775,7 @@ public class MainActivity extends Activity {
         }
         fbSubmitBtn.setText("提交中…");
         fbSubmitBtn.setEnabled(false);
-        new Thread(new Runnable() {
+        runBg("submitfeedback", new Runnable() {
             public void run() {
                 try {
                     JSONObject payload = new JSONObject();
@@ -14726,7 +14798,7 @@ public class MainActivity extends Activity {
                             "application/json", ghToken));
                     final int num = o.optInt("number", 0);
                     final String msg = o.optString("message", "");
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             if (!alive()) return;
                             fbSubmitBtn.setEnabled(true);
@@ -14745,7 +14817,7 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             fbSubmitBtn.setEnabled(true);
                             fbSubmitBtn.setText("提交反馈");
@@ -14754,7 +14826,7 @@ public class MainActivity extends Activity {
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private String feedbackBody(String type, String desc) {
@@ -14993,7 +15065,7 @@ public class MainActivity extends Activity {
         bindMine();
         final String login = ghLogin;
         final boolean all = mineAllMode;
-        new Thread(new Runnable() {
+        runBg("loadmyissues", new Runnable() {
             public void run() {
                 try {
                     String path = "/issues?state=all&per_page="
@@ -15011,7 +15083,7 @@ public class MainActivity extends Activity {
                                 issueStatusText(o) + " · " + shortTime(o.optString("created_at", "")),
                                 issueStatusColor(o)});
                     }
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             mineIssues.clear();
                             mineIssues.addAll(items);
@@ -15025,7 +15097,7 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             mineRows.clear();
                             mineRows.add(new String[]{"加载失败 · 点这里重试", netErr(e), "#FFE57373"});
@@ -15034,7 +15106,7 @@ public class MainActivity extends Activity {
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private String issueStatusText(JSONObject o) {
@@ -15079,7 +15151,7 @@ public class MainActivity extends Activity {
         final String body = issue.optString("body", "");
         final String status = issueStatusText(issue);
         toast("正在读取 #" + number + "…");
-        new Thread(new Runnable() {
+        runBg("openissuedetail", new Runnable() {
             public void run() {
                 String reply = null;
                 try {
@@ -15091,7 +15163,7 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) { }
                 final String finalReply = reply;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         List<Card> cards = new ArrayList<Card>();
                         cards.add(card("反馈内容", "K", body.length() == 0 ? "(没有正文)" : body));
@@ -15108,7 +15180,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
     // ================= 反馈的编辑 / 撤回 / 删除 =================
 
@@ -15345,7 +15417,7 @@ public class MainActivity extends Activity {
                 save.setText("保存中…");
                 save.setEnabled(false);
                 final int t = type[0];
-                new Thread(new Runnable() {
+                runBg("showeditissuedialog", new Runnable() {
                     public void run() {
                         try {
                             JSONObject vars = new JSONObject();
@@ -15353,7 +15425,7 @@ public class MainActivity extends Activity {
                             vars.put("title", "[" + FB_TYPES[t] + "] " + firstLine(d, 20));
                             vars.put("body", feedbackBody(FB_TYPES[t], d));
                             ghGraphql(MUT_EDIT, vars);
-                            runOnUiThread(new Runnable() {
+                            postUi(new Runnable() {
                                 public void run() {
                                     dismissEditIssueDialog();
                                     toast("已保存修改");
@@ -15362,7 +15434,7 @@ public class MainActivity extends Activity {
                                 }
                             });
                         } catch (final Exception e) {
-                            runOnUiThread(new Runnable() {
+                            postUi(new Runnable() {
                                 public void run() {
                                     save.setEnabled(true);
                                     save.setText("保存修改");
@@ -15371,7 +15443,7 @@ public class MainActivity extends Activity {
                             });
                         }
                     }
-                }).start();
+                });
             }
         });
 
@@ -15501,7 +15573,7 @@ public class MainActivity extends Activity {
         toast("正在撤回…");
         final String stamp = new java.text.SimpleDateFormat("MM-dd HH:mm",
                 java.util.Locale.CHINA).format(new java.util.Date());
-        new Thread(new Runnable() {
+        runBg("withdrawissue", new Runnable() {
             public void run() {
                 try {
                     JSONObject vars = new JSONObject();
@@ -15509,7 +15581,7 @@ public class MainActivity extends Activity {
                     vars.put("body", issue.optString("body", "")
                             + "\n\n（提交者已撤回 · " + stamp + "）");
                     ghGraphql(MUT_WITHDRAW, vars);
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             toast("已撤回这条反馈");
                             mineDirty = true;
@@ -15517,12 +15589,12 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() { toast("撤回失败：" + e.getMessage()); }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private void confirmDeleteIssue(final JSONObject issue) {
@@ -15535,13 +15607,13 @@ public class MainActivity extends Activity {
 
     private void deleteIssue(final JSONObject issue) {
         toast("正在删除…");
-        new Thread(new Runnable() {
+        runBg("deleteissue", new Runnable() {
             public void run() {
                 try {
                     JSONObject vars = new JSONObject();
                     vars.put("id", issue.optString("node_id", ""));
                     ghGraphql(MUT_DELETE, vars);
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             toast("已删除 #" + issue.optInt("number"));
                             mineDirty = true;
@@ -15549,14 +15621,14 @@ public class MainActivity extends Activity {
                         }
                     });
                 } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() {
                             toast("删除失败：" + e.getMessage() + "（需要有仓库写权限）");
                         }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     // ================= 点 Star 解锁功能 =================
@@ -15584,7 +15656,7 @@ public class MainActivity extends Activity {
             if (notifyUser) toast(starUnlocked() ? "已解锁" : "还没检测到，先点一下 Star 吧");
             return;
         }
-        new Thread(new Runnable() {
+        runBg("refreshstarstatus", new Runnable() {
             public void run() {
                 boolean starred;
                 try {
@@ -15592,7 +15664,7 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     if (notifyUser) {
                         final String msg = "检查失败：" + netErr(e);
-                        runOnUiThread(new Runnable() {
+                        postUi(new Runnable() {
                             public void run() { toast(msg); }
                         });
                     }
@@ -15601,12 +15673,12 @@ public class MainActivity extends Activity {
                 prefs.edit().putString("gh_starred", StarGate.valueFor(starred)).apply();
                 log("STAR", "star 状态 = " + starred);
                 if (notifyUser) {
-                    runOnUiThread(new Runnable() {
+                    postUi(new Runnable() {
                         public void run() { toast(starred ? "已解锁，谢谢支持！" : "还没检测到 Star"); }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     /** 一键 Star：在后台 PUT，成功后写本地并回调 onDone。 */
@@ -15616,7 +15688,7 @@ public class MainActivity extends Activity {
             return;
         }
         toast("正在点 Star…");
-        new Thread(new Runnable() {
+        runBg("dostar", new Runnable() {
             public void run() {
                 boolean ok;
                 String err = "";
@@ -15629,7 +15701,7 @@ public class MainActivity extends Activity {
                 final boolean fOk = ok;
                 final String fErr = err;
                 if (ok) prefs.edit().putString("gh_starred", StarGate.ON).apply();
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         if (fOk) {
                             toast("已解锁，谢谢支持！");
@@ -15640,7 +15712,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /**
@@ -16041,7 +16113,7 @@ public class MainActivity extends Activity {
         profStatusTxt.setTextColor(C_SUB);
         profStatusTxt.setText("正在加载头像与昵称…");
         showAvatarLoading();
-        new Thread(new Runnable() {
+        runBg("loadprofilefromgithub", new Runnable() {
             public void run() {
                 // 本地存的只是缓存，真正的账号以直连返回的为准。
                 // （老版本可能把镜像缓存里的别人账号存了进来，这里顺带自愈。）
@@ -16079,7 +16151,7 @@ public class MainActivity extends Activity {
                 final String fn = (name == null) ? "" : name;
                 final boolean fail = netFail;
                 final boolean wasFixed = fixed;
-                runOnUiThread(new Runnable() {
+                postUi(new Runnable() {
                     public void run() {
                         if (!alive() || !token.equals(ghToken)) return;
                         ghLogin = fl;
@@ -16105,7 +16177,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 头像加载中：深色圆底 + 中间转圈。 */

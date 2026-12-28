@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """把九科都打成同一格式的云端科目包，并生成目录清单。
 
-输入：tools/build_authored.py 刚生成好的 app/src/main/assets/data/<s>/（九科齐全，供构建/体检）。
+输入：tools/build_authored.py 刚生成好的 build/generated/data/<s>/（九科齐全，供构建/体检；W5 起展开数据不进 assets）。
 每科 zip 解压后直接是 subject.json + knowledge/ + examples/ + modules/（没有顶层目录）。
 
 输出：
-  assets/data/catalog.json      随 APK 走：九科的 bundled/rev/updated/minApp/size/sha256/files
+  assets/data/catalog.json      随 APK 走：九科的 bundled/rev/updated/minApp/size/sha256/files（W5 后 assets/data 只留它和 order.json）
   cloud/subject_packs.json      同一份清单的远端副本（App 更新检查时读 raw）
   cloud/subject_packs/<s>.zip   九科整包（APK 不带任何科目数据，也不默认下载）
 九科一视同仁，都是云端科目；没有内置/种子概念。内容版本 rev 以 subject.json 为准，
@@ -17,9 +17,10 @@ import os
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "app", "src", "main", "assets", "data")
+DATA = os.path.join(ROOT, "build", "generated", "data")
+ASSETS_DATA = os.path.join(ROOT, "app", "src", "main", "assets", "data")
 CLOUD = os.path.join(ROOT, "cloud", "subject_packs")
-CAT_ASSET = os.path.join(DATA, "catalog.json")
+CAT_ASSET = os.path.join(ASSETS_DATA, "catalog.json")
 CAT_REMOTE = os.path.join(ROOT, "cloud", "subject_packs.json")
 
 

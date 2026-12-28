@@ -30,7 +30,7 @@ import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'data')
+DATA = os.path.join(ROOT, 'build', 'generated', 'data')
 MAN = os.path.join(ROOT, 'app', 'src', 'main', 'AndroidManifest.xml')
 OUT = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'kb_cache.bin')
 MAGIC = 0x485a4b35
@@ -155,7 +155,7 @@ def main():
     order = json.load(open(os.path.join(DATA, 'order.json'), encoding='utf-8'))['order']
     cat_fp = os.path.join(DATA, 'catalog.json')
     if not os.path.isfile(cat_fp):
-        print('缺 assets/data/catalog.json，先跑 python tools/build_subject_packs.py')
+    print('缺 assets/data/catalog.json，先跑 python tools/build_subject_packs.py')
         sys.exit(1)
     cat = json.load(open(cat_fp, encoding='utf-8'))
     bundled = {e.get('s') for e in (cat.get('subjects') or []) if e.get('bundled')}

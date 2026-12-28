@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""把人工写好的正文落到 tools/subjects/*.py。
+"""把人工写好的正文落到统一内容源 tools/subjects/<key>/tree.json（W5 起不再按行改 tree.py）。
 
 **这个脚本不生成任何内容**：正文全部由人工在 build/_review/editN.txt 里逐条写好，
-这里只做两件机械活：按「科目 + 标题」定位条目，把它的 body 字面量替换掉。
+这里只做两件机械活：按「科目 + 标题」定位唯一叶子，把它的 body 替换掉（校验通过后
+原子写 tree.json 并重新生成 tree.py；校验失败不写盘）。
 
 格式（多行正文原样写，不需要转义）：
     @@@ <科目key> | <条目标题>
@@ -14,14 +15,16 @@
     python tools/apply_review.py build/_review/edit1.txt          # 预演，只报告
     python tools/apply_review.py build/_review/edit1.txt --write   # 真正写入
 """
+import collections
 import datetime
 import io
 import json
 import os
-import re
 import sys
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+import content_store as CS
 
 
 def parse(path):
@@ -39,7 +42,6 @@ def parse(path):
     if cur:
         blocks.append(cur)
     for b in blocks:
-        # 去掉首尾空行，但保留正文内部的空行
         while b['lines'] and not b['lines'][0].strip():
             b['lines'].pop(0)
         while b['lines'] and not b['lines'][-1].strip():
@@ -48,46 +50,25 @@ def parse(path):
     return blocks
 
 
-def find_name(src, title):
-    """定位 `"name": "<title>"` 的结束位置（右引号之后）。标题可能用单/双引号。"""
-    pat = re.compile(r'([\'"])name\1\s*:\s*([\'"])' + re.escape(title) + r'\2')
-    hits = list(pat.finditer(src))
-    if not hits:
-        return None, 0
-    return hits[0].end(), len(hits)
+def find_leaves(nodes, title):
+    """返回所有 title 匹配的叶子节点（列表元素就是树里的 dict，可直接改）。"""
+    hits = []
 
-
-def literal_end(src, start):
-    """从 start（body 的值起始处）跳过一个 Python 字符串字面量，返回结束下标。"""
-    i = start
-    while i < len(src) and src[i] in ' \t':
-        i += 1
-    if src.startswith('"""', i) or src.startswith("'''", i):
-        q = src[i:i + 3]
-        j = src.find(q, i + 3)
-        if j < 0:
-            raise ValueError('三引号未闭合')
-        return j + 3
-    if src[i] in '"\'':
-        q = src[i]
-        j = i + 1
-        while j < len(src):
-            if src[j] == '\\':
-                j += 2
+    def walk(ns):
+        for n in ns:
+            if not isinstance(n, dict):
                 continue
-            if src[j] == q:
-                return j + 1
-            j += 1
-        raise ValueError('引号未闭合')
-    raise ValueError('body 不是字符串字面量：%r' % src[i:i + 20])
+            if 'children' in n:
+                walk(n['children'])
+            elif n.get('name') == title:
+                hits.append(n)
+
+    walk(nodes)
+    return hits
 
 
 def touch_ids(titles):
-    """内容改过的条目，编号里的日期段改成今天（日期=最后修改日期），序号段不动。
-
-    台账 key 形如「科目|一级|二级|…|标题」，按结尾标题匹配；同标题多条就跳过并报警，
-    不猜是哪一个。
-    """
+    """内容改过的条目，编号里的日期段改成今天（日期=最后修改日期），序号段不动。"""
     today = datetime.date.today().strftime('%y%m%d')
     path = os.path.join(TOOLS, 'ids.json')
     data = json.load(io.open(path, encoding='utf-8'))
@@ -98,7 +79,7 @@ def touch_ids(titles):
         if len(cands) == 1:
             rec = nodes[cands[0]]
             parts = rec['id'].split('-')
-            parts[0] = today                      # 首段是日期，只换这一段
+            parts[0] = today
             rec['id'] = '-'.join(parts)
             rec['d'] = today
             done.append((t, rec['id']))
@@ -110,63 +91,68 @@ def touch_ids(titles):
     return done
 
 
-def apply_block(b, write):
-    path = os.path.join(TOOLS, 'subjects', b['key'], 'tree.py')
-    if not os.path.isfile(path):
-        path = os.path.join(TOOLS, 'subjects', b['key'] + '.py')
-    if not os.path.isfile(path):
-        return '科目文件不存在：%s' % path
-    src = io.open(path, encoding='utf-8').read()
-    end, hits = find_name(src, b['title'])
-    if end is None:
-        return '找不到标题：%s' % b['title']
-    if hits > 1:
-        return '标题重复 %d 处，需人工确认：%s' % (hits, b['title'])
-    m = re.compile(r'([\'"])body\1\s*:\s*').search(src, end)
-    if not m:
-        return '标题后找不到 body：%s' % b['title']
-    # body 必须在同一条目的紧邻位置，避免串到下一个条目
-    gap = src[end:m.start()]
-    if 'name' in gap:
-        return 'body 定位异常（中间夹了别的条目）：%s' % b['title']
-    try:
-        lend = literal_end(src, m.end())
-    except ValueError as e:
-        return '%s：%s' % (b['title'], e)
-
-    body = b['body']
-    if '"""' in body or "'''" in body:
-        return '正文里不能出现三引号：%s' % b['title']
-    # 源文件是普通三引号字符串（非 raw），正文里的 \frac、\sqrt 必须写成 \\frac，
-    # 否则 Python 会把 \f 解释成换页符、\s 报无效转义，数据直接坏掉。
-    esc = body.replace('\\', '\\\\')
-    new_lit = '"""' + esc + '"""'
-    out = src[:m.end()] + new_lit + src[lend:]
-    if write:
-        io.open(path, 'w', encoding='utf-8').write(out)
-    old_len = lend - m.end()
-    return 'OK  %-28s 原 %4d 字符 → 新 %4d 字符' % (b['title'][:28], old_len, len(new_lit))
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        print(__doc__)
+        return 1
+    f = argv[0]
+    write = '--write' in argv
+    blocks = parse(f)
+    by_key = collections.OrderedDict()
+    bad = 0
+    for b in blocks:
+        by_key.setdefault(b['key'], []).append(b)
+    ok = 0
+    changed_titles = []
+    for key, bs in by_key.items():
+        if key not in CS.SUBJECT_KEYS:
+            for b in bs:
+                print('FAIL %-28s 未知科目：%s' % (b['title'][:28], key))
+                bad += 1
+            continue
+        try:
+            nodes = CS.load_tree(key)
+        except Exception as e:
+            for b in bs:
+                print('FAIL %-28s 读取内容源失败：%s' % (b['title'][:28], e))
+                bad += 1
+            continue
+        key_changed = False
+        for b in bs:
+            hits = find_leaves(nodes, b['title'])
+            if not hits:
+                print('FAIL %-28s 找不到标题' % b['title'][:28])
+                bad += 1
+                continue
+            if len(hits) > 1:
+                print('FAIL %-28s 标题重复 %d 处，需人工确认' % (b['title'][:28], len(hits)))
+                bad += 1
+                continue
+            old_len = len(hits[0].get('body') or '')
+            hits[0]['body'] = b['body']
+            key_changed = True
+            ok += 1
+            changed_titles.append(b['title'])
+            print('OK   %-28s 原 %4d 字符 → 新 %4d 字符' % (b['title'][:28], old_len, len(b['body'])))
+        if write and key_changed:
+            try:
+                CS.save_tree(key, nodes)
+            except Exception as e:
+                print('FAIL %s 写入失败（校验未通过，未写盘）：\n%s' % (key, e))
+                bad += sum(1 for _ in bs)
+                continue
+    total = len(blocks)
+    # 重新统计成功/失败（save 失败会把已计入 ok 的块变成失败）
+    if write and ok > 0 and bad == 0:
+        pass
+    print('\n共 %d 条：成功 %d，失败 %d %s' % (total, ok, bad, '(已写入)' if write else '(预演，未写入)'))
+    if write and changed_titles and bad == 0:
+        done = touch_ids(changed_titles)
+        today = datetime.date.today().strftime('%y%m%d')
+        print('编号日期已更新为 %s：%d 条（另 %d 条未匹配）' % (today, len(done), len(changed_titles) - len(done)))
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print(__doc__)
-        sys.exit(1)
-    f = sys.argv[1]
-    write = '--write' in sys.argv
-    blocks = parse(f)
-    ok = bad = 0
-    changed = []
-    for b in blocks:
-        r = apply_block(b, write)
-        print(r)
-        if r.startswith('OK'):
-            ok += 1
-            changed.append(b['title'])
-        else:
-            bad += 1
-    print('\n共 %d 条：成功 %d，失败 %d %s' % (len(blocks), ok, bad, '(已写入)' if write else '(预演，未写入)'))
-    if write and changed:
-        done = touch_ids(changed)
-        today = datetime.date.today().strftime('%y%m%d')
-        print('编号日期已更新为 %s：%d 条（另 %d 条未匹配）' % (today, len(done), len(changed) - len(done)))
+    sys.exit(main())
