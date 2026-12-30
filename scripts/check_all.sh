@@ -10,6 +10,9 @@ JAVAC="$JAVA_HOME_USE/bin/javac"
 if [ ! -f "$AND" ]; then echo "找不到 android.jar：$AND"; exit 2; fi
 if [ ! -x "$JAVAC" ]; then echo "找不到 javac：$JAVAC"; exit 2; fi
 
+echo "== 代码健康门禁 =="
+python tools/check_code_health.py
+
 echo "== 内容源 schema 校验 =="
 python tools/content_schema.py
 echo "== 从内容源重建生成区（W5：build/generated/data；只读检查前先保证是最新生成物）=="

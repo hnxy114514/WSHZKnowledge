@@ -265,6 +265,20 @@ def git_changed_files():
         if os.path.exists(full) and not os.path.isfile(full):
             continue
         files.append(path)
+
+    # 发布前按开发纪律提交过 WIP 时，git status 是干净的；只收 status 会把
+    # W4b 这类「已提交但还没推送」的源码漏在本地，远端 main 与 APK 不一致。
+    # 因此再把 origin/main..HEAD 的已提交差异并进来（工作区改动仍由上面收集）。
+    code, base = git("merge-base", "--is-ancestor", "origin/main", "HEAD")
+    if code == 0:
+        code, committed = git("-c", "core.quotepath=false", "diff", "--name-only", "-z",
+                              "origin/main..HEAD")
+        if code == 0 and committed:
+            for path in committed.split("\0"):
+                if not path or path.startswith(SKIP_PREFIX):
+                    continue
+                files.append(path)
+
     # 去重：同一路径可能既出现在「已暂存删除」（D）又出现在「未跟踪」（??）里
     # （git rm --cached 之后文件还在磁盘上）。按首次出现保留——删除项排在前面，
     # 所以留下的是 D，远端才会真的删掉。

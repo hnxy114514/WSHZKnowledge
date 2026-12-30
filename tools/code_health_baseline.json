@@ -1,0 +1,40 @@
+{
+ "main_activity_lines": 15592,
+ "java_files": 67,
+ "total_java_lines": 31816,
+ "raw_threads": {
+  "AiChatScreen.java": 3,
+  "MainActivity.java": 2,
+  "WordSearchScreen.java": 4
+ },
+ "catch_throwable": {
+  "AboutScreen.java": 1,
+  "AiChatScreen.java": 15,
+  "AiClient.java": 2,
+  "DialogStack.java": 2,
+  "MainActivity.java": 81,
+  "SyncPolicy.java": 1,
+  "TestScreen.java": 3,
+  "WordCloud.java": 21,
+  "WordDayStats.java": 9,
+  "WordHomeScreen.java": 2,
+  "WordSearchScreen.java": 10,
+  "WordSettingsScreen.java": 2,
+  "WordStudyScreen.java": 2,
+  "WordSyncController.java": 2
+ },
+ "long_methods_200": 5,
+ "long_methods_detail": [
+  "MainActivity.java:2944 buildUi (452)",
+  "MainActivity.java:8558 showScreen (300)",
+  "WordHomeScreen.java:35 render (275)",
+  "AboutScreen.java:33 build (210)",
+  "SettingsScreen.java:13 render (205)"
+ ],
+ "files_over_2000_lines": 1,
+ "files_over_2000_detail": [
+  "MainActivity.java"
+ ],
+ "updated": "2026-12-30",
+ "note": "P0 代码健康门禁基线；只降不升，确认改进后手动 --write-baseline"
+}

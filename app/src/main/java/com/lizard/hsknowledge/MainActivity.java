@@ -492,14 +492,14 @@ public class MainActivity extends Activity {
     private int reloadSearchY = -1;
 
     // ---------- UI ----------
-    private FrameLayout root;
+    FrameLayout root;
     private LinearLayout subjectScreen, nodeScreen, detailScreen, settingsScreen, searchScreen, extraScreen;
     SvList subjectList, nodeList, searchList;
     private TextView listTitle, detailTitle, detailPath, searchTitle, extraTitle, extraPath, extraKind;
-    private TextView detailBackBtn, settingsBackBtn, extraBackBtn, orderBackBtn;
+    TextView detailBackBtn, settingsBackBtn, extraBackBtn, orderBackBtn;
     private EditText itemSearchBox, gSearchBox;
-    private ScrollView detailScroll, settingsScroll, extraScroll;
-    private LinearLayout detailInner, settingsInner, extraInner;
+    ScrollView detailScroll, settingsScroll, extraScroll;
+    LinearLayout detailInner, settingsInner, extraInner;
     private FrameLayout fullscreenView;
     /** 全屏看图时自动隐藏顶/底悬浮层用的计时器。 */
     private Handler fsChromeHandler;
@@ -507,9 +507,9 @@ public class MainActivity extends Activity {
 
     // ---------- 反馈 ----------
     // 反馈类型：按「用户看到什么现象」分类，方便一眼对上号。
-    private static final String[] FB_TYPES = {"显示问题", "内容有误", "闪退卡顿", "功能建议", "其他问题"};
+    static final String[] FB_TYPES = {"显示问题", "内容有误", "闪退卡顿", "功能建议", "其他问题"};
     /** 每个类型下面的一句话说明，随选中类型变化，告诉用户什么情况该选它。 */
-    private static final String[] FB_TYPE_HINTS = {
+    static final String[] FB_TYPE_HINTS = {
             "界面看着不对：公式错位、显示不全、有残影、缩放没生效、按钮找不到",
             "知识点内容写错了：答案不对、史实记错、公式写错",
             "用着用着退出、卡住不动、反应很慢",
@@ -518,36 +518,35 @@ public class MainActivity extends Activity {
     };
     /** 旧反馈里用过的类型名，解析历史反馈时映射到新分类。 */
     private static final String[] FB_TYPES_OLD = {"内容有误", "公式显示", "闪退卡顿", "功能建议", "其他问题"};
-    private LinearLayout feedbackScreen, feedbackInner;
-    private ScrollView feedbackScroll;
-    private TextView fbStatusTxt, fbSubmitBtn, fbAllBtn;
+    LinearLayout feedbackScreen, feedbackInner;
+    ScrollView feedbackScroll;
+    TextView fbStatusTxt, fbSubmitBtn, fbAllBtn;
     /** 类型说明行：告诉用户「什么情况该选这一类」。 */
-    private TextView fbTypeHint;
+    TextView fbTypeHint;
     private LinearLayout profileScreen, profInner;
     private ScrollView profScroll;
     private TextView profStatusTxt, profLoginBtn, profCodeBig, profLogin, profName;
     private ImageView profAvatar, profQr;
     private FrameLayout profAvatarBox;
     private ProgressBar profAvatarSpin;
-    private EditText fbDesc;
-    private final TextView[] fbTypeBtns = new TextView[FB_TYPES.length];
-    private int fbType = 0;
-    private String fbDraft = "";
-    private String ghToken, ghLogin;
+    EditText fbDesc;
+    final TextView[] fbTypeBtns = new TextView[FB_TYPES.length];
+    int fbType = 0;
+    String fbDraft = "";
+    String ghToken, ghLogin;
     private String fbCode, fbCodeUrl;
     private AlertDialog codeDialog;
-    private AlertDialog updateDialog;
     private String pendingUrl, pendingTag;
     private boolean pendingDownload = false;
     private boolean pendingInstall = false;
-    private volatile boolean downloadCancel = false;
+    volatile boolean downloadCancel = false;
     /** 当前正在下载的连接：取消时立即 disconnect，让阻塞的读取马上抛异常退出。 */
-    private HttpURLConnection activeCn = null;
+    HttpURLConnection activeCn = null;
     private boolean foreground = false;
     // 日志记录：默认关闭，需在设置里手动开启（开启要 3 秒倒计时确认）
-    private boolean logEnabled = false;
+    boolean logEnabled = false;
     private File logFile = null;
-    private boolean fbAttachLog = false;
+    boolean fbAttachLog = false;
     private String lastPath = "";
     private boolean subjectDirty = true;
     private String lastQuery = null;
@@ -583,8 +582,14 @@ public class MainActivity extends Activity {
     private LinearLayout orderScreen, orderInner;
     private ScrollView orderScroll;
     // 表冠调整（设置页的子页）
-    private LinearLayout crownScreen, crownInner;
-    private ScrollView crownScroll;
+    LinearLayout crownScreen, crownInner;
+    ScrollView crownScroll;
+    /** W4b：表冠页（页面内容拆出，滚动机制仍在本类）。 */
+    final CrownScreen crownPage = new CrownScreen(this);
+    final UpdateUi updateUi = new UpdateUi(this);
+    final FeedbackScreen feedbackPage = new FeedbackScreen(this);
+    /** W4b：设置页（页面内容拆出）。 */
+    final SettingsScreen settingsPage = new SettingsScreen(this);
     // 我的内容（W6 自定义内容：拓展包 / 独立自定义科目）
     private LinearLayout myContentScreen, myContentInner;
     private ScrollView myContentScroll;
@@ -685,7 +690,7 @@ public class MainActivity extends Activity {
     private String favSubKey = "";
     private static final int HIST_MAX = 50;
     /** 是否正在下载更新包：同一时间只允许一条下载线。 */
-    private boolean updating = false;
+    boolean updating = false;
 
     /** 当前详情页这条知识点的编号（无编号的专题不能收藏、不进历史）。 */
     private String curDetailId = "";
@@ -701,7 +706,7 @@ public class MainActivity extends Activity {
     private boolean todayFallbackOn = false;
     ScrollView aboutScroll;
     TextView aboutInfo, thanksState, thanksLoadTxt;
-    private TextView routeHint;
+    TextView routeHint;
     private boolean thanksLoaded = false, thanksLoadingBusy = false;
     private final Map<String, Bitmap> avatarCache = new HashMap<String, Bitmap>();
 
@@ -715,17 +720,13 @@ public class MainActivity extends Activity {
     // 我的反馈记录
     private LinearLayout mineScreen;
     private SvList mineList;
-    private TextView mineHeader;
-    private boolean mineAllMode = false;   // true=查看仓库全部反馈（仅项目所有者）
+    TextView mineHeader;
+    boolean mineAllMode = false;   // true=查看仓库全部反馈（仅项目所有者）
     private boolean mineDirty = false;     // 反馈被编辑/撤回/删除过，回到列表要重新拉取
     private AlertDialog editIssueDlg;
     private JSONObject curIssue;           // 当前打开的反馈，编辑/撤回/删除用
     private final List<JSONObject> mineIssues = new ArrayList<JSONObject>();
     private final List<String[]> mineRows = new ArrayList<String[]>();
-    private FrameLayout progBox;
-    private View progFill;
-    private TextView progTitle, progDetail;
-    private int progBarW;
 
     // ---------- 设置 ----------
     SharedPreferences prefs;
@@ -734,17 +735,17 @@ public class MainActivity extends Activity {
     private float titleSizeSp = 0f;      // 0 表示按屏型取默认值
     private float subSizeSp = 0f;
     private float uiScale = 1f;          // 界面整体缩放（显示大小）
-    private boolean tuningFirstRun = false;
+    boolean tuningFirstRun = false;
     /** 重建界面后要回到的页面（-1 表示按默认逻辑走）。 */
     private static int pendingScreen = -1;
     private boolean isRound = false;
     // 右滑返回手势（设置里可关）
     private static final float PREV_PARALLAX = 0.32f;  // 预览页的起始左移比例（视差）
-    private boolean swipeBack = true;
+    boolean swipeBack = true;
     // 交互震动反馈（设置里可关）
-    private boolean haptic = true;
+    boolean haptic = true;
     // 测试通道：开启后更新检查把 GitHub 上的「预发布」也算进来（设置里可开，默认关）
-    private boolean betaChannel = false;
+    boolean betaChannel = false;
     /** 这次测试通道有没有查失败（只用于给用户一句明确提示，不参与判断）。 */
     private boolean betaFetchFailed = false;
     /** 哪些屏幕的内容已经建过。重页面改成首次进入才建，启动时不再一口气建 22 个（v3.12.6）。 */
@@ -1052,7 +1053,7 @@ public class MainActivity extends Activity {
         if (!prefs.getBoolean("word_remind_on", false)) return;
         if (!starUnlocked()) return;   // 背单词还没解锁：别提醒了又点不进去
         if (screen != S_SUBJECT) return;
-        if (updateDialog != null && updateDialog.isShowing()) return;   // 别和更新提示叠在一起
+        if (updateUi.isShowing()) return;   // 别和更新提示叠在一起
         if (prefs.getInt("word_ci_last", 0) == todayDay()) return;       // 今天已经背过（打过卡）
         if (prefs.getInt("word_remind_shown", 0) == todayDay()) return;  // 一天只提醒一次
 
@@ -1852,12 +1853,12 @@ public class MainActivity extends Activity {
         // 协议还没同意时别弹更新，两个弹窗叠在一起会互相压住
         if (legalGateShowing) return;
         // 已经在下载、或者更新弹窗正开着，就不再开第二轮：两条线同时下同一个包必然失败
-        if (updating || (updateDialog != null && updateDialog.isShowing())) {
+        if (updating || (updateUi.isShowing())) {
             if (!silent) toast(updating ? "正在下载更新，稍等一下" : "更新提示已经弹出来了");
             return;
         }
         downloadCancel = false;
-        if (!silent) progressShow("正在检查更新…", "连接更新服务器", -1);
+        if (!silent) updateUi.progressShow("正在检查更新…", "连接更新服务器", -1);
         runBg("checkupdate", new Runnable() {
             public void run() {
                 try {
@@ -1865,7 +1866,7 @@ public class MainActivity extends Activity {
                     RelInfo rel = fetchReleaseInfo();
                     final String remoteTag = rel.tag;
                     if (Semver.compare(local, remoteTag) >= 0) {
-                        progressHide();
+                        updateUi.progressHide();
                         if (!silent) {
                             // 开了测试通道却查不到预发布时要把话说清楚，否则用户只会以为「没有新版」
                             toast((betaChannel && betaFetchFailed)
@@ -1879,13 +1880,13 @@ public class MainActivity extends Activity {
                     postUi(new Runnable() {
                         public void run() {
                             if (!alive()) return;
-                            progressHide();
-                            showUpdateDialog(remoteTag, notes, url, silent);
+                            updateUi.progressHide();
+                            updateUi.show(remoteTag, notes, url, silent);
                         }
                     });
                 } catch (final Exception e) {
                     noteFailure("app-update", "check", e);
-                    progressHide();
+                    updateUi.progressHide();
                     if (!silent) toast("检查更新失败：" + e.getMessage());
                 }
             }
@@ -1893,149 +1894,15 @@ public class MainActivity extends Activity {
     }
 
     /** 更新说明弹窗：先看这次改了什么，再决定「立即更新」还是「稍后」。 */
-    private void showUpdateDialog(final String tag, final String notes, final String url, boolean silent) {
-        final String ver = tagWithV(tag);
-        // 选过「稍后」的版本，开机自动检查时不再打扰；手动检查仍然提示
-        if (silent && ver.equals(prefs.getString("skip_version", ""))) return;
-        if (updating) return;                                            // 正在下载就别再弹
-        if (updateDialog != null && updateDialog.isShowing()) return;    // 已经弹着一个，不叠第二个
-        dismissUpdateDialog();
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(13), dp(11), dp(13), dp(11));
-        box.setBackgroundDrawable(pill(C_CARD));
-        // 这里不能再给整块开软件层：层里的内容不会跟着内层 ScrollView 的滚动及时重画，
-        // 滑起来就会留下上一帧的文字（残影）。改成滚动时整块重绘，见下面 sc 的监听。
 
-        TextView t = new TextView(this);
-        t.setText("发现新版本 " + ver);
-        t.setTextSize(m.subtitleSize + 1f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(C_PRIMARY);
-        t.setGravity(Gravity.CENTER);
-        box.addView(t, wrap());
 
-        TextView cur = new TextView(this);
-        cur.setText("当前 v" + appVersion() + "（build " + appVersionCode() + "）");
-        cur.setTextSize(m.subtitleSize - 2f);
-        cur.setTextColor(C_SUB);
-        cur.setGravity(Gravity.CENTER);
-        cur.setPadding(0, dp(2), 0, dp(6));
-        box.addView(cur, wrap());
-
-        String desc = trimNotes(notes);
-        if (desc.length() == 0) desc = "这次没有单独写说明，安装后可在「设置 → 关于 → 更新日志」里查看全部记录。";
-
-        TextView head = new TextView(this);
-        head.setText("更新内容");
-        head.setGravity(Gravity.CENTER);
-        head.setTextSize(m.subtitleSize - 1.5f);
-        head.setTextColor(C_SUB);
-        head.setPadding(dp(2), 0, dp(2), dp(2));
-        box.addView(head, wrap());
-
-        // 正文直接放进 box，整个弹窗一起滚——不再嵌内层滚动容器
-        TextView body = new TextView(this);
-        body.setText(desc);
-        body.setTextSize(m.subtitleSize - 1f);
-        body.setTextColor(C_TEXT);
-        body.setLineSpacing(dp(2), 1.16f);
-        body.setPadding(dp(2), 0, dp(2), dp(1));
-        box.addView(body, wrap());
-
-        TextView go = new TextView(this);
-        go.setText("立即更新");
-        go.setTextSize(m.backSize);
-        go.setTypeface(Typeface.DEFAULT_BOLD);
-        go.setTextColor(C_PRIMARY);
-        go.setGravity(Gravity.CENTER);
-        go.setPadding(dp(8), dp(10), dp(8), dp(10));
-        go.setBackground(clickBg(0xFF14384A));
-        go.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                dismissUpdateDialog();
-                prefs.edit().remove("skip_version").apply();
-                startUpdate(url, tag);
-            }
-        });
-        LinearLayout.LayoutParams glp = wrap();
-        glp.topMargin = dp(9);
-        box.addView(go, glp);
-
-        TextView later = new TextView(this);
-        later.setText("稍后");
-        later.setTextSize(m.subtitleSize - 1f);
-        later.setTextColor(C_SUB);
-        later.setGravity(Gravity.CENTER);
-        later.setPadding(dp(8), dp(8), dp(8), dp(2));
-        later.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                dismissUpdateDialog();
-                prefs.edit().putString("skip_version", ver).apply();
-            }
-        });
-        box.addView(later, wrap());
-
-        TextView more = new TextView(this);
-        more.setText("查看历次更新日志");
-        more.setTextSize(m.subtitleSize - 2.5f);
-        more.setTextColor(C_PRIMARY);
-        more.setGravity(Gravity.CENTER);
-        more.setPadding(dp(8), dp(2), dp(8), 0);
-        more.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                dismissUpdateDialog();
-                changelogBack = (screen == S_CHANGELOG) ? S_SETTINGS : screen;
-                showScreen(S_CHANGELOG);
-            }
-        });
-        box.addView(more, wrap());
-
-        // 整个弹窗包进滚动容器：内容全显示，超屏就上下滑
-        ScrollView sc = new ScrollView(this);
-        sc.setVerticalScrollBarEnabled(false);
-        sc.addView(box, wrap());
-        tuneDialogScroll(sc, box);
-
-        updateDialog = new AlertDialog.Builder(this).setView(sc).create();
-        updateDialog.setCancelable(true);
-        // 窗口背景透明：弹窗以外完全不遮内容；像素格式也要带透明，否则滚动会留残影。
-        tuneDialogWindow(updateDialog);
-        sizeDialog(updateDialog, 0.9f);
-        showDialog(updateDialog);
-    }
-
-    private void dismissUpdateDialog() {
-        try {
-            if (updateDialog != null && updateDialog.isShowing()) updateDialog.dismiss();
-        } catch (Exception ignored) { }
-        updateDialog = null;
-    }
 
     /** Release 说明太长，整理成小屏能读的纯文本（去空行、去 Markdown 记号）。 */
-    private String trimNotes(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder();
-        for (String raw : s.replace("\r\n", "\n").split("\n")) {
-            String l = raw.trim();
-            if (l.length() == 0) continue;
-            if (l.startsWith("#")) l = l.replace("#", "").trim();
-            if (l.startsWith("- ") || l.startsWith("* ") || l.startsWith("• ")) l = "· " + l.substring(2).trim();
-            int cut = l.indexOf(" - ");
-            if (cut > 0 && cut < 12 && l.charAt(0) == 'v') l = l.substring(cut + 3).trim();
-            if (l.length() == 0) continue;
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(l);
-        }
-        return sb.toString();
-    }
+
 
     /** 用户确认更新后：权限不足先去申请，回来接着下载；然后下载并唤起安装器。 */
-    private void startUpdate(final String url, final String tag) {
+    void startUpdate(final String url, final String tag) {
         if (updating) { toast("已经在下载了"); return; }
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             pendingUrl = url;
@@ -2050,7 +1917,7 @@ public class MainActivity extends Activity {
                 try {
                     // 从弹窗到点下载之间可能又发了新版，动手前再确认一次，别下到上一个版本
                     String useTag = tag, useUrl = url;
-                    progressShow("正在确认最新版本…", "连接更新服务器", -1);
+                    updateUi.progressShow("正在确认最新版本…", "连接更新服务器", -1);
                     final String[] got = new String[2];
                     Thread probe = runBgThread("app-update-probe", new Runnable() {
                         public void run() {
@@ -2073,7 +1940,7 @@ public class MainActivity extends Activity {
                     }
                     if (downloadCancel) {
                         downloadCancel = false;
-                        progressHide();
+                        updateUi.progressHide();
                         toast("已取消更新");
                         return;
                     }
@@ -2081,7 +1948,7 @@ public class MainActivity extends Activity {
                     toast("下载完成，正在打开安装程序…");
                     postUi(new Runnable() {
                         public void run() {
-                            progressHide();
+                            updateUi.progressHide();
                             if (!foreground) {
                                 // 应用不在前台时系统会静默拦截启动安装器，等回来再弹
                                 pendingInstall = true;
@@ -2097,7 +1964,7 @@ public class MainActivity extends Activity {
                     });
                 } catch (final Exception e) {
                     noteFailure("app-update", "download", e);
-                    progressHide();
+                    updateUi.progressHide();
                     if (downloadCancel) {
                         downloadCancel = false;
                         toast("已取消更新");
@@ -2158,7 +2025,7 @@ public class MainActivity extends Activity {
     }
 
     /** 版本号统一带一个 v（tag 本身已含 v 时不重复）。 */
-    private String tagWithV(String tag) {
+    String tagWithV(String tag) {
         if (tag == null || tag.length() == 0) return "";
         return (tag.startsWith("v") || tag.startsWith("V")) ? tag : "v" + tag;
     }
@@ -2344,10 +2211,10 @@ public class MainActivity extends Activity {
 
     /** App 启动时后台跑一次：并发试直连与各镜像，挑最快能用的记下来。
      *  不弹任何界面；只有真连上了才浮一个气泡说明走的是哪条路。 */
-    private void startRouteProbe() { startRouteProbe(false); }
+    void startRouteProbe() { startRouteProbe(false); }
 
     /** @param manual 设置里手动点的：不沿用上次结果，重新挨个测一遍，且无论成败都给提示。 */
-    private void startRouteProbe(final boolean manual) {
+    void startRouteProbe(final boolean manual) {
         if (manual) {
             if (routeProbing) {
                 toast("正在检测，稍等");
@@ -2468,7 +2335,7 @@ public class MainActivity extends Activity {
     }
 
     /** 设置页里那行「当前走哪条路」的说明。 */
-    private void refreshRouteHint() {
+    void refreshRouteHint() {
         if (routeHint == null) return;
         String a = (routeApi == null) ? "未连通" : routeName(routeApi);
         String r = (routeRaw == null) ? "未连通" : routeName(routeRaw);
@@ -2606,6 +2473,15 @@ public class MainActivity extends Activity {
         dialogStack.show(d);
     }
 
+    /** 兼容旧调用：全局进度卡片由 UpdateUi 持有，WordSyncScreen 等仍从主类走。 */
+    void progressShow(final String title, final String detail, final int percent) {
+        updateUi.progressShow(title, detail, percent);
+    }
+
+    void progressHide() {
+        updateUi.progressHide();
+    }
+
     private void requestInstallPermission() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -2630,7 +2506,7 @@ public class MainActivity extends Activity {
         ApkUpdater.download(this, originUrl, tag, getFilesDir(), APK_FILE, MIRRORS,
                 new ApkUpdater.Progress() {
                     public void show(final String title, final String detail, final int percent) {
-                        progressShow(title, detail, percent);
+                        updateUi.progressShow(title, detail, percent);
                     }
                 },
                 new ApkUpdater.Cancelled() {
@@ -2642,96 +2518,13 @@ public class MainActivity extends Activity {
     }
 
     /** 进度卡片：不挡操作、不拦截点击，随时可见下载状态。 */
-    void progressShow(final String title, final String detail, final int percent) {
-        postUi(new Runnable() {
-            public void run() {
-                if (root == null) return;
-                if (progBox == null) buildProgressBox();
-                progTitle.setText(title);
-                progDetail.setText(detail);
-                setProgFill(percent);
-                progBox.setVisibility(View.VISIBLE);
-            }
-        });
-    }
 
-    void progressHide() {
-        postUi(new Runnable() {
-            public void run() {
-                if (progBox != null) progBox.setVisibility(View.GONE);
-            }
-        });
-    }
 
-    private void buildProgressBox() {
-        progBarW = dp(140);
-        progBox = new FrameLayout(this);
-        progBox.setVisibility(View.GONE);
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(11), dp(14), dp(13));
-        card.setBackgroundDrawable(pill(C_CARD));
-        card.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { }
-        });
 
-        progTitle = new TextView(this);
-        progTitle.setTextSize(m.subtitleSize);
-        progTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        progTitle.setTextColor(C_TEXT);
-        progTitle.setGravity(Gravity.CENTER);
-        card.addView(progTitle, wrap());
 
-        progDetail = new TextView(this);
-        progDetail.setTextSize(m.subtitleSize - 1.5f);
-        progDetail.setTextColor(C_SUB);
-        progDetail.setGravity(Gravity.CENTER);
-        progDetail.setPadding(0, dp(3), 0, 0);
-        card.addView(progDetail, wrap());
 
-        FrameLayout bar = new FrameLayout(this);
-        bar.setBackgroundDrawable(pill(C_PILL));
-        progFill = new View(this);
-        progFill.setBackgroundDrawable(pill(C_PRIMARY));
-        bar.addView(progFill, new FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(progBarW, dp(5));
-        blp.topMargin = dp(9);
-        card.addView(bar, blp);
 
-        TextView cancelBtn = new TextView(this);
-        cancelBtn.setText("取消");
-        cancelBtn.setTextSize(m.subtitleSize - 1f);
-        cancelBtn.setTextColor(C_SUB);
-        cancelBtn.setGravity(Gravity.CENTER);
-        cancelBtn.setPadding(dp(8), dp(7), dp(8), dp(2));
-        cancelBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                downloadCancel = true;
-                // 立即断开当前下载连接，让阻塞的读取马上抛异常退出，别再等超时
-                if (activeCn != null) { try { activeCn.disconnect(); } catch (Exception ignored) { } }
-                progressHide();
-                toast("已取消更新");
-            }
-        });
-        LinearLayout.LayoutParams cancelLp = wrap();
-        cancelLp.topMargin = dp(5);
-        card.addView(cancelBtn, cancelLp);
-
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        progBox.addView(card, clp);
-        root.addView(progBox, fp());
-    }
-
-    private void setProgFill(int percent) {
-        if (progFill == null) return;
-        int p = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) progFill.getLayoutParams();
-        lp.width = progBarW * p / 100;
-        progFill.setLayoutParams(lp);
-    }
 
     /** 拉起安装器前确认 App 仍在前台、窗口已拿到焦点；拿不到就多等一拍再试，
      *  最多试 4 次，避免安装器被系统当成后台启动而静默忽略。 */
@@ -2986,7 +2779,7 @@ public class MainActivity extends Activity {
     }
 
     /** 关闭日志记录。 */
-    private void stopLogging() {
+    void stopLogging() {
         if (logEnabled) log("APP", "停止记录日志");
         logEnabled = false;
         prefs.edit().putBoolean("log_enabled", false).apply();
@@ -3064,7 +2857,7 @@ public class MainActivity extends Activity {
     }
 
     /** 3 秒倒计时确认框：倒计时结束后「开启」按钮才可点。 */
-    private void showLogEnableDialog() {
+    void showLogEnableDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(14), dp(14), dp(12));
@@ -3609,7 +3402,7 @@ public class MainActivity extends Activity {
         screenRegistry.screen(S_DETAIL, detailScreen, detailScroll, null, () -> detailBack);
         screenRegistry.screen(S_SETTINGS, settingsScreen, settingsScroll, null, () -> S_SUBJECT);
         screenRegistry.screen(S_SEARCH, searchScreen, null, null, () -> S_SUBJECT);
-        screenRegistry.screen(S_FEEDBACK, feedbackScreen, feedbackScroll, this::buildFeedbackScreen, () -> S_SETTINGS);
+        screenRegistry.screen(S_FEEDBACK, feedbackScreen, feedbackScroll, feedbackPage::build, () -> S_SETTINGS);
         screenRegistry.screen(S_MYFEEDBACK, mineScreen, null, null, () -> S_FEEDBACK);
         screenRegistry.screen(S_PROFILE, profileScreen, profScroll, this::buildProfileScreen, () -> S_SETTINGS);
         screenRegistry.screen(S_CHANGELOG, changelogScreen, changelogScroll, this::buildChangelogScreen,
@@ -3632,7 +3425,7 @@ public class MainActivity extends Activity {
         screenRegistry.screen(S_AI_WEB_CFG, aiWebCfgScreen, aiWebCfgScroll, this::buildAiWebCfgScreen, () -> aiCfgBack);
         screenRegistry.screen(S_AI_CHAT, aiChatScreen, null, this::buildAiChatScreen, () -> aiChatBack);
         screenRegistry.screen(S_ORDER, orderScreen, orderScroll, this::buildOrderScreen, () -> S_SETTINGS);
-        screenRegistry.screen(S_CROWN, crownScreen, crownScroll, this::buildCrownScreen, () -> S_SETTINGS);
+        screenRegistry.screen(S_CROWN, crownScreen, crownScroll, crownPage::build, () -> S_SETTINGS);
         screenRegistry.screen(S_MYCONTENT, myContentScreen, myContentScroll, this::buildMyContentScreen, () -> S_SETTINGS);
         screenRegistry.screen(S_WORD_HOME, wordHomeScreen, wordHomeScroll, this::buildWordHomeScreen, () -> wordHomeBack);
         screenRegistry.screen(S_WORD_STUDY, wordStudyScreen, wordStudyScroll, this::buildWordStudyScreen, () -> S_WORD_HOME);
@@ -5715,7 +5508,7 @@ public class MainActivity extends Activity {
      *  在圆形手表上会启动即崩溃（v3.4.2、v3.4.4 两次翻车都是这个根子：圆屏 overDist≠0 才走这条
      *  注册监听器的路径，方屏 overDist=0 直接返回不注册，所以只有圆屏崩）。post 延迟到当前帧绘制
      *  之后执行，稳定、不崩，圆屏方屏通用。 */
-    private void scrollToY(final ScrollView sc, final int y) {
+    void scrollToY(final ScrollView sc, final int y) {
         if (sc == null) return;
         final int target = Math.max(0, y);
         final int[] tries = new int[]{0};
@@ -6951,7 +6744,7 @@ public class MainActivity extends Activity {
         v.setClipToOutline(true);
     }
 
-    private FrameLayout.LayoutParams fp() {
+    FrameLayout.LayoutParams fp() {
         return new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
     }
@@ -8414,210 +8207,7 @@ public class MainActivity extends Activity {
         return lp;
     }
 
-    private void renderSettings() {
-        // 原地重绘（切开关、清缓存）时保住滚动位置：以前末尾无条件 scrollToTop，
-        // 点一次开关就被弹回最上面，得重新往下滑回原来那块。
-        int keepY = (settingsInner.getChildCount() > 0) ? settingsScroll.getScrollY() : -1;
-        settingsInner.removeAllViews();
-        if (overDist() > 0) settingsInner.addView(makeScrollSpacer());
-        settingsInner.addView(settingsBackBtn, wrapM());
-
-        // 分组按「用户在找什么」来分。以前「背单词设置」挂到「问 AI」标题下面、
-        // 「个人主页」和「首页科目排序」混在「其他」里，找东西只能靠记位置。
-        settingsInner.addView(sectionHeader("显示"), wrap());
-        settingsInner.addView(settingsEntry("显示调节", "ic_settings", C_PRIMARY, true,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        tuningFirstRun = false;
-                        showScreen(S_DISPLAY);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("调整字号和整体缩放。", false), wrap());
-        settingsInner.addView(toggleRow("震动反馈", haptic, new View.OnClickListener() {
-            public void onClick(View v) {
-                haptic = !haptic;
-                prefs.edit().putBoolean("haptic", haptic).apply();
-                // 打开的那一刻震一下（说明已经生效）；关掉时不震
-                if (haptic) vibrate();
-                renderSettings();
-            }
-        }, false), wrap());
-        settingsInner.addView(settingsHint("点击时轻微震动。", true), wrap());
-        settingsInner.addView(toggleRow("右滑返回", swipeBack, new View.OnClickListener() {
-            public void onClick(View v) {
-                swipeBack = !swipeBack;
-                prefs.edit().putBoolean("swipe_back", swipeBack).apply();
-                renderSettings();
-            }
-        }), wrap());
-        settingsInner.addView(settingsHint("从左边缘向右滑，返回上一页。", true), wrap());
-        settingsInner.addView(settingsEntry("表冠调整", "ic_settings", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_CROWN);
-                    }
-                }), topGap(6));
-        settingsInner.addView(settingsHint("表冠开关、方向和速度。", false), wrap());
-
-        settingsInner.addView(sectionHeader("学习"), wrap());
-        settingsInner.addView(settingsEntry("背单词设置", "ic_assignment", C_PRIMARY, true,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        wordSettingBack = S_SETTINGS;
-                        showScreen(S_WORD_SETTINGS);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("词书、每天新词数、发音与助记图。", false), wrap());
-        settingsInner.addView(settingsEntry("科目管理", "ic_sort", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_ORDER);
-                    }
-                }), topGap(6));
-        settingsInner.addView(settingsHint("下载科目、调整主页科目的先后顺序。", false), wrap());
-
-        settingsInner.addView(settingsEntry("我的内容", "ic_assignment", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_MYCONTENT);
-                    }
-                }), topGap(6));
-        settingsInner.addView(settingsHint("导入拓展包或自定义科目，管理已导入内容。", false), wrap());
-
-        settingsInner.addView(sectionHeader("问 AI"), wrap());
-        settingsInner.addView(settingsEntry("问 AI", "ic_ai", C_PRIMARY, true,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_AI_HUB);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("模型、接口与网页版入口。", false), wrap());
-
-        settingsInner.addView(sectionHeader("账号与反馈"), wrap());
-        settingsInner.addView(settingsEntry("个人主页", "ic_person", C_PRIMARY, true,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_PROFILE);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("昵称、头像与我的反馈。", false), wrap());
-        settingsInner.addView(settingsEntry("反馈与建议", "ic_feedback", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        goBack(S_FEEDBACK);
-                    }
-                }), topGap(6));
-        settingsInner.addView(settingsHint("提交问题或建议，需要 GitHub 账号。", false), wrap());
-
-        settingsInner.addView(sectionHeader("更新与维护"), wrap());
-        settingsInner.addView(settingsEntry("检查更新", "ic_update", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        checkUpdate(false);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("下载并安装新版本。", false), wrap());
-        // 测试通道：默认关。关着时查 /releases/latest，服务端就不返回预发布，
-        // 普通用户永远看不到测试包；只有自己开这一项，才把列表里的预发布也算进更新。
-        settingsInner.addView(toggleRow("接收测试版", betaChannel, new View.OnClickListener() {
-            public void onClick(View v) {
-                betaChannel = !betaChannel;
-                prefs.edit().putBoolean("beta_channel", betaChannel).apply();
-                renderSettings();
-            }
-        }), wrap());
-        settingsInner.addView(settingsHint("收到预发布版本，自测用。", true), wrap());
-        settingsInner.addView(settingsEntry("清理缓存", "ic_clean", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        confirmClearCache();
-                    }
-                }), topGap(8));
-        settingsInner.addView(settingsHint(cacheSizeHint(), false), wrap());
-        // 记录日志开关：点击后由 toggleRow 自己震动，这里只处理状态切换。
-        settingsInner.addView(toggleRow("记录日志", logEnabled, new View.OnClickListener() {
-            public void onClick(View v) {
-                if (logEnabled) {
-                    stopLogging();
-                    toast("已停止记录日志");
-                    renderSettings();
-                } else {
-                    showLogEnableDialog();
-                }
-            }
-        }), topGap(8));
-        settingsInner.addView(settingsHint("开启后在本机记录运行日志，方便排查问题。", true), wrap());
-        settingsInner.addView(settingsEntry("重新连接服务器", "ic_route", C_PRIMARY, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        if (routeHint != null) {
-                            routeHint.setTextColor(C_SUB);
-                            routeHint.setText("正在检测各条线路…");
-                        }
-                        startRouteProbe(true);
-                    }
-                }), topGap(8));
-        routeHint = settingsHint("", false);
-        settingsInner.addView(routeHint, wrap());
-        refreshRouteHint();
-        // 测试版专用：自检入口（正式版不显示）。测试是通用的，不放背单词设置里。
-        if (appVersion().indexOf("pre") >= 0) {
-            settingsInner.addView(settingsEntry("快速测试", "ic_settings", C_PRIMARY, false,
-                    new View.OnClickListener() {
-                        public void onClick(View v) {
-                            vibrate();
-                            showScreen(S_TEST);
-                        }
-                    }), topGap(8));
-            settingsInner.addView(settingsHint("逐项检查各页面，失败会给错误代码（如 E001）。", true), wrap());
-            settingsInner.addView(settingsEntry("开发者工具", "ic_settings", C_PRIMARY, false,
-                    new View.OnClickListener() {
-                        public void onClick(View v) {
-                            vibrate();
-                            showScreen(S_DEV_TOOLS);
-                        }
-                    }), topGap(8));
-            settingsInner.addView(settingsHint("导出诊断包、看同步状态、清日志。仅测试版。", true), wrap());
-        }
-
-        settingsInner.addView(sectionHeader("关于"), wrap());
-        settingsInner.addView(settingsEntry("关于本应用", "ic_info", C_PRIMARY, true,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        showScreen(S_ABOUT);
-                    }
-                }), wrap());
-        settingsInner.addView(settingsHint("版本、更新日志与感谢名单。", false), wrap());
-        // 会清东西的操作单独放最后，不和「关于」挤在一起
-        settingsInner.addView(settingsEntry("恢复默认设置", null, 0xFFFFB74D, false,
-                new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        // 误触代价太大（以前一点就直接执行，还连收藏一起清掉），先确认
-                        confirmAction("恢复默认设置？",
-                                "字号、缩放、震动、右滑返回和科目顺序回到默认。收藏、浏览记录、每日一句和登录都保留。",
-                                "确认恢复", 0xFFE57373, new Runnable() {
-                                    public void run() { resetSettingsToDefault(); }
-                                });
-                    }
-                }), topGap(12));
-
-        if (overDist() > 0) settingsInner.addView(makeScrollSpacer());
-        if (keepY >= 0) scrollToY(settingsScroll, keepY);   // 重绘：回到原来的位置
-        else scrollToTop(settingsScroll);                   // 首次进入：贴顶
-    }
+    private void renderSettings() { settingsPage.render(); }
 
     // ---- 清理缓存 ----
     // 只清发音和助记图（这两样都能重新下），词书正文、.idx、.prog 和收藏一律不碰。
@@ -8642,13 +8232,13 @@ public class MainActivity extends Activity {
     }
 
     /** 设置页那行小字：现在占多少。 */
-    private String cacheSizeHint() {
+    String cacheSizeHint() {
         long n = wordCacheSize();
         return n > 0 ? "发音和助记图缓存，共 " + sizeText(n) + "。"
                 : "发音和助记图缓存，暂时是空的。";
     }
 
-    private void confirmClearCache() {
+    void confirmClearCache() {
         final long n = wordCacheSize();
         if (n <= 0) { toast("没有可清理的缓存"); return; }
         confirmAction("清理缓存？",
@@ -8683,7 +8273,7 @@ public class MainActivity extends Activity {
 
     /** 「恢复默认设置」：只重置设置类键值，收藏/历史/每日一句/登录这些用户数据一律不动。
      *  以前是 prefs.edit().clear()，一点就把收藏和登录一起清了（用户反馈「全部东西都没了」）。 */
-    private void resetSettingsToDefault() {
+    void resetSettingsToDefault() {
         prefs.edit()
                 .remove("font_size").remove("list_size").remove("title_size").remove("sub_size")
                 .remove("ui_scale")
@@ -8844,13 +8434,13 @@ public class MainActivity extends Activity {
     }
 
     /** 开关型设置行：点整行切换，右侧显示开/关。 */
-    private View toggleRow(String label, boolean on, View.OnClickListener onClick) {
+    View toggleRow(String label, boolean on, View.OnClickListener onClick) {
         return toggleRow(label, on, onClick, true);
     }
 
     /** autoVibrate=false 用于「震动反馈」这一行自己：它要按切换后的状态决定震不震，
      *  不能让这里先震（关→开时还关着，震不出来；开→关时又白震一下）。 */
-    private View toggleRow(String label, boolean on, final View.OnClickListener onClick,
+    View toggleRow(String label, boolean on, final View.OnClickListener onClick,
                            final boolean autoVibrate) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -9096,7 +8686,7 @@ public class MainActivity extends Activity {
             renderOrder();
             scrollToTop(orderScroll);
         } else if (s == S_CROWN) {
-            renderCrown();
+            crownPage.render();
             scrollToTop(crownScroll);
         } else if (s == S_MYCONTENT) {
             renderMyContent();
@@ -9305,7 +8895,7 @@ public class MainActivity extends Activity {
         taskTracker.cancelAll();
         bubbleHandler.removeCallbacksAndMessages(null);
         dismissCodeDialog();
-        dismissUpdateDialog();
+        updateUi.dismiss();
         cancelAiGestureTasks();
         if (aiWebView != null) {
             try { aiWebView.destroy(); } catch (Throwable ignored) { }
@@ -9387,7 +8977,7 @@ public class MainActivity extends Activity {
 
     /** 拖动预览时把下载进度卡重新提到最上层。 */
     private void ensureOverlaysOnTop() {
-        if (progBox != null && progBox.getVisibility() == View.VISIBLE) progBox.bringToFront();
+        updateUi.bringToFront();
     }
 
     /** 手势被上层接管时（双指接管、右滑返回），给下面已经收下 ACTION_DOWN 的控件补一个 CANCEL：
@@ -9502,12 +9092,12 @@ public class MainActivity extends Activity {
                     log("CROWN", "SCROLL v=" + v + " src=" + ev.getSource());
                 }
             }
-            if (!crownOn()) return super.dispatchGenericMotionEvent(ev);
+            if (!crownPage.crownOn()) return super.dispatchGenericMotionEvent(ev);
             // 元素周期表只用触摸操作（用户 2026-12-16 定）：表冠在周期表页不接管滚动
             if (screen != S_AI_WEB && screen != S_PTABLE) {
                 ScrollView sc = currentScrollForCrown();
                 if (sc != null) {
-                    int dy = CrownScroll.delta(v, sc.getHeight(), crownSpeed(), crownReverse());
+                    int dy = CrownScroll.delta(v, sc.getHeight(), crownPage.crownSpeed(), crownPage.crownReverse());
                     if (dy != 0) {
                         crownScrollBy(sc, dy);
                         return true;
@@ -9521,12 +9111,12 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         // 有些手表把表冠映射成方向键：上 / 下键当滚轮用（没有可滚的页面就照常交给系统）
-        if (crownOn() && screen != S_PTABLE
+        if (crownPage.crownOn() && screen != S_PTABLE
                 && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
             ScrollView sc = currentScrollForCrown();
             if (sc != null) {
                 int dy = CrownScroll.delta(keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1f : -1f,
-                        sc.getHeight(), crownSpeed(), crownReverse());
+                        sc.getHeight(), crownPage.crownSpeed(), crownPage.crownReverse());
                 if (dy != 0) {
                     if (logEnabled) log("CROWN", "KEY " + keyCode);
                     crownScrollBy(sc, dy);
@@ -10599,7 +10189,7 @@ public class MainActivity extends Activity {
 
     /** 反馈页那几个入口按钮：字号、内边距、图标尺寸必须完全一致，
      *  否则高矮不齐看着很别扭（反馈 #46 就是这么来的）。新增同类按钮一律用它。 */
-    private TextView fbActionBtn(String text, String icon, int textColor, int bg) {
+    TextView fbActionBtn(String text, String icon, int textColor, int bg) {
         TextView b = new TextView(this);
         b.setText(text);
         b.setTextSize(m.backSize);
@@ -10818,7 +10408,7 @@ public class MainActivity extends Activity {
     }
 
     // ================= 显示调节 =================
-    private interface OnFloatChange { void onChanged(float v); }
+    interface OnFloatChange { void onChanged(float v); }
 
     /** 滑块松手时的回调：用于在用户调完后统一保存并重建界面。 */
     private interface OnFloatRelease { void onReleased(float v); }
@@ -10850,18 +10440,7 @@ public class MainActivity extends Activity {
         orderScreen.addView(orderScroll, lw());
     }
 
-    /** 表冠调整页：开关 / 反向 / 速度（速度滑条复用显示调节那套 sliderRow）。 */
-    private void buildCrownScreen() {
-        crownScroll = new OverScrollScrollView(this);
-        crownScroll.setVerticalScrollBarEnabled(false);
-        roundPadScroll(crownScroll);
-        crownInner = new LinearLayout(this);
-        crownInner.setOrientation(LinearLayout.VERTICAL);
-        crownScroll.addView(crownInner);
-        crownScreen.addView(crownScroll, lw());
-    }
-
-    // ================= W6：我的内容（自定义内容包） =================
+// ================= W6：我的内容（自定义内容包） =================
     private void buildMyContentScreen() {
         myContentScroll = new OverScrollScrollView(this);
         myContentScroll.setVerticalScrollBarEnabled(false);
@@ -13601,60 +13180,6 @@ public class MainActivity extends Activity {
                 });
     }
 
-    /** 表冠调整：开关、反向、速度（速度滑条复用显示调节的 sliderRow）。改完立即生效（表冠事件每次读 prefs）。 */
-    private void renderCrown() {
-        int keepY = (crownInner.getChildCount() > 0) ? crownScroll.getScrollY() : -1;
-        crownInner.removeAllViews();
-        if (overDist() > 0) crownInner.addView(makeScrollSpacer());
-        crownInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
-            public void onClick(View v) { goBack(S_SETTINGS); }
-        }), wrapM());
-        crownInner.addView(pageTitle("表冠调整"), wrap());
-        crownInner.addView(grayTip("旋转表冠滚动页面。"), wrap());
-
-        crownInner.addView(toggleRow("表冠滚动", crownOn(), new View.OnClickListener() {
-            public void onClick(View v) {
-                prefs.edit().putBoolean("crown_on", !crownOn()).apply();
-                renderCrown();
-            }
-        }), wrap());
-        crownInner.addView(settingsHint("关闭后旋转表冠不滚动页面。", false), wrap());
-        crownInner.addView(toggleRow("反方向", crownReverse(), new View.OnClickListener() {
-            public void onClick(View v) {
-                prefs.edit().putBoolean("crown_reverse", !crownReverse()).apply();
-                renderCrown();
-            }
-        }), wrap());
-        crownInner.addView(settingsHint("旋转的方向反了，就把这个打开。", false), wrap());
-
-        crownInner.addView(sliderRow("表冠速度（1 慢 → 3 快）", crownSpeed() + 1, 1, 3, 1, "档",
-                new OnFloatChange() {
-                    public void onChanged(float v) { saveCrownSpeed(Math.round(v) - 1); }
-                }));
-        crownInner.addView(settingsHint("每转一格滚动多少，默认 2 档。", true), wrap());
-        padInner(crownInner);
-        if (keepY >= 0) scrollToY(crownScroll, keepY);
-        else scrollToTop(crownScroll);
-    }
-
-    private boolean crownOn() { return prefs.getBoolean("crown_on", true); }
-
-    private boolean crownReverse() { return prefs.getBoolean("crown_reverse", false); }
-
-    /** 速度档位 0=慢 / 1=中 / 2=快（默认 1）。 */
-    private int crownSpeed() {
-        int v = prefs.getInt("crown_speed", CrownScroll.SPEED_DEFAULT);
-        return v < 0 ? 0 : (v > 2 ? 2 : v);
-    }
-
-    private void saveCrownSpeed(int level) {
-        if (level < 0) level = 0;
-        if (level > 2) level = 2;
-        if (level != prefs.getInt("crown_speed", CrownScroll.SPEED_DEFAULT)) {
-            prefs.edit().putInt("crown_speed", level).apply();
-        }
-    }
-
     /** 连排列表里的分隔线：1 像素，左右留缩进，比卡片底色亮一档。 */
     private View orderDivider() {
         View v = new View(this);
@@ -13831,12 +13356,12 @@ public class MainActivity extends Activity {
     }
 
     /** 一行滑块：上方标签与当前值，下方 SeekBar。 */
-    private View sliderRow(String label, float value, float min, float max, float step,
+    View sliderRow(String label, float value, float min, float max, float step,
                            String unit, OnFloatChange onChange) {
         return sliderRow(label, value, min, max, step, unit, onChange, null);
     }
 
-    private View sliderRow(String label, float value, float min, float max, float step,
+    View sliderRow(String label, float value, float min, float max, float step,
                            final String unit, final OnFloatChange onChange,
                            final OnFloatRelease onRelease) {
         LinearLayout box = new LinearLayout(this);
@@ -14305,214 +13830,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void buildFeedbackScreen() {
-        feedbackScroll = new OverScrollScrollView(this);
-        feedbackScroll.setVerticalScrollBarEnabled(false);
-        roundPadScroll(feedbackScroll);
-        feedbackInner = new LinearLayout(this);
-        feedbackInner.setOrientation(LinearLayout.VERTICAL);
-        feedbackScroll.addView(feedbackInner);
-        feedbackScreen.addView(feedbackScroll, lw());
 
-        feedbackInner.addView(makeBack("‹ 返回设置", new View.OnClickListener() {
-            public void onClick(View v) { goBack(S_SETTINGS); }
-        }), wrapM());
 
-        TextView title = new TextView(this);
-        title.setText("反馈与建议");
-        title.setTextSize(m.titleSize);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(C_PRIMARY);
-        title.setGravity(Gravity.CENTER);
-        feedbackInner.addView(title, wrap());
 
-        fbStatusTxt = new TextView(this);
-        fbStatusTxt.setTextSize(m.subtitleSize - 1f);
-        fbStatusTxt.setTextColor(C_PRIMARY);
-        fbStatusTxt.setGravity(Gravity.CENTER);
-        fbStatusTxt.setPadding(dp(6), dp(8), dp(6), dp(8));
-        fbStatusTxt.setBackgroundDrawable(pill(C_PILL));
-        fbStatusTxt.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (ghToken == null) showScreen(S_PROFILE);
-            }
-        });
-        LinearLayout.LayoutParams stLp = wrap();
-        stLp.topMargin = dp(4);
-        feedbackInner.addView(fbStatusTxt, stLp);
-
-        feedbackInner.addView(sectionHeader("类型"), wrap());
-        // 3 列排 2 行：2 列排 3 行的话最后一行会被屏幕下缘/圆弧裁掉，点不到
-        final int fbCols = 3;
-        for (int row = 0; row * fbCols < FB_TYPES.length; row++) {
-            LinearLayout line = new LinearLayout(this);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            int cols = Math.min(fbCols, FB_TYPES.length - row * fbCols);
-            for (int col = 0; col < cols; col++) {
-                final int idx = row * fbCols + col;
-                TextView b = new TextView(this);
-                b.setText(FB_TYPES[idx]);
-                b.setTextSize(Math.max(9f, m.subtitleSize - 2f));
-                b.setGravity(Gravity.CENTER);
-                b.setPadding(dp(3), dp(9), dp(3), dp(9));
-                b.setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        vibrate();
-                        fbType = idx;
-                        updateTypeButtons();
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) lp.leftMargin = dp(3);
-                if (col < cols - 1) lp.rightMargin = dp(3);
-                line.addView(b, lp);
-                fbTypeBtns[idx] = b;
-            }
-            LinearLayout.LayoutParams llp = wrap();
-            llp.bottomMargin = dp(4);
-            feedbackInner.addView(line, llp);
-        }
-
-        // 类型说明：跟着当前选中的类型变，用户不用猜哪个合适
-        fbTypeHint = new TextView(this);
-        fbTypeHint.setTextSize(Math.max(9f, m.subtitleSize - 2f));
-        fbTypeHint.setTextColor(C_SUB);
-        fbTypeHint.setGravity(Gravity.CENTER);
-        fbTypeHint.setPadding(dp(6), dp(4), dp(6), dp(6));
-        LinearLayout.LayoutParams thp = wrap();
-        thp.bottomMargin = dp(2);
-        feedbackInner.addView(fbTypeHint, thp);
-
-        feedbackInner.addView(sectionHeader("描述"), wrap());
-        fbDesc = new EditText(this);
-        fbDesc.setHint("哪一节、哪句话有问题，或想要什么功能…");
-        fbDesc.setTextSize(m.subtitleSize - 1f);
-        fbDesc.setTextColor(Color.WHITE);
-        fbDesc.setHintTextColor(C_SUB);
-        fbDesc.setBackgroundDrawable(pill(C_PILL));
-        fbDesc.setPadding(dp(10), dp(8), dp(10), dp(8));
-        fbDesc.setMinLines(3);
-        fbDesc.setGravity(Gravity.TOP | Gravity.START);
-        fbDesc.setText(fbDraft);
-        fbDesc.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            public void afterTextChanged(Editable s) { fbDraft = s.toString(); }
-        });
-        feedbackInner.addView(fbDesc, wrap());
-
-        // 附带日志开关：只在日志开启时可开，方便排查闪退类问题
-        final TextView attachBtn = new TextView(this);
-        attachBtn.setText("附带日志（当前：关）");
-        attachBtn.setTextSize(m.backSize);
-        attachBtn.setTextColor(logEnabled ? C_PRIMARY : C_SUB);
-        attachBtn.setGravity(Gravity.CENTER);
-        attachBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
-        attachBtn.setBackgroundDrawable(pill(logEnabled && fbAttachLog ? 0xFF14384A : C_PILL));
-        attachBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (!logEnabled) {
-                    toast("请先在「设置 → 记录日志」里开启日志");
-                    return;
-                }
-                fbAttachLog = !fbAttachLog;
-                attachBtn.setText("附带日志（当前：" + (fbAttachLog ? "开" : "关") + "）");
-                attachBtn.setBackgroundDrawable(pill(fbAttachLog ? 0xFF14384A : C_PILL));
-            }
-        });
-        LinearLayout.LayoutParams atLp = wrap();
-        atLp.topMargin = dp(8);
-        atLp.bottomMargin = dp(6);
-        feedbackInner.addView(attachBtn, atLp);
-
-        TextView diag = new TextView(this);
-        diag.setText("自动附带：版本 " + appVersion() + "（" + appVersionCode() + "）· " + Build.MODEL
-                + " · Android " + Build.VERSION.RELEASE + " · " + (m.round ? "圆屏" : "方屏"));
-        diag.setTextSize(m.subtitleSize - 2.5f);
-        diag.setTextColor(C_SUB);
-        diag.setGravity(Gravity.CENTER);
-        diag.setPadding(dp(4), dp(5), dp(4), dp(8));
-        feedbackInner.addView(diag, wrap());
-
-        TextView note = new TextView(this);
-        note.setText("提交后会以你的 GitHub 账号在该仓库公开建一条 Issue，别人也能看到。");
-        note.setGravity(Gravity.CENTER);
-        note.setTextSize(m.subtitleSize - 2.5f);
-        note.setTextColor(C_SUB);
-        note.setPadding(dp(4), 0, dp(4), dp(8));
-        feedbackInner.addView(note, wrap());
-
-        fbSubmitBtn = fbActionBtn("提交反馈", "ic_feedback", C_PRIMARY, 0xFF14384A);
-        fbSubmitBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                submitFeedback();
-            }
-        });
-        feedbackInner.addView(fbSubmitBtn, wrap());
-
-        TextView mineBtn = fbActionBtn("我的反馈记录", "ic_assignment", C_PRIMARY, C_PILL);
-        mineBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (ghToken == null) {
-                    toast("请先在个人主页登录 GitHub");
-                    showScreen(S_PROFILE);
-                    return;
-                }
-                mineAllMode = false;
-                if (mineHeader != null) mineHeader.setText("‹ 返回反馈");
-                showScreen(S_MYFEEDBACK);
-                loadMyIssues();
-            }
-        });
-        LinearLayout.LayoutParams mlp = wrap();
-        mlp.topMargin = dp(8);
-        feedbackInner.addView(mineBtn, mlp);
-
-        // 仅项目所有者（@hnxy114514）可见：查看仓库里所有人的反馈（含已/未处理）
-        fbAllBtn = fbActionBtn("查看全部反馈", "ic_person", 0xFF4FC3F7, 0xFF10222B);
-        fbAllBtn.setVisibility(View.GONE);
-        fbAllBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                if (ghToken == null) {
-                    toast("请先在个人主页登录 GitHub");
-                    showScreen(S_PROFILE);
-                    return;
-                }
-                mineAllMode = true;
-                if (mineHeader != null) mineHeader.setText("‹ 全部反馈");
-                showScreen(S_MYFEEDBACK);
-                loadMyIssues();
-            }
-        });
-        LinearLayout.LayoutParams allLp = wrap();
-        allLp.topMargin = dp(6);
-        feedbackInner.addView(fbAllBtn, allLp);
-        padInner(feedbackInner);
-    }
-
-    private void updateFeedbackUi() {
-        if (fbStatusTxt == null) return;
-        if (ghToken == null) {
-            fbStatusTxt.setText("未登录 GitHub · 点这里去登录");
-            fbStatusTxt.setTextColor(C_PRIMARY);
-        } else {
-            fbStatusTxt.setText("已登录 " + (ghLogin != null ? "@" + ghLogin : "GitHub"));
-            fbStatusTxt.setTextColor(C_SUB);
-        }
-        if (fbAllBtn != null) fbAllBtn.setVisibility(isAdmin() ? View.VISIBLE : View.GONE);
-        updateTypeButtons();
-    }
 
     /** 项目所有者本人（@hnxy114514）可查看全部反馈。 */
-    private boolean isAdmin() {
-        return "hnxy114514".equalsIgnoreCase(ghLogin);
-    }
+
 
     private void updateProfileUi() {
         if (profStatusTxt == null) return;
@@ -14550,20 +13873,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void updateTypeButtons() {
-        for (int i = 0; i < fbTypeBtns.length; i++) {
-            TextView b = fbTypeBtns[i];
-            if (b == null) continue;
-            boolean on = (i == fbType);
-            b.setTextColor(on ? C_PRIMARY : C_SUB);
-            b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            b.setBackgroundDrawable(pill(on ? 0xFF14384A : C_PILL));
-        }
-        // 说明行跟着当前选中的类型变，用户不用猜哪个合适
-        if (fbTypeHint != null && fbType >= 0 && fbType < FB_TYPE_HINTS.length) {
-            fbTypeHint.setText(FB_TYPE_HINTS[fbType]);
-        }
-    }
+
+
+    private void updateFeedbackUi() { feedbackPage.updateUi(); }
+
+    private boolean isAdmin() { return feedbackPage.isAdmin(); }
 
     private void loadGitHub() {
         SharedPreferences gp = ghSecretPrefs();
@@ -14762,7 +14076,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void submitFeedback() {
+    void submitFeedback() {
         final String desc = fbDesc.getText().toString().trim();
         if (desc.length() < 5) {
             toast("请先写清问题或建议（至少 5 个字）");
@@ -14853,7 +14167,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int appVersionCode() {
+    int appVersionCode() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
         } catch (Exception e) {
@@ -15058,7 +14372,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void loadMyIssues() {
+    void loadMyIssues() {
         mineIssues.clear();
         mineRows.clear();
         mineRows.add(new String[]{"正在加载…", "", "#FF8A8A8A"});
@@ -15872,7 +15186,7 @@ public class MainActivity extends Activity {
     private void maybeStarIntro() {
         if (starUnlocked()) return;
         if (screen != S_SUBJECT) return;
-        if (updateDialog != null && updateDialog.isShowing()) return;
+        if (updateUi.isShowing()) return;
         int today = todayDay();
         if (!StarGate.canRemindToday(prefs.getInt("star_intro_day", 0), today)) return;
         prefs.edit().putInt("star_intro_day", today).apply();
