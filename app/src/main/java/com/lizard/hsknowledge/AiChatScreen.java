@@ -1247,7 +1247,7 @@ final class AiChatScreen {
         chatStopFlag = false;
         try { computeRelated(msg); } catch (Throwable ignored) { }
         saveCurrentChat();
-        a.runOnUiThread(new Runnable() {
+        a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
                 if (!a.alive()) return;
@@ -1265,7 +1265,7 @@ final class AiChatScreen {
         chatBusy = false;
         chatStopFlag = false;
         saveCurrentChat();
-        a.runOnUiThread(new Runnable() {
+        a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
                 if (!a.alive()) return;
