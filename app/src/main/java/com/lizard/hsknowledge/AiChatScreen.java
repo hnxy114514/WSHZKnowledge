@@ -1246,7 +1246,7 @@ final class AiChatScreen {
         chatBusy = false;
         chatStopFlag = false;
         try { computeRelated(msg); } catch (Throwable ignored) { }
-        saveCurrentChat();
+        saveCurrentChat(true);
         a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1264,7 +1264,7 @@ final class AiChatScreen {
         msg.streaming = false;
         chatBusy = false;
         chatStopFlag = false;
-        saveCurrentChat();
+        saveCurrentChat(true);
         a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1294,7 +1294,9 @@ final class AiChatScreen {
     }
 
     /** 存最近 100 条（半截的流不存）。切后台被系统杀掉后回来还能看到。 */
-    private void saveChatHistory() {
+    private void saveChatHistory() { saveChatHistory(false); }
+
+    private void saveChatHistory(boolean sync) {
         final JSONArray arr = new JSONArray();
         int from = Math.max(0, chatMsgs.size() - 100);
         for (int i = from; i < chatMsgs.size(); i++) {
@@ -1311,16 +1313,27 @@ final class AiChatScreen {
                 arr.put(o);
             } catch (Exception ignored) { }
         }
+        if (sync) {
+            writeChatHistory(arr);
+            return;
+        }
         a.runBg("ai-chat-save", new Runnable() {
             public void run() {
-                try {
-                    java.io.FileOutputStream fo = new java.io.FileOutputStream(chatStoreFile());
-                    fo.write(arr.toString().getBytes("UTF-8"));
-                    fo.flush();
-                    fo.close();
-                } catch (Exception ignored) { }
+                writeChatHistory(arr);
             }
         });
+    }
+
+    private void writeChatHistory(JSONArray arr) {
+        try {
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(chatStoreFile());
+            try {
+                fo.write(arr.toString().getBytes("UTF-8"));
+                fo.flush();
+            } finally { fo.close(); }
+        } catch (Exception e) {
+            a.noteFailure("ai-chat", "save-history", e);
+        }
     }
 
     /** 进对话页时恢复；内存里已有内容就不覆盖。 */
@@ -1395,9 +1408,11 @@ final class AiChatScreen {
     }
 
     /** 当前会话按 chatRefLabel 存到主历史或引用历史。 */
-    private void saveCurrentChat() {
-        if (chatRefLabel == null || chatRefLabel.length() == 0) saveChatHistory();
-        else saveRefSession(chatRefLabel, chatMsgs);
+    private void saveCurrentChat() { saveCurrentChat(false); }
+
+    private void saveCurrentChat(boolean sync) {
+        if (chatRefLabel == null || chatRefLabel.length() == 0) saveChatHistory(sync);
+        else saveRefSession(chatRefLabel, chatMsgs, sync);
     }
 
     private File refStoreFile() {
@@ -1419,7 +1434,9 @@ final class AiChatScreen {
         return out;
     }
 
-    private void saveRefSession(String label, List<ChatMsg> msgs) {
+    private void saveRefSession(String label, List<ChatMsg> msgs) { saveRefSession(label, msgs, false); }
+
+    private void saveRefSession(String label, List<ChatMsg> msgs, boolean sync) {
         JSONArray arr = new JSONArray();
         try {
             JSONArray mj = new JSONArray();
@@ -1452,16 +1469,27 @@ final class AiChatScreen {
             }
         } catch (Exception ignored) { }
         final JSONArray out = arr;
+        if (sync) {
+            writeRefSessions(out);
+            return;
+        }
         a.runBg("ai-chat-ref-save", new Runnable() {
             public void run() {
-                try {
-                    java.io.FileOutputStream fo = new java.io.FileOutputStream(refStoreFile());
-                    fo.write(out.toString().getBytes("UTF-8"));
-                    fo.flush();
-                    fo.close();
-                } catch (Exception ignored) { }
+                writeRefSessions(out);
             }
         });
+    }
+
+    private void writeRefSessions(JSONArray out) {
+        try {
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(refStoreFile());
+            try {
+                fo.write(out.toString().getBytes("UTF-8"));
+                fo.flush();
+            } finally { fo.close(); }
+        } catch (Exception e) {
+            a.noteFailure("ai-chat", "save-ref", e);
+        }
     }
 
     /** 对话历史：主对话 + 最近 20 条引用对话。深色列表弹窗，样式与「选模型」一致。 */

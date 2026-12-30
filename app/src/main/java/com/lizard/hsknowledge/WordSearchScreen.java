@@ -593,7 +593,10 @@ final class WordSearchScreen {
             public void run() {
                 String body = null;
                 try { body = a.httpGetTextDict(SEARCH_SUGGEST + urlEnc(key), 4000, 6000); }
-                catch (Throwable ignored) { body = null; }
+                catch (Exception e) {
+                    a.noteFailure("word-search", "online-suggest", e);
+                    body = null;
+                }
                 final String b = body;
                 a.postUi(new Runnable() {
                     public void run() {
@@ -668,7 +671,10 @@ final class WordSearchScreen {
             public void run() {
                 JSONObject o = null;
                 try { o = new JSONObject(a.httpGetTextDict(SEARCH_DICT + urlEnc(word), 4000, 8000)); }
-                catch (Throwable ignored) { o = null; }
+                catch (Exception e) {
+                    a.noteFailure("word-search", "online-word", e);
+                    o = null;
+                }
                 final JSONObject r = o;
                 a.postUi(new Runnable() {
                     public void run() {

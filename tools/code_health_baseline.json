@@ -1,7 +1,7 @@
 {
  "main_activity_lines": 15592,
  "java_files": 67,
- "total_java_lines": 31814,
+ "total_java_lines": 31848,
  "raw_threads": {
   "MainActivity.java": 2
  },
@@ -16,7 +16,7 @@
   "WordCloud.java": 21,
   "WordDayStats.java": 9,
   "WordHomeScreen.java": 2,
-  "WordSearchScreen.java": 10,
+  "WordSearchScreen.java": 8,
   "WordSettingsScreen.java": 2,
   "WordStudyScreen.java": 2,
   "WordSyncController.java": 2

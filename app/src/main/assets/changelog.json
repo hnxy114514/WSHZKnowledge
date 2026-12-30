@@ -2,6 +2,15 @@
  "version": 1,
  "log": [
   {
+   "v": "5.6.1pre8",
+   "d": "12-30",
+   "items": [
+    "W7 复核后续：AI 对话完成/失败时在后台线程直接落盘，避免 Activity 销毁取消任务导致最后一次聊天或引用会话记录丢失；写盘失败记录来源。",
+    "WordSearchScreen 在线建议/词条两处网络调用改为 catch(Exception) + noteFailure，去掉 2 处静默 catch(Throwable)；全仓 catch(Throwable) 从 153 降到 151。",
+    "桌面测试 38 组 787 项通过；本次只发测试版，正式版仍为 5.6.0。"
+   ]
+  },
+  {
    "v": "5.6.1pre7",
    "d": "12-30",
    "items": [
