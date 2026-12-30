@@ -1056,13 +1056,11 @@ final class AiChatScreen {
         final int think = a.aiApiThinkIdx;
         final JSONArray ctx = chatContext(a.aiApiCtx);
         final ChatMsg target = chatMsgs.get(chatMsgs.size() - 1);
-        Thread t = new Thread(new Runnable() {
+        a.runBg("ai-chat-stream", new Runnable() {
             public void run() {
                 chatRun(model, temp, maxTok, think, ctx, target);
             }
         });
-        t.setDaemon(true);
-        t.start();
     }
 
     /** 请求体分三档：全参数 → 去掉思考强度 → 只留模型和消息。
@@ -1313,7 +1311,7 @@ final class AiChatScreen {
                 arr.put(o);
             } catch (Exception ignored) { }
         }
-        new Thread(new Runnable() {
+        a.runBg("ai-chat-save", new Runnable() {
             public void run() {
                 try {
                     java.io.FileOutputStream fo = new java.io.FileOutputStream(chatStoreFile());
@@ -1322,7 +1320,7 @@ final class AiChatScreen {
                     fo.close();
                 } catch (Exception ignored) { }
             }
-        }).start();
+        });
     }
 
     /** 进对话页时恢复；内存里已有内容就不覆盖。 */
@@ -1454,7 +1452,7 @@ final class AiChatScreen {
             }
         } catch (Exception ignored) { }
         final JSONArray out = arr;
-        new Thread(new Runnable() {
+        a.runBg("ai-chat-ref-save", new Runnable() {
             public void run() {
                 try {
                     java.io.FileOutputStream fo = new java.io.FileOutputStream(refStoreFile());
@@ -1463,7 +1461,7 @@ final class AiChatScreen {
                     fo.close();
                 } catch (Exception ignored) { }
             }
-        }).start();
+        });
     }
 
     /** 对话历史：主对话 + 最近 20 条引用对话。深色列表弹窗，样式与「选模型」一致。 */

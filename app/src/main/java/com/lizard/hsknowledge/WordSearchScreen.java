@@ -288,13 +288,13 @@ final class WordSearchScreen {
         }
         a.searchIxBuilding = true;
         updateSearchStatus();
-        new Thread(new Runnable() {
+        a.runBg("wordsearch-index", new Runnable() {
             public void run() {
                 final ArrayList<MainActivity.BookIx> built = buildSearchIndex();
                 int total = 0;
                 if (built != null) for (MainActivity.BookIx b : built) total += b.words.size();
                 final int tot = total;
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         a.searchIxBuilding = false;
                         if (built != null) {
@@ -308,7 +308,7 @@ final class WordSearchScreen {
                     }
                 });
             }
-        }).start();
+        });
     }
 
      ArrayList<MainActivity.BookIx> buildSearchIndex() {
@@ -416,7 +416,7 @@ final class WordSearchScreen {
         }
         final int seq = a.wSearchSeq;
         showSearchNote("正在词书里找「" + key + "」…");
-        new Thread(new Runnable() {
+        a.runBg("wordsearch-local", new Runnable() {
             public void run() {
                 final byte[] kb = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 final ArrayList<MainActivity.Hit> hits = new ArrayList<MainActivity.Hit>();
@@ -428,14 +428,14 @@ final class WordSearchScreen {
                     if (hits.size() >= WORD_SEARCH_LIMIT) break;
                     if (System.currentTimeMillis() > deadline) break;
                 }
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         if (seq != a.wSearchSeq || a.screen != MainActivity.S_WORD_SEARCH || a.wSearchResults == null) return;
                         renderChineseHits(key, hits, means);
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 扫一本书的正文；行号只在「有词头的行」上递增，必须和 .idx 的计数规则一致。 */
@@ -589,13 +589,13 @@ final class WordSearchScreen {
         if (cached != null) { renderOnlineRows(cached); return; }
 
         final int seq = a.wSearchSeq;
-        new Thread(new Runnable() {
+        a.runBg("wordsearch-online", new Runnable() {
             public void run() {
                 String body = null;
                 try { body = a.httpGetTextDict(SEARCH_SUGGEST + urlEnc(key), 4000, 6000); }
                 catch (Throwable ignored) { body = null; }
                 final String b = body;
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         if (seq != a.wSearchSeq || a.screen != MainActivity.S_WORD_SEARCH || a.wSearchResults == null) return;
                         if (b == null) {
@@ -614,7 +614,7 @@ final class WordSearchScreen {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private ArrayList<String[]> parseSuggest(String body) {
@@ -664,13 +664,13 @@ final class WordSearchScreen {
         MainActivity.Hit local = findLocalExact(word);
         if (local != null) { pushWordSearchHist(word); a.showWordDetail(local.bk, local.line); return; }
         a.toast("正在查 " + word + "…");
-        new Thread(new Runnable() {
+        a.runBg("wordsearch-word", new Runnable() {
             public void run() {
                 JSONObject o = null;
                 try { o = new JSONObject(a.httpGetTextDict(SEARCH_DICT + urlEnc(word), 4000, 8000)); }
                 catch (Throwable ignored) { o = null; }
                 final JSONObject r = o;
-                a.runOnUiThread(new Runnable() {
+                a.postUi(new Runnable() {
                     public void run() {
                         if (r == null) { a.toast("查询失败，检查网络"); return; }
                         // 查到了才记进最近搜索，失败或空结果不留死词
@@ -679,7 +679,7 @@ final class WordSearchScreen {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     /** 在已建好的多书索引里找完全一样的词（大小写不敏感）。 */

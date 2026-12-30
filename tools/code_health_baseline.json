@@ -1,11 +1,9 @@
 {
  "main_activity_lines": 15592,
  "java_files": 67,
- "total_java_lines": 31816,
+ "total_java_lines": 31814,
  "raw_threads": {
-  "AiChatScreen.java": 3,
-  "MainActivity.java": 2,
-  "WordSearchScreen.java": 4
+  "MainActivity.java": 2
  },
  "catch_throwable": {
   "AboutScreen.java": 1,
