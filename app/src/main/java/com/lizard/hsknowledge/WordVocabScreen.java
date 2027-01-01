@@ -75,38 +75,31 @@ final class WordVocabScreen {
 
     private void group(String title, java.util.Set<Integer> ids, boolean removable) {
         if (ids.isEmpty()) return;
-        TextView toggle = a.wordBtn(title + " · " + ids.size(), false);
+        LinearLayout card = a.sectionBox(title, ids.size(), removable ? 0xFFFF8A80 : MainActivity.C_PRIMARY);
+        TextView toggle = a.wordBtn("展开单词", false);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setVisibility(View.GONE);
-        a.wordVocabInner.addView(toggle, a.wrapGap(6));
-        a.wordVocabInner.addView(box, a.wrap());
+        ArrayList<Integer> words = new ArrayList<>(ids);
+        TextView all = a.wordBtn("练习全部", true);
+        all.setOnClickListener(v -> train(words));
+        card.addView(all, a.wrapGap(6));
+        TextView custom = a.wordBtn("自定义数量", false);
+        custom.setOnClickListener(v -> WordPopup.quantity(a, words.size(), n -> train(WeakHistory.sample(words, n))));
+        card.addView(custom, a.wrapGap(5));
+        card.addView(toggle, a.wrapGap(5));
+        card.addView(box, a.wrap());
+        a.wordVocabInner.addView(card, a.wrapGap(14));
         toggle.setOnClickListener(v -> {
             box.setVisibility(box.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            toggle.setText(box.getVisibility() == View.VISIBLE ? "收起单词" : "展开单词");
             if (box.getChildCount() > 0) return;
-            ArrayList<Integer> words = new ArrayList<>(ids);
-            for (int n : new int[]{0, 10, 20}) {
+            for (int n : new int[]{10, 20}) {
                 if (n > words.size()) continue;
-                TextView b = a.wordBtn(n == 0 ? "练习全部" : "随机 " + n + " 个", n == 0);
-                b.setOnClickListener(x -> train(n == 0 ? words : WeakHistory.sample(words, n)));
+                TextView b = a.wordBtn("随机 " + n + " 个", false);
+                b.setOnClickListener(x -> train(WeakHistory.sample(words, n)));
                 box.addView(b, a.wrapGap(5));
             }
-            android.widget.EditText count = new android.widget.EditText(a);
-            count.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            count.setHint("数量 1–" + words.size());
-            count.setTextSize(a.m.subtitleSize);
-            count.setTextColor(MainActivity.C_TEXT);
-            count.setHintTextColor(MainActivity.C_SUB);
-            box.addView(count, a.wrap());
-            TextView custom = a.wordBtn("按数量随机练习", false);
-            custom.setOnClickListener(x -> {
-                int n;
-                try { n = Integer.parseInt(count.getText().toString()); }
-                catch (NumberFormatException invalid) { n = 0; }
-                if (n < 1 || n > words.size()) { a.toast("请输入 1 到 " + words.size()); return; }
-                train(WeakHistory.sample(words, n));
-            });
-            box.addView(custom, a.wrapGap(5));
             more(box, words, removable, 0);
         });
     }

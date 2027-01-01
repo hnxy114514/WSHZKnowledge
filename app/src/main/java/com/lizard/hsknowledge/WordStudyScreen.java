@@ -37,6 +37,7 @@ final class WordStudyScreen {
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         boolean stale = a.hasStaleRound();
+        skipped = PersonalWords.skipped(a);
         // 仅接续同一模式的本地轮。
         if (restoreLocalRound(null)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
@@ -228,7 +229,7 @@ final class WordStudyScreen {
     private void buildWordQueue(int mode) {
         int n = a.wWords.size(), today = a.todayDay();
         ReviewQueue.Plan plan = ReviewQueue.build(a.wProg, n, today, mode,
-                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday());
+                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday(), skipped);
 
         // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
         if (mode == 0) a.bumpReviewTotal(plan.reviewTotal);
@@ -317,13 +318,22 @@ final class WordStudyScreen {
         if (head.length() > 0) a.prefetchWordAssets(head);
     }
 
+    private java.util.BitSet skipped = new java.util.BitSet();
+    static int advanceKnown(int[] queue, int pos, java.util.BitSet known) {
+        while (pos < queue.length && known.get(queue[pos])) pos++;
+        return pos;
+    }
+    private boolean exhausted() {
+        if (!a.isBrush()) a.wQueuePos = advanceKnown(a.wQueue, a.wQueuePos, skipped);
+        return a.wQueuePos >= a.wQueue.length;
+    }
     /** 下一张卡。一轮走完还有「不认识」的，本阶段内再走一轮（最多 3 轮）；本阶段走完就切下一阶段。 */
     void nextCard() {
         if (a.wQueue == null) {
             finishSession();
             return;
         }
-        if (a.wQueuePos >= a.wQueue.length) {
+        while (exhausted()) {
             if (a.wRetryN > 0 && a.wRound < 3) {
                 // 本阶段还有没记住的，再来一轮
                 a.wRound++;
@@ -341,6 +351,11 @@ final class WordStudyScreen {
                 a.wQueue = java.util.Arrays.copyOfRange(a.wMainQueue, a.wDueCount, a.wMainQueue.length);
                 a.toast("复习完成 · 开始学 " + a.wQueue.length + " 个新词");
             } else {
+                if (!a.isBrush() && a.wCounted.isEmpty() && scores.rows.isEmpty()
+                        && a.wStatNewDone == 0 && a.wStatReviewDone == 0) {
+                    clearLocalRound();
+                    a.wQueue = null;
+                }
                 finishSession();
                 return;
             }
@@ -386,6 +401,7 @@ final class WordStudyScreen {
             int today = a.todayDay();
             for (int k = 0; k < a.wMainQueue.length; k++) {
                 int i = a.wMainQueue[k];
+                if (!a.isBrush() && skipped.get(i)) continue;
                 if (a.progShort(i, 1) == 0 && a.progByte(i, 5) == 0) continue;
                 if (a.progShort(i, 3) <= today) {
                     a.setProgShort(i, 3, Math.min(65535, today + 1));
@@ -449,6 +465,7 @@ final class WordStudyScreen {
         android.widget.ScrollView sc = new android.widget.ScrollView(a);
         sc.addView(box, a.wrap());
         a.tuneDialogScroll(sc, box);
+        WordPopup.background(a, sc);
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(a).setView(sc).create();
         close.setOnClickListener(v -> d.dismiss());
         a.tuneDialogWindow(d);
@@ -582,6 +599,7 @@ final class WordStudyScreen {
             scroll = new android.widget.ScrollView(a);
             scroll.addView(box, a.wrap());
             a.tuneDialogScroll(scroll, box);
+            WordPopup.background(a, scroll);
             dialog = new android.app.AlertDialog.Builder(a).setView(scroll).create();
             dialog.setOnDismissListener(d -> a.stopVoice());
         }
@@ -1200,6 +1218,7 @@ final class WordStudyScreen {
             return;
         }
 
+        StringBuilder savedMeaning = new StringBuilder();
         JSONArray trans = (cc == null) ? null : cc.optJSONArray("trans");
         if (trans != null) {
             for (int i = 0; i < trans.length(); i++) {
@@ -1210,6 +1229,8 @@ final class WordStudyScreen {
                 if (cn.length() == 0) continue;
                 TextView tv = new TextView(a);
                 tv.setText((pos.length() > 0 ? pos + "  " : "") + cn);
+                if (savedMeaning.length() > 0) savedMeaning.append('\n');
+                savedMeaning.append(tv.getText());
                 tv.setTextSize(a.m.backSize - 1f);
                 tv.setTextColor(MainActivity.C_TEXT);
                 tv.setPadding(0, a.dp(6), 0, 0);
@@ -1217,6 +1238,27 @@ final class WordStudyScreen {
             }
         }
 
+        PersonalLibrary.actions(a, a.wCardBox, headWord, savedMeaning.toString(), null);
+        if (!a.isBrush() && !headWord.trim().isEmpty() && a.curBook != null) {
+            final int index = a.wCurIdx;
+            final String source = a.curBook.id;
+            final RoundScores owner = scores;
+            TextView known = a.wordBtn("标为熟词并跳过", false);
+            known.setOnClickListener(v -> a.confirmAction("跳过「" + headWord + "」？",
+                    "仅对当前词书生效，不评分、不清除进度。可在个人词库恢复。", "确认跳过", MainActivity.C_PRIMARY, () -> {
+                if (!studying || pending != null || scores != owner || index != a.wCurIdx || a.curBook == null
+                        || !source.equals(a.curBook.id) || a.screen != MainActivity.S_WORD_STUDY) return;
+                try {
+                    PersonalWords p = PersonalWords.load(a.prefs);
+                    p.put(PersonalWords.familiar(source, a.wWords.get(index)), headWord);
+                    p.save(a.prefs);
+                    skipped = p.skipped(source, a.wWords);
+                    a.wQueuePos++;
+                    nextCard();
+                } catch (org.json.JSONException invalid) { a.toast("熟词未保存"); }
+            }));
+            a.wCardBox.addView(known, a.wrapGap(5));
+        }
         // 助记图：词条自带就用自己的；没有就查全局索引，任何词书的同一个词都能配上图
         String picUrl = (cc == null) ? "" : cc.optString("picture", "");
         if (picUrl.length() == 0) picUrl = a.picUrlFor(headWord);

@@ -72,10 +72,17 @@ final class WordHomeScreen {
         big.setTextColor(hasBook ? MainActivity.C_PRIMARY : MainActivity.C_SUB);
         card.addView(big);
         final int[] st = ready ? a.wordStats() : new int[]{0, 0, 0};
+        java.util.BitSet known = ready ? PersonalWords.skipped(a) : new java.util.BitSet();
+        int skippedNew = 0;
+        for (int i = known.nextSetBit(0); i >= 0; i = known.nextSetBit(i + 1)) {
+            if (a.progShort(i, 1) == 0 && a.progByte(i, 5) == 0) skippedNew++;
+        }
+        int available = Math.max(0, st[2] - skippedNew);
         boolean reviewOnly = false;
         TextView sub = new TextView(a);
         if (ready) {
-            sub.setText("已掌握 " + st[0] + " · 学习中 " + st[1] + " · 未学 " + st[2]);
+            sub.setText("已掌握 " + st[0] + " · 学习中 " + st[1] + " · 剩余新词 " + available
+                    + (known.isEmpty() ? "" : "\n手动跳过 " + known.cardinality() + " · 其中未学 " + skippedNew));
         } else {
             sub.setText("先从下面选一本，再开始背");
         }
@@ -90,7 +97,7 @@ final class WordHomeScreen {
             int doneToday = a.wordNewToday();
             int doneRev = a.reviewDoneToday();
             int planRev = Math.max(a.wordReviewTotalToday(), doneRev);
-            int freshLeft = Math.min(st[2], Math.max(0, a.wordDailyNew - doneToday));
+            int freshLeft = Math.min(available, Math.max(0, a.wordDailyNew - doneToday));
             int reviewLeft = Math.min(dueNow, Math.max(0, planRev - doneRev));
             reviewOnly = freshLeft == 0 && reviewLeft > 0;
             int newToday = a.todayNewIds().size();
@@ -104,9 +111,10 @@ final class WordHomeScreen {
             tl.setPadding(0, a.dp(6), 0, 0);
             card.addView(tl);
 
-            sub.setText(bookProgress(a.wWords.size(), st[2], a.wordDailyNew, doneToday,
-                    java.util.Calendar.getInstance()) + "\n" + sub.getText());
-            int learned = a.wWords.size() - st[2];
+            String progress = bookProgress(a.wWords.size(), available, a.wordDailyNew, doneToday, java.util.Calendar.getInstance());
+            if (skippedNew > 0) progress = "已学 " + (st[0] + st[1]) + " · " + progress.replaceFirst("^已学", "覆盖").replace("新词已学完", "暂无待学新词");
+            sub.setText(progress + "\n" + sub.getText());
+            int learned = a.wWords.size() - available;
             float frac = a.wWords.size() > 0 ? (float) learned / a.wWords.size() : 0f;
             frac = Math.max(0f, Math.min(1f, frac));
             LinearLayout bar = new LinearLayout(a);
@@ -206,6 +214,13 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+        TextView library = a.wordBtn("个人词库", false);
+        library.setOnClickListener(v -> {
+            PersonalLibrary panel = new PersonalLibrary(a);
+            panel.dialog.setOnDismissListener(d -> { if (a.screen == MainActivity.S_WORD_HOME) render(); });
+            panel.show();
+        });
+        a.wordHomeInner.addView(library, a.wrapGap(6));
         if (ready) {
             TextView history = a.wordBtn("学习统计与日历", false);
             history.setOnClickListener(v -> WordStudyScreen.showHistory(a));

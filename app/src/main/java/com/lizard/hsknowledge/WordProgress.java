@@ -132,10 +132,13 @@ public final class WordProgress {
 
     /** 到 day 那天为止要复习的词数（只算学过的）。 */
     public static int dueCount(byte[] p, int words, int day) {
+        return dueCount(p, words, day, new java.util.BitSet());
+    }
+    static int dueCount(byte[] p, int words, int day, java.util.BitSet skipped) {
         if (p == null) return 0;
         int c = 0;
         for (int i = 0; i < words; i++) {
-            if (!started(p, i)) continue;
+            if (skipped.get(i) || !started(p, i)) continue;
             if (due(p, i) <= day) c++;
         }
         return c;
@@ -143,9 +146,11 @@ public final class WordProgress {
 
     /** 还没学过的新词数。 */
     public static int freshCount(byte[] p, int words) {
-        if (p == null) return words;
+        return freshCount(p, words, new java.util.BitSet());
+    }
+    static int freshCount(byte[] p, int words, java.util.BitSet skipped) {
         int c = 0;
-        for (int i = 0; i < words; i++) if (!started(p, i)) c++;
+        for (int i = 0; i < words; i++) if (!skipped.get(i) && (p == null || !started(p, i))) c++;
         return c;
     }
 

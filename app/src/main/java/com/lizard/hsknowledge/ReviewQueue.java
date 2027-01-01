@@ -32,14 +32,19 @@ final class ReviewQueue {
         }
     }
 
-    /** 学习队列：mode 0 混合 / 1 只复习 / 3 长按追加轮。 */
+    /** 学习队列：mode 0 混合 / 1 只复习 / 3 追加轮。 */
     static Plan build(byte[] prog, int n, int today, int mode,
                       int dailyReview, int dailyNew, int reviewDone, int newDone) {
+        return build(prog, n, today, mode, dailyReview, dailyNew, reviewDone, newDone, new java.util.BitSet());
+    }
+    static Plan build(byte[] prog, int n, int today, int mode,
+                      int dailyReview, int dailyNew, int reviewDone, int newDone, java.util.BitSet skipped) {
         final byte[] p = prog;
         ArrayList<Integer> due = new ArrayList<Integer>();
         ArrayList<Integer> fresh = new ArrayList<Integer>();
 
         for (int i = 0; i < n; i++) {
+            if (skipped.get(i)) continue;
             int interval = WordProgress.interval(p, i);
             int reps = WordProgress.reps(p, i);
             if (interval == 0 && reps == 0) fresh.add(i);
@@ -55,7 +60,7 @@ final class ReviewQueue {
         });
 
         if (mode == 3) {
-            // 追加轮（长按开始）：混合 20 个 = 到期复习优先（不限每日 50 上限）+ 新词突破额度补满。
+            // 追加轮优先到期复习，再以新词补满。
             // 不碰今天不该复习的词，所以各词的间隔曲线 / 21 天「已掌握」判定不受影响。
             int roundSize = Math.max(1, dailyNew);
             int takeDue = Math.min(roundSize, due.size());

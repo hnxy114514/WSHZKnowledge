@@ -12073,12 +12073,12 @@ public class MainActivity extends Activity {
 
     /** 到指定那天为止要复习多少（完成页预告「明天」用它）。 */
     int countDueAt(int day) {
-        return WordProgress.dueCount(wProg, wWords.size(), day);
+        return WordProgress.dueCount(wProg, wWords.size(), day, PersonalWords.skipped(this));
     }
 
     /** 还没学过的新词数。 */
     private int countFresh() {
-        return WordProgress.freshCount(wProg, wWords.size());
+        return WordProgress.freshCount(wProg, wWords.size(), PersonalWords.skipped(this));
     }
 
     /** {已掌握, 学习中, 未学}。掌握 = 间隔满 21 天（到 30 天档，也就是连着记住 6 次）。 */
@@ -12405,7 +12405,7 @@ public class MainActivity extends Activity {
         tvHead.setTypeface(Typeface.DEFAULT_BOLD);
         tvHead.setTextColor(Color.WHITE);
         content.addView(tvHead, wrap());
-
+        PersonalLibrary.actions(this, content, head, android.text.TextUtils.join("\n", lines), null);
         LinearLayout phRow = new LinearLayout(this);
         phRow.setOrientation(LinearLayout.HORIZONTAL);
         phRow.setGravity(Gravity.CENTER_VERTICAL);

@@ -51,6 +51,7 @@ final class WordCloud {
     private static final String PREFIX = "hsk_";
     private static final String MANIFEST = PREFIX + "manifest.json";
     private static final String SESSION  = PREFIX + "session.json";
+    private static final String PERSONAL = PREFIX + "personal_v1.json";
     private static final String CLEANUP_FILE = "CloudSync/cleanup.json";
 
     /** 坚果云每个账号默认都有的文件夹。 */
@@ -254,6 +255,8 @@ final class WordCloud {
             return "同步失败（HTTP " + failCode + "）";
         }
         lastPulledBooks = pulled;
+        String personalError = syncPersonal(c, base + PERSONAL, e, p);
+        if (personalError != null) { mark(c, personalError); return personalError; }
         if (pulled == 0 && pushed == 0) {
             if (lastTodayChanged) {
                 mark(c, "今日数据已更新");
@@ -358,6 +361,8 @@ final class WordCloud {
             mark(c, "上传失败（HTTP " + failCode + "）");
             return "上传失败（HTTP " + failCode + "）";
         }
+        String personalError = syncPersonal(c, base + PERSONAL, e, p);
+        if (personalError != null) { mark(c, personalError); return personalError; }
         mark(c, skipped > 0
                 ? "已上传 " + ok + " 个，跳过 " + skipped + " 本（云端更新）"
                 : (failed == 0 ? "已上传 " + ok + " 个文件" : "已上传 " + ok + " 个，失败 " + failed));
@@ -838,12 +843,40 @@ final class WordCloud {
     }
 
     /** 只支持标准方法：GET / PUT / DELETE。返回 HTTP 码，-1 表示异常。 */
+    private static String syncPersonal(Context c, String url, String e, String p) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            String[] tag = new String[1];
+            int code = req("GET", url, e, p, null, out, tag, null);
+            if (code != 200 && code != 404) return "个人词库读取失败（HTTP " + code + "）";
+            try {
+                PersonalWords remote = new PersonalWords();
+                if (code == 200) remote.merge(new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                boolean dirty = remote.merge(PersonalWords.load(prefs(c)).encode());
+                if (code == 200) remote.save(prefs(c));
+                if (!dirty) return null;
+                if (code == 200 && (tag[0] == null || tag[0].isEmpty() || tag[0].startsWith("W/")))
+                    return "个人词库未上传：云端未提供可校验的版本";
+                int put = req("PUT", url, e, p, utf8(remote.encode()), null, null, code == 404 ? "*" : tag[0]);
+                if (put >= 200 && put < 300) return null;
+                if (put != 412) return "个人词库上传失败（HTTP " + put + "）";
+            } catch (org.json.JSONException invalid) { return "个人词库格式异常，未覆盖原文件"; }
+        }
+        return "个人词库正在其他设备更新，请稍后同步";
+    }
+
     private static int req(String method, String url, String email, String pass,
                            byte[] body, OutputStream out) {
+        return req(method, url, email, pass, body, out, null, null);
+    }
+    private static int req(String method, String url, String email, String pass,
+                           byte[] body, OutputStream out, String[] tag, String condition) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setRequestMethod(method);
+            if (tag != null || condition != null) c.setUseCaches(false);
+            if (condition != null) c.setRequestProperty("*".equals(condition) ? "If-None-Match" : "If-Match", condition);
             c.setConnectTimeout(12000);
             c.setReadTimeout(25000);
             c.setRequestProperty("Authorization", "Basic " + Base64.encodeToString(
@@ -858,6 +891,7 @@ final class WordCloud {
                 o.close();
             }
             int code = c.getResponseCode();
+            if (tag != null) tag[0] = c.getHeaderField("ETag");
             if (out != null && code >= 200 && code < 300) {
                 InputStream in = c.getInputStream();
                 byte[] buf = new byte[8192];
