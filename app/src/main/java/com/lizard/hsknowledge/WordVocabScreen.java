@@ -83,11 +83,11 @@ final class WordVocabScreen {
         ArrayList<Integer> words = new ArrayList<>(ids);
         TextView all = a.wordBtn("练习全部", true);
         all.setOnClickListener(v -> train(words));
-        card.addView(all, a.wrapGap(6));
+        card.addView(all, a.wrapGap(8));
         TextView custom = a.wordBtn("自定义数量", false);
         custom.setOnClickListener(v -> WordPopup.quantity(a, words.size(), n -> train(WeakHistory.sample(words, n))));
-        card.addView(custom, a.wrapGap(5));
-        card.addView(toggle, a.wrapGap(5));
+        card.addView(custom, a.wrapGap(8));
+        card.addView(toggle, a.wrapGap(8));
         card.addView(box, a.wrap());
         a.wordVocabInner.addView(card, a.wrapGap(14));
         toggle.setOnClickListener(v -> {
@@ -98,18 +98,18 @@ final class WordVocabScreen {
                 if (n > words.size()) continue;
                 TextView b = a.wordBtn("随机 " + n + " 个", false);
                 b.setOnClickListener(x -> train(WeakHistory.sample(words, n)));
-                box.addView(b, a.wrapGap(5));
+                box.addView(b, a.wrapGap(8));
             }
             more(box, words, removable, 0);
         });
     }
     private void more(LinearLayout box, ArrayList<Integer> words, boolean removable, int start) {
         int end = Math.min(start + 15, words.size());
-        for (int i = start; i < end; i++) box.addView(vocabRow(words.get(i), removable), a.wrapGap(6));
+        for (int i = start; i < end; i++) box.addView(vocabRow(words.get(i), removable), a.wrapGap(8));
         if (end >= words.size()) return;
         TextView next = a.wordBtn("加载更多", false);
         next.setOnClickListener(v -> { box.removeView(next); more(box, words, removable, end); });
-        box.addView(next, a.wrapGap(6));
+        box.addView(next, a.wrapGap(8));
     }
     private void train(ArrayList<Integer> ids) {
         a.openWordStudyBrush("vocab:selection", MainActivity.toInts(ids));

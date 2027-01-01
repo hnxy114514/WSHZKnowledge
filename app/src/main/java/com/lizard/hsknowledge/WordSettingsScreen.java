@@ -327,7 +327,7 @@ final class WordSettingsScreen {
         a.wordSettingInner.addView(a.sectionHeader("学习节奏"), a.wrap());
         TextView plans = a.wordBtn("计划预设与目标日期", false);
         plans.setOnClickListener(v -> plans());
-        a.wordSettingInner.addView(plans, a.wrapGap(5));
+        a.wordSettingInner.addView(plans, a.wrapGap(8));
         a.wordSettingInner.addView(a.valueRow("每天新词", a.wordDailyNew + " 个",
                 new View.OnClickListener() {
                     public void onClick(View v) {
@@ -467,7 +467,7 @@ final class WordSettingsScreen {
         int[] values={10,20,30,50};
         for(int i=0;i<4;i++) {
             int n=values[i]; TextView b=a.wordBtn(labels[i]+" · 新词 "+n+" / 复习 "+(3*n),false);
-            b.setOnClickListener(v->{panel.dialog.dismiss();applyPlan(n,3*n);}); panel.box.addView(b,a.wrapGap(5));
+            b.setOnClickListener(v->{panel.dialog.dismiss();applyPlan(n,3*n);}); panel.box.addView(b,a.wrapGap(8));
         }
         TextView date=a.wordBtn("按学完新词日期计算",false);
         date.setOnClickListener(v->{
@@ -484,7 +484,7 @@ final class WordSettingsScreen {
             },now.get(1),now.get(2),now.get(5));
             picker.getDatePicker().setMinDate(now.getTimeInMillis()); picker.show();
         });
-        panel.box.addView(date,a.wrapGap(5)); a.padInner(panel.box); panel.display();
+        panel.box.addView(date,a.wrapGap(8)); a.padInner(panel.box); panel.display();
     }
 
     /** 一本词书一行：左边名称与规模，右边动作（下载 / 使用中 / 选用 / 删）。

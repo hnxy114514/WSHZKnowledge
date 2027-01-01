@@ -22,9 +22,9 @@ final class PersonalLibrary {
     void display() { a.tuneDialogWindow(dialog); a.showDialog(dialog); a.sizeDialog(dialog, 0.9f); }
     void show() { render(); display(); }
     private String book;
-    private void button(String label, Runnable click) {
+    void button(String label, Runnable click) {
         TextView b = a.wordBtn(label, false); b.setSingleLine(false);
-        b.setOnClickListener(v -> click.run()); box.addView(b, a.wrapGap(5));
+        b.setOnClickListener(v -> click.run()); box.addView(b, a.wrapGap(8));
     }
     private void editName(String id, String name) {
         PersonalLibrary form = new PersonalLibrary(a);
@@ -110,10 +110,30 @@ final class PersonalLibrary {
                 }));
             }
             if (!ids.isEmpty()) {
-                EditText input = field("英文、中文释义或备注");
-                input.setText(query);
-                button("搜索", () -> { query = input.getText().toString(); render(); });
-                if (!query.isEmpty()) button("清除搜索", () -> { query = ""; render(); });
+                button(query.isEmpty() ? "搜索" : "搜索：" + query, () -> {
+                    PersonalLibrary search = new PersonalLibrary(a);
+                    search.box.addView(a.pageTitle("搜索个人词库"), a.wrap());
+                    EditText input = new EditText(a);
+                    input.setSingleLine(true);
+                    input.setHint("英文、中文释义或备注");
+                    input.setText(query);
+                    input.setTextSize(a.m.subtitleSize);
+                    input.setTextColor(MainActivity.C_TEXT);
+                    input.setHintTextColor(MainActivity.C_SUB);
+                    search.box.addView(input, a.wrap());
+                    search.button("确认搜索", () -> {
+                        query = input.getText().toString().trim();
+                        search.dialog.dismiss();
+                        render();
+                    });
+                    search.button("清除搜索", () -> {
+                        query = "";
+                        search.dialog.dismiss();
+                        render();
+                    });
+                    a.padInner(search.box);
+                    search.display();
+                });
                 button(alpha ? "排序：字母" : "排序：最近加入", () -> { alpha = !alpha; render(); });
                 List<String> filtered = p.search(ids, query, alpha);
                 button("筛选：" + labels[filter], () -> {
@@ -262,7 +282,7 @@ final class PersonalLibrary {
                 if (drill.advance(index, 0)) practice(p, ids, drill);
             });
             else {
-                TextView reveal = a.wordBtn("查看释义", false); box.addView(reveal, a.wrapGap(6));
+                TextView reveal = a.wordBtn("查看释义", false); box.addView(reveal, a.wrapGap(8));
                 reveal.setOnClickListener(v -> {
                     box.removeView(reveal);
                     box.addView(a.grayTip(meaning + (note.isEmpty() ? "" : "\n备注：" + note)), a.wrap());
@@ -288,15 +308,15 @@ final class PersonalLibrary {
                 actions(a, detail.box, head, meaning, null);
                 TextView close = a.wordBtn("返回收藏", false);
                 close.setOnClickListener(x -> detail.dialog.dismiss());
-                detail.box.addView(close, a.wrapGap(6)); a.padInner(detail.box);
+                detail.box.addView(close, a.wrapGap(8)); a.padInner(detail.box);
                 detail.dialog.setOnDismissListener(d -> render()); detail.display();
             });
-            box.addView(entry, a.wrapGap(5));
+            box.addView(entry, a.wrapGap(8));
         }
         if (end < ids.size()) {
             TextView more = a.wordBtn("加载更多", false);
             more.setOnClickListener(v -> { box.removeView(more); page(p, ids, end); });
-            box.addView(more, a.wrapGap(5));
+            box.addView(more, a.wrapGap(8));
         } else a.padInner(box);
     }
     static void actions(MainActivity a, LinearLayout parent, String head, String meaning, Runnable changed) {
@@ -355,7 +375,7 @@ final class PersonalLibrary {
                         note.setText("备注：" + value); editor.dialog.dismiss();
                     } catch (JSONException bad) { a.toast("备注未保存"); }
                 });
-                editor.box.addView(save, a.wrapGap(6)); a.padInner(editor.box); editor.display();
+                editor.box.addView(save, a.wrapGap(8)); a.padInner(editor.box); editor.display();
             });
         } catch (JSONException bad) { a.toast("个人词库无法读取"); }
     }

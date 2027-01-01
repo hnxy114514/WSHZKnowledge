@@ -12,6 +12,9 @@ public class WordPlanTest {
                 || !WordSession.legacyBook("bad").isEmpty()) throw new AssertionError("分书续背兼容");
         if (WordStudyScreen.roundSize(3,20,7)!=7 || WordStudyScreen.roundSize(0,20,7)!=20
                 || WordStudyScreen.roundSize(3,20,201)!=20) throw new AssertionError("临时加量隔离");
+        if (!WordBooksScreen.matchesFilter(4,4) || WordBooksScreen.matchesFilter(4,0)
+                || !WordBooksScreen.matchesFilter(1,0) || !WordBooksScreen.matchesFilter(2,1)
+                || !WordBooksScreen.matchesFilter(3,2)) throw new AssertionError("词书筛选");
         System.out.println("WordPlanTest: PASS");
     }
 }

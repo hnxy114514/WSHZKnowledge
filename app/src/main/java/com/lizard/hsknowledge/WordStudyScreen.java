@@ -481,7 +481,7 @@ final class WordStudyScreen {
         if (round.rows.isEmpty()) return;
         TextView button = a.wordBtn("查看本轮单词", false);
         button.setOnClickListener(v -> new RoundList(a, round).show());
-        box.addView(button, a.wrapGap(6));
+        box.addView(button, a.wrapGap(8));
         java.util.List<Integer> weak = filtered(round, 3);
         if (!weak.isEmpty()) {
             TextView drill = a.wordBtn("巩固薄弱词 · " + weak.size() + " 个", false);
@@ -490,7 +490,7 @@ final class WordStudyScreen {
                 list.drill(new Drill(weak));
                 list.display();
             });
-            box.addView(drill, a.wrapGap(6));
+            box.addView(drill, a.wrapGap(8));
         }
     }
 
@@ -529,6 +529,16 @@ final class WordStudyScreen {
             panel.calendar(days, today, 7, 0);
             panel.display();
         } catch (org.json.JSONException bad) { a.toast("学习记录无法读取"); }
+    }
+
+    static void showSavedRound(MainActivity a, RoundScores scores) {
+        new RoundList(a, scores).show();
+    }
+
+    static void practiceIds(MainActivity a, java.util.List<Integer> ids) {
+        RoundList panel = new RoundList(a, new RoundScores(false));
+        panel.drill(new Drill(ids));
+        panel.display();
     }
 
     private static final class RoundList {
@@ -623,7 +633,7 @@ final class WordStudyScreen {
             t.setMaxLines(Integer.MAX_VALUE);
             t.setEllipsize(null);
             t.setOnClickListener(click);
-            box.addView(t, a.wrapGap(5));
+            box.addView(t, a.wrapGap(8));
         }
         String grade(int q) { return q == 5 ? "通过" : q == 3 ? "模糊" : "未通过"; }
         // 单独自测只翻面核对，不进入学习队列，也不写入本轮评分。

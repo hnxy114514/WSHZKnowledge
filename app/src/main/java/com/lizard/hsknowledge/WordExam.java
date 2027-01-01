@@ -25,9 +25,9 @@ final class WordExam {
         return true;
     }
     void button(String label, Runnable run) {
-        TextView b = a.wordBtn(label, false); b.setSingleLine(false); b.setOnClickListener(v -> run.run()); panel.box.addView(b,a.wrapGap(5));
+        TextView b = a.wordBtn(label, false); b.setSingleLine(false); b.setOnClickListener(v -> run.run()); panel.box.addView(b,a.wrapGap(8));
     }
-    void text(String s) { panel.box.addView(a.grayTip(s),a.wrapGap(5)); }
+    void text(String s) { panel.box.addView(a.grayTip(s),a.wrapGap(8)); }
     void show() {
         if (!a.ensureWordIndex()) return;
         List<Integer> pool = new ArrayList<>();

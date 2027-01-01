@@ -31,7 +31,7 @@ final class WordPopup {
         count.setHintTextColor(MainActivity.C_SUB);
         box.addView(count, a.wrap());
         TextView ok = a.wordBtn("确认并开始", true), cancel = a.wordBtn("取消", false);
-        box.addView(ok, a.wrapGap(6)); box.addView(cancel, a.wrapGap(5)); a.padInner(box);
+        box.addView(ok, a.wrapGap(8)); box.addView(cancel, a.wrapGap(8)); a.padInner(box);
         ScrollView sc = new ScrollView(a); sc.addView(box, a.wrap());
         a.tuneDialogScroll(sc, box); background(a, sc);
         AlertDialog d = new AlertDialog.Builder(a).setView(sc).create();

@@ -314,8 +314,10 @@ public class MainActivity extends Activity {
             S_FORMULA = 35,      // 公式汇总（P3-5）
             S_EQUATIONS = 36,    // 化学方程式汇总（P4）
             S_PTABLE = 37,       // 化学元素周期表（P5）
-            S_MYCONTENT = 38;    // 我的内容（W6 自定义内容包：拓展包 / 独立自定义科目）
-    private static final int SCREEN_COUNT = 39;
+            S_MYCONTENT = 38,    // 我的内容（W6 自定义内容包：拓展包 / 独立自定义科目）
+            S_WORD_BOOKS = 39,   // 独立词书页（浏览 / 搜索 / 筛选 / 切换）
+            S_WORD_STATS = 40;   // 独立学习统计页（概览 / 趋势 / 月历）
+    private static final int SCREEN_COUNT = 41;
     /** 系统文件选择器选自定义内容包（zip）的请求码。 */
     private static final int REQ_CUSTOM_PACK = 0x51;
     private static final String PREF_CUSTOM_ORDER = "custom_pack_order";
@@ -629,9 +631,10 @@ public class MainActivity extends Activity {
     // ---- 单词功能（四屏共用一套词书数据）----
     LinearLayout wordHomeScreen, wordHomeInner, wordStudyScreen, wordStudyInner,
             wordSearchScreen, wordSearchInner, wordSettingsScreen, wordSettingInner,
-            wordVocabScreen, wordVocabInner;
+            wordVocabScreen, wordVocabInner, wordBooksScreen, wordBooksInner,
+            wordStatsScreen, wordStatsInner;
     ScrollView wordHomeScroll, wordStudyScroll, wordSearchScroll, wordSettingScroll,
-            wordVocabScroll;
+            wordVocabScroll, wordBooksScroll, wordStatsScroll;
 
     // 收藏与历史记录（都按节点稳定编号记在本地）
     private LinearLayout favScreen, histScreen, favSubScreen;
@@ -3047,6 +3050,12 @@ public class MainActivity extends Activity {
         wordDoneScreen = newScreen();
         root.addView(wordDoneScreen, fp());
 
+        wordBooksScreen = newScreen();
+        root.addView(wordBooksScreen, fp());
+
+        wordStatsScreen = newScreen();
+        root.addView(wordStatsScreen, fp());
+
         formulaScreen = newScreen();
         root.addView(formulaScreen, fp());
 
@@ -3456,6 +3465,8 @@ public class MainActivity extends Activity {
         screenRegistry.screen(S_WORD_SETTINGS, wordSettingsScreen, wordSettingScroll, this::buildWordSettingsScreen, () -> wordSettingBack);
         screenRegistry.screen(S_WORD_VOCAB, wordVocabScreen, wordVocabScroll, this::buildWordVocabScreen, () -> S_WORD_HOME);
         screenRegistry.screen(S_WORD_DONE, wordDoneScreen, wordDoneScroll, this::buildWordDoneScreen, () -> S_WORD_HOME);
+        screenRegistry.screen(S_WORD_BOOKS, wordBooksScreen, wordBooksScroll, this::buildWordBooksScreen, () -> S_WORD_HOME);
+        screenRegistry.screen(S_WORD_STATS, wordStatsScreen, wordStatsScroll, this::buildWordStatsScreen, () -> S_WORD_HOME);
         screenRegistry.screen(S_TEST, testScreen, null, () -> testScreenObj().build(), () -> S_SETTINGS);
         screenRegistry.screen(S_DEV_TOOLS, devToolsScreen, null, () -> devToolsScreenObj().build(), () -> S_SETTINGS);
         screenRegistry.screen(S_LEGAL, legalScreen, legalScroll, this::buildLegalScreen,
@@ -8740,6 +8751,12 @@ public class MainActivity extends Activity {
         } else if (s == S_WORD_DONE) {
             renderWordDone();
             scrollToTop(wordDoneScroll);
+        } else if (s == S_WORD_BOOKS) {
+            renderWordBooks();
+            scrollToTop(wordBooksScroll);
+        } else if (s == S_WORD_STATS) {
+            renderWordStats();
+            scrollToTop(wordStatsScroll);
         } else if (s == S_WORD_SETTINGS) {
             renderWordSettings();
             scrollToTop(wordSettingScroll);
@@ -11773,6 +11790,22 @@ public class MainActivity extends Activity {
 
     private void buildWordDoneScreen() { wordDoneScreenObj().build(); }
     void renderWordDone() { wordDoneScreenObj().render(); }
+
+    private WordBooksScreen wordBooksScreenObj;
+    private WordBooksScreen wordBooksScreenObj() {
+        if (wordBooksScreenObj == null) wordBooksScreenObj = new WordBooksScreen(this);
+        return wordBooksScreenObj;
+    }
+    private void buildWordBooksScreen() { wordBooksScreenObj().build(); }
+    void renderWordBooks() { wordBooksScreenObj().render(); }
+
+    private WordStatsScreen wordStatsScreenObj;
+    private WordStatsScreen wordStatsScreenObj() {
+        if (wordStatsScreenObj == null) wordStatsScreenObj = new WordStatsScreen(this);
+        return wordStatsScreenObj;
+    }
+    private void buildWordStatsScreen() { wordStatsScreenObj().build(); }
+    void renderWordStats() { wordStatsScreenObj().render(); }
 
     // 公式汇总（P3-5）：科目页顶部「公式汇总」入口进入，懒加载本科 formulas.json
     private FormulaScreen formulaScreenObj;
