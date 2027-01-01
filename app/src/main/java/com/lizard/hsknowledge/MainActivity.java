@@ -535,7 +535,11 @@ public class MainActivity extends Activity {
     String fbDraft = "";
     String ghToken, ghLogin;
     private String fbCode, fbCodeUrl;
-    private AlertDialog codeDialog;
+    private TextView loginCancel, loginCopy, loginQrToggle;
+    private volatile int loginAttempt;
+    private long loginUntil;
+    private boolean revealQr, loginRetrying;
+    private String loginMessage;
     private String pendingUrl, pendingTag;
     private boolean pendingDownload = false;
     private boolean pendingInstall = false;
@@ -7626,7 +7630,7 @@ public class MainActivity extends Activity {
                 body.setText(applyMarkup(FormulaWrap.normalize(s.body, FormulaWrap.MODE_INLINE)));
                 body.setTextSize(fsSp());
                 body.setTextColor(C_TEXT);
-                body.setLineSpacing(dp(3), 1.25f);
+                setBodySpacing(body, 1.25f);
                 card.addView(body, wrap());
 
                 if (ci == cards.size() - 1) {
@@ -7740,7 +7744,7 @@ public class MainActivity extends Activity {
                     body.setTextSize(toneTextSize(ln.tone));
                     body.setTextColor(toneTextColor(ln.tone));
                     if ("head".equals(ln.tone)) body.setTypeface(Typeface.DEFAULT_BOLD);
-                    body.setLineSpacing(dp(3), 1.3f);
+                    setBodySpacing(body, 1.3f);
                     card.addView(body, wrap());
                 }
                 if (ln.imgs != null && !ln.imgs.isEmpty()) {
@@ -8063,50 +8067,50 @@ public class MainActivity extends Activity {
         return ssb;
     }
 
-    /**
-     * 只给**含上下标的那一行**补行高（2026-12-22 改）：
-     * 以前是整段挂、上下标各挂一个，结果是：
-     *  - 整段任何一行（哪怕纯中文）都被撑高 1.3 倍；
-     *  - 同时有上下标时两个 span 依次生效，×1.3 ×1.3 ≈ ×1.69；
-     *  - 再叠加 AI 正文的 lineSpacing 1.25，一行逼近 2.1 倍高，手表上特别空。
-     * 现在按换行分段：只有真正含 SubscriptSpan / SuperscriptSpan 的那一行才挂一次
-     * 补偿（上标扩 ascent、下标扩 descent，各自只扩一次，不叠加）。
-     */
+    private void setBodySpacing(TextView body, float normal) {
+        CharSequence text = body.getText();
+        boolean formula = text instanceof Spanned && ((Spanned) text).getSpans(0, text.length(), InlineSpan.class).length > 0;
+        body.setLineSpacing(dp(3), formula ? 1f : normal);
+    }
     private static void padScriptLines(SpannableStringBuilder ssb) {
-        if (ssb.length() == 0) return;
-        int n = ssb.length();
-        int lineStart = 0;
+        int n = ssb.length(), lineStart = 0;
         for (int i = 0; i <= n; i++) {
             if (i < n && ssb.charAt(i) != '\n') continue;
             boolean hasSub = ssb.getSpans(lineStart, i, SubscriptSpan.class).length > 0;
             boolean hasSup = ssb.getSpans(lineStart, i, SuperscriptSpan.class).length > 0;
             if (hasSub || hasSup) {
-                ssb.setSpan(new ScriptLinePad(hasSub, hasSup), lineStart, i,
-                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ssb.setSpan(new ScriptLinePad(hasSub, hasSup), lineStart, i, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             lineStart = i + 1;
         }
     }
 
-    /**
-     * 给带上下标的那一行补行高：系统 SuperscriptSpan/SubscriptSpan 只平移基线不改行高，
-     * 平移量约 0.5 字号，下标底端会落到 TextView 行框外被裁掉（真机反馈 S₁ 的 1 只显示上半截）。
-     * chooseHeight 里把行高扩一点（跟着当前字号缩放，不用写死 px）：下标扩 descent，上标扩 ascent。
-     */
-    private static final class ScriptLinePad implements LineHeightSpan {
+    /** 上下标平移基线后需要保护行框，避免末行下标被裁。 */
+    private static final class ScriptLinePad implements LineHeightSpan.WithDensity {
         private final boolean sub, sup;
-
         ScriptLinePad(boolean sub, boolean sup) { this.sub = sub; this.sup = sup; }
+
+        @Override public void chooseHeight(CharSequence text, int start, int end, int spanstartv,
+                                           int lineHeight, Paint.FontMetricsInt fm, TextPaint paint) {
+            if (!(text instanceof Spanned) || start >= end) return;
+            Spanned spans = (Spanned) text;
+            // 只补实际折行，分式已留出的空间不再按比例放大。
+            int ascent = (int) Math.floor(paint.ascent());
+            int descent = (int) Math.ceil(paint.descent());
+            int pad = Math.max(1, Math.round((descent - ascent) * 0.30f));
+            if (sub && spans.getSpans(start, end, SubscriptSpan.class).length > 0) {
+                fm.descent = Math.max(fm.descent, descent + pad);
+                fm.bottom = Math.max(fm.bottom, fm.descent);
+            }
+            if (sup && spans.getSpans(start, end, SuperscriptSpan.class).length > 0) {
+                fm.ascent = Math.min(fm.ascent, ascent - pad);
+                fm.top = Math.min(fm.top, fm.ascent);
+            }
+        }
 
         public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int lineHeight,
                                  Paint.FontMetricsInt fm) {
-            int h = fm.descent - fm.ascent;
-            int pad = Math.max(1, Math.round(h * 0.30f));
-            // 上下标都有时最多各扩一次：不叠加（以前是两个 span 先后扩 → ×1.69）
-            if (sub) fm.descent += pad;
-            if (sup) fm.ascent -= pad;
-            fm.top = fm.ascent;
-            fm.bottom = fm.descent;
+            // 无正文画笔时保留原始度量，不从含分式的行高推算字号。
         }
     }
     /** 把 EquationParser 的 token 转成 Span；块内容仍交给 parseInl 画分数/根号。 */
@@ -8894,7 +8898,7 @@ public class MainActivity extends Activity {
         log("APP", "onDestroy");
         taskTracker.cancelAll();
         bubbleHandler.removeCallbacksAndMessages(null);
-        dismissCodeDialog();
+        loginRunning = false; loginAttempt++;
         updateUi.dismiss();
         cancelAiGestureTasks();
         if (aiWebView != null) {
@@ -9538,7 +9542,7 @@ public class MainActivity extends Activity {
     private static final String GH_STARRED = "https://api.github.com/user/starred/" + REPO;
     private static final String GH_ISSUES = "https://api.github.com/repos/" + REPO + "/issues";
 
-    private boolean loginRunning = false;
+    private volatile boolean loginRunning;
 
     // ================= 关于 / 感谢名单 =================
     /** 致谢名单的置顶对象（本地约定，源码里不做明文标注）。 */
@@ -13844,16 +13848,22 @@ public class MainActivity extends Activity {
         profLogin.setVisibility(logged ? View.VISIBLE : View.GONE);
         profName.setVisibility(logged ? View.VISIBLE : View.GONE);
 
+        boolean ready = loginRunning && fbCode != null;
+        boolean watch = isRound || getResources().getConfiguration().smallestScreenWidthDp < 300;
+        loginCancel.setVisibility(loginRunning ? View.VISIBLE : View.GONE);
+        loginCopy.setVisibility(ready ? View.VISIBLE : View.GONE);
+        loginQrToggle.setVisibility(ready && !watch ? View.VISIBLE : View.GONE);
+        profLoginBtn.setEnabled(!loginRunning || ready);
         if (loginRunning) {
-            boolean hasCode = fbCode != null;
-            profStatusTxt.setText(hasCode ? "手机扫二维码，输入下面的码授权" : "正在获取登录码…");
-            profQr.setVisibility(hasCode ? View.VISIBLE : View.GONE);
-            profCodeBig.setVisibility(hasCode ? View.VISIBLE : View.GONE);
-            if (hasCode) profCodeBig.setText(fbCode);
-            profLoginBtn.setText(hasCode ? "或用本机浏览器打开" : "请稍候…");
-            profLoginBtn.setTextColor(C_PRIMARY);
+            loginQrToggle.setText(revealQr ? "收起二维码" : "显示二维码");
+            profQr.setVisibility(ready && (watch || revealQr) ? View.VISIBLE : View.GONE);
+            profCodeBig.setVisibility(ready ? View.VISIBLE : View.GONE);
+            profCodeBig.setText(fbCode);
+            profLoginBtn.setText(ready ? "打开本机浏览器授权" : "正在获取登录码…");
+            refreshLoginTime();
             return;
         }
+        profCodeBig.setText("");
         profQr.setVisibility(View.GONE);
         profCodeBig.setVisibility(View.GONE);
         if (logged) {
@@ -13868,7 +13878,8 @@ public class MainActivity extends Activity {
             profLoginBtn.setTextColor(C_SUB);
         } else {
             profStatusTxt.setText("未登录 GitHub");
-            profLoginBtn.setText("登录 GitHub");
+            if (loginMessage != null) profStatusTxt.setText(loginMessage);
+            profLoginBtn.setText(loginMessage == null ? "登录 GitHub" : "重新获取授权码");
             profLoginBtn.setTextColor(C_PRIMARY);
         }
     }
@@ -13910,22 +13921,19 @@ public class MainActivity extends Activity {
     }
 
     /** 登录流程结束后的 UI 收尾；后台线程调用安全。 */
-    private void afterLoginEnds() {
-        postUi(new Runnable() {
-            public void run() {
-                if (!alive()) return;
-                dismissCodeDialog();
-                updateFeedbackUi();
-                updateProfileUi();
-                if (ghToken != null) loadProfileFromGitHub();
-            }
-        });
+    private void endLogin(String message) {
+        loginAttempt++;
+        loginRunning = false;
+        fbCode = fbCodeUrl = null;
+        loginMessage = message;
+        bubbleHandler.removeCallbacks(loginTick);
+        updateFeedbackUi();
+        updateProfileUi();
     }
 
     private void logoutGitHub() {
         log("LOGIN", "退出登录");
-        loginRunning = false;
-        dismissCodeDialog();
+        loginAttempt++; loginRunning = false; loginMessage = null;
         ghToken = null;
         ghLogin = null;
         ghSecretPrefs().edit().remove(GH_TOKEN_KEY).apply();
@@ -13964,99 +13972,68 @@ public class MainActivity extends Activity {
 
     /** 真正发起 Device Flow（拆出来是为了前面那层网络提示能「仍然试一次」）。 */
     private void doStartDeviceLogin() {
+        if (loginRunning || ghToken != null) return;
+        final int id = ++loginAttempt;
         loginRunning = true;
-        fbCode = null;
-        fbCodeUrl = null;
-        updateFeedbackUi();
-        runBg("dostartdevicelogin", new Runnable() {
-            public void run() {
-                try {
-                    String body = "client_id=" + GH_CLIENT_ID + "&scope=public_repo";
-                    // 只走直连 + 网络抖动重试（device_code 绝不能经过第三方镜像）
-                    JSONObject o = new JSONObject(Http.postOAuth(GH_DEVICE_CODE, body));
-                    final String device = o.optString("device_code", "");
-                    final String code = o.optString("user_code", "");
-                    String complete = o.optString("verification_uri_complete", "");
-                    int interval = Math.max(5, o.optInt("interval", 5));
-                    if (device.length() == 0) {
-                        throw new Exception(o.optString("error_description", "获取登录码失败"));
-                    }
+        revealQr = loginRetrying = false;
+        loginMessage = null;
+        fbCode = fbCodeUrl = null;
+        updateProfileUi();
+        runBg("dostartdevicelogin", () -> {
+            try {
+                JSONObject o = new JSONObject(Http.postOAuth(GH_DEVICE_CODE, "client_id=" + GH_CLIENT_ID + "&scope=public_repo"));
+                String device = o.getString("device_code"), code = o.getString("user_code");
+                if (device.isEmpty() || code.isEmpty()) throw new java.io.IOException();
+                long until = android.os.SystemClock.elapsedRealtime() + 1000L * o.optInt("expires_in", 300);
+                postUi(() -> {
+                    if (!activeLogin(id)) return;
                     fbCode = code;
-                    fbCodeUrl = (complete.length() > 0) ? complete
-                            : "https://github.com/login/device?user_code=" + code;
-                    postUi(new Runnable() {
-                        public void run() {
-                            if (!alive()) return;
-                            copyToClipboard(code);
-                            updateFeedbackUi();
-                            showCodeDialog(code, fbCodeUrl);
-                        }
-                    });
-                    pollDeviceToken(device, interval);
-                } catch (final Exception e) {
-                    loginRunning = false;
-                    afterLoginEnds();
-                    toast("登录失败：" + netErr(e));
-                }
+                    fbCodeUrl = "https://github.com/login/device?user_code=" + Uri.encode(code);
+                    loginUntil = until;
+                    updateProfileUi();
+                });
+                pollDeviceToken(id, device, Math.max(5, o.optInt("interval", 5)), until);
+            } catch (Exception e) {
+                postUi(() -> { if (activeLogin(id)) endLogin("获取授权码失败，请检查 GitHub 连接"); });
             }
         });
     }
 
-    private void pollDeviceToken(String device, int interval) {
-        long deadline = System.currentTimeMillis() + 5 * 60 * 1000L;
-        while (loginRunning && System.currentTimeMillis() < deadline) {
+    private boolean activeLogin(int id) { return loginRunning && id == loginAttempt; }
+
+    private void pollDeviceToken(int id, String device, int interval, long until) {
+        while (activeLogin(id)) {
+            try { Thread.sleep(1000L * interval); }
+            catch (InterruptedException e) { return; }
+            if (!activeLogin(id) || android.os.SystemClock.elapsedRealtime() >= until) return;
             try {
-                Thread.sleep(interval * 1000L);
-            } catch (InterruptedException e) {
-                return;
-            }
-            if (!loginRunning) return;
-            try {
-                String body = "client_id=" + GH_CLIENT_ID
-                        + "&device_code=" + device
+                String body = "client_id=" + GH_CLIENT_ID + "&device_code=" + Uri.encode(device)
                         + "&grant_type=urn:ietf:params:oauth:grant-type:device_code";
-                // 换 token 也只走直连（token 绝不能经过镜像），网络抖动在 postOAuth 内部重试
                 JSONObject o = new JSONObject(Http.postOAuth(GH_ACCESS_TOKEN, body));
-                String token = o.optString("access_token", "");
-                if (token.length() > 0) {
-                    saveGitHub(token, null);
-                    fetchGitHubLogin();
+                String token = o.optString("access_token", ""), error = o.optString("error", "");
+                if (!token.isEmpty()) {
+                    postUi(() -> {
+                        if (!activeLogin(id)) return;
+                        if (android.os.SystemClock.elapsedRealtime() >= until) { endLogin("授权码已过期"); return; }
+                        saveGitHub(token, null);
+                        endLogin(null);
+                        toast("已登录 GitHub");
+                        loadProfileFromGitHub();
+                        refreshStarStatus(false);
+                    });
                     return;
                 }
-                String err = o.optString("error", "");
-                if ("slow_down".equals(err)) { interval += 5; continue; }
-                if ("authorization_pending".equals(err)) continue;
-                loginRunning = false;
-                afterLoginEnds();
-                toast("登录未完成：" + ("access_denied".equals(err) ? "已取消授权" : err));
+                postUi(() -> { if (activeLogin(id)) loginRetrying = false; });
+                if ("slow_down".equals(error)) { interval += 5; continue; }
+                if ("authorization_pending".equals(error)) continue;
+                String reason = "access_denied".equals(error) ? "已拒绝授权" :
+                        "expired_token".equals(error) ? "授权码已过期" : "授权未完成，请重试";
+                postUi(() -> { if (activeLogin(id)) endLogin(reason); });
                 return;
-            } catch (Exception ignored) {
-                // 网络抖动，下一轮继续
+            } catch (Exception e) {
+                postUi(() -> { if (activeLogin(id)) loginRetrying = true; });
             }
         }
-        loginRunning = false;
-        afterLoginEnds();
-        if (ghToken == null) toast("登录超时，可再点一次登录");
-    }
-
-    private void fetchGitHubLogin() {
-        runBg("fetchgithublogin", new Runnable() {
-            public void run() {
-                String login = null;
-                try {
-                    // 直连取当前账号：镜像会忽略 token 头，拿到的是别人的账号
-                    login = new JSONObject(httpGetAuthed(apiAuthedBase() + GH_USER)).optString("login", "");
-                } catch (Exception ignored) { }
-                loginRunning = false;
-                // 取不到账号名时保留原来的（别把已有账号名抹成空），下次进个人页会再拉一次
-                saveGitHub(ghToken, (login == null || login.length() == 0) ? ghLogin : login);
-                log("LOGIN", "登录成功 @" + (login == null ? "?" : login));
-                // 登录名到手才能判作者豁免，也顺手查一次 star
-                refreshStarStatus(false);
-                afterLoginEnds();
-                toast(login == null ? "已登录 GitHub" : "已登录 @" + login);
-            }
-        });
     }
 
     /**
@@ -14182,99 +14159,28 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 原生对话框：显示授权码（已自动复制到剪贴板），再决定去不去浏览器。 */
-    private void showCodeDialog(final String code, final String url) {
-        dismissCodeDialog();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(12), dp(13), dp(12), dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF151515);
-        bg.setCornerRadius(dp(16));
-        box.setBackgroundDrawable(bg);
-
-        TextView cap = new TextView(this);
-        cap.setText("GitHub 授权码");
-        cap.setTextSize(m.subtitleSize - 2f);
-        cap.setTextColor(C_SUB);
-        cap.setGravity(Gravity.CENTER);
-        box.addView(cap, wrap());
-
-        TextView codeTxt = new TextView(this);
-        codeTxt.setText(code);
-        codeTxt.setTextSize(m.titleSize);
-        codeTxt.setTypeface(Typeface.DEFAULT_BOLD);
-        codeTxt.setTextColor(C_PRIMARY);
-        codeTxt.setGravity(Gravity.CENTER);
-        codeTxt.setPadding(0, dp(3), 0, dp(3));
-        box.addView(codeTxt, wrap());
-
-        TextView copied = new TextView(this);
-        copied.setText("手机浏览器打开 github.com/login/device 输入此码");
-        copied.setTextSize(m.subtitleSize - 2.5f);
-        copied.setTextColor(C_SUB);
-        copied.setGravity(Gravity.CENTER);
-        box.addView(copied, wrap());
-
-        TextView open = new TextView(this);
-        open.setText("用本机浏览器试试");
-        open.setTextSize(m.backSize);
-        open.setTypeface(Typeface.DEFAULT_BOLD);
-        open.setTextColor(C_PRIMARY);
-        open.setGravity(Gravity.CENTER);
-        open.setPadding(dp(8), dp(9), dp(8), dp(9));
-        open.setBackgroundDrawable(pill(0xFF14384A));
-        open.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                dismissCodeDialog();
-                openBrowser(url);
-            }
-        });
-        LinearLayout.LayoutParams olp = wrap();
-        olp.topMargin = dp(9);
-        box.addView(open, olp);
-
-        TextView tip = new TextView(this);
-        tip.setText("已复制到剪贴板。手表浏览器可能点不动 Authorize，用手机更稳");
-        tip.setTextSize(m.subtitleSize - 3f);
-        tip.setTextColor(C_SUB);
-        tip.setGravity(Gravity.CENTER);
-        tip.setPadding(0, dp(4), 0, 0);
-        box.addView(tip, wrap());
-
-        TextView close = new TextView(this);
-        close.setText("稍后再说");
-        close.setTextSize(m.subtitleSize - 1f);
-        close.setTextColor(C_SUB);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(dp(8), dp(8), dp(8), dp(2));
-        close.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                vibrate();
-                dismissCodeDialog();
-            }
-        });
-        box.addView(close, wrap());
-
-        codeDialog = new AlertDialog.Builder(this).setView(box).create();
-        codeDialog.setCancelable(false);
-        codeDialog.setCanceledOnTouchOutside(false);
-        tuneDialogWindow(codeDialog);   // 必须在 show() 之前
-        showDialog(codeDialog);
-        try {
-            Window w = codeDialog.getWindow();
-            int sw = getResources().getDisplayMetrics().widthPixels;
-            w.setLayout((int) (sw * (m.round ? 0.62f : 0.82f)), WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-        } catch (Exception ignored) { }
+    private final Runnable loginTick = this::refreshLoginTime;
+    private void refreshLoginTime() {
+        bubbleHandler.removeCallbacks(loginTick);
+        if (!loginRunning) return;
+        if (fbCode == null) { profStatusTxt.setText("正在连接 GitHub…"); return; }
+        long left = loginUntil - android.os.SystemClock.elapsedRealtime();
+        if (left <= 0) { endLogin("授权码已过期"); return; }
+        long sec = (left + 999) / 1000;
+        String hint = profQr.getVisibility() == View.VISIBLE ? "手机扫码后输入授权码" : "打开浏览器后输入授权码";
+        profStatusTxt.setText((loginRetrying ? "网络异常，正在重试" : hint)
+                + String.format(java.util.Locale.ROOT, "%n剩余 %02d:%02d", sec / 60, sec % 60));
+        bubbleHandler.postDelayed(loginTick, Math.min(left, 1000L));
     }
 
-    private void dismissCodeDialog() {
-        try {
-            if (codeDialog != null && codeDialog.isShowing()) codeDialog.dismiss();
-        } catch (Exception ignored) { }
-        codeDialog = null;
+    private TextView loginAction(String label, Runnable action) {
+        TextView v = new TextView(this);
+        v.setText(label); v.setTextSize(m.backSize); v.setTextColor(C_PRIMARY);
+        v.setGravity(Gravity.CENTER); v.setPadding(dp(6), dp(10), dp(6), dp(10));
+        v.setVisibility(View.GONE);
+        v.setOnClickListener(view -> { if (loginRunning) action.run(); });
+        profInner.addView(v, wrap());
+        return v;
     }
 
     private void openBrowser(String url) {
@@ -15409,6 +15315,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams blp = wrap();
         blp.topMargin = dp(8);
         profInner.addView(profLoginBtn, blp);
+        loginCopy = loginAction("复制授权码", () -> { if (fbCode != null) copyToClipboard(fbCode); });
+        loginQrToggle = loginAction("显示二维码", () -> { revealQr = !revealQr; updateProfileUi(); });
+        loginCancel = loginAction("取消登录", () -> endLogin(null));
 
         TextView hint = new TextView(this);
         hint.setText("登录仅用于在 App 内提交反馈；token 只存在手表本地，随时可退出。");
