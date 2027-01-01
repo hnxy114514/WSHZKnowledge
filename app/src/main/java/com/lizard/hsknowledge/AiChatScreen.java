@@ -29,8 +29,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -1241,12 +1239,14 @@ final class AiChatScreen {
         msg.related = rel;
     }
 
-    private void chatDone(final ChatMsg msg) {
+    private synchronized void chatDone(final ChatMsg msg) {
         msg.streaming = false;
-        chatBusy = false;
+        if (chatMsgs.contains(msg)) {
+            try { computeRelated(msg); } catch (Throwable ignored) { }
+            saveCurrentChat(true);
+        } else if (hasStreamingMessage()) return;
         chatStopFlag = false;
-        try { computeRelated(msg); } catch (Throwable ignored) { }
-        saveCurrentChat(true);
+        chatBusy = false;
         a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1259,12 +1259,18 @@ final class AiChatScreen {
         });
     }
 
-    private void chatFail(final ChatMsg msg, final String text) {
+    private boolean hasStreamingMessage() {
+        for (ChatMsg item : chatMsgs) if (item.streaming) return true;
+        return false;
+    }
+
+    private synchronized void chatFail(final ChatMsg msg, final String text) {
         msg.err = text;
         msg.streaming = false;
-        chatBusy = false;
+        if (chatMsgs.contains(msg)) saveCurrentChat(true);
+        else if (hasStreamingMessage()) return;
         chatStopFlag = false;
-        saveCurrentChat(true);
+        chatBusy = false;
         a.postUi(new Runnable() {
             public void run() {
                 updateChatBar();
@@ -1311,29 +1317,22 @@ final class AiChatScreen {
                 o.put("x", m.truncated);
                 if (m.err != null) o.put("e", m.err);
                 arr.put(o);
-            } catch (Exception ignored) { }
+            } catch (Exception e) { a.noteFailure("ai-chat", "snapshot", e); return; }
         }
-        if (sync) {
-            writeChatHistory(arr);
-            return;
-        }
-        a.runBg("ai-chat-save", new Runnable() {
-            public void run() {
-                writeChatHistory(arr);
-            }
-        });
+        try { ChatStore.stage(chatStoreFile(), arr); }
+        catch (Exception e) { a.noteFailure("ai-chat", "snapshot", e); return; }
+        flushChat(chatStoreFile(), sync, "save-history");
     }
 
-    private void writeChatHistory(JSONArray arr) {
-        try {
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(chatStoreFile());
-            try {
-                fo.write(arr.toString().getBytes("UTF-8"));
-                fo.flush();
-            } finally { fo.close(); }
-        } catch (Exception e) {
-            a.noteFailure("ai-chat", "save-history", e);
-        }
+    private void flushChat(final File file, boolean sync, final String tag) {
+        Runnable writer = new Runnable() {
+            public void run() {
+                try { ChatStore.flush(file); }
+                catch (Exception e) { a.noteFailure("ai-chat", tag, e); }
+            }
+        };
+        if (sync) writer.run();
+        else a.runBg("ai-chat-" + tag, writer);
     }
 
     /** 进对话页时恢复；内存里已有内容就不覆盖。 */
@@ -1341,12 +1340,8 @@ final class AiChatScreen {
         if (!chatRefLabel.isEmpty()) return;   // 引用会话不加载主对话历史
         if (!chatMsgs.isEmpty()) return;
         File f = chatStoreFile();
-        if (!f.exists() || f.length() < 2) return;
         try {
-            byte[] b = new byte[(int) f.length()];
-            java.io.FileInputStream fi = new java.io.FileInputStream(f);
-            try { fi.read(b); } finally { fi.close(); }
-            JSONArray arr = new JSONArray(new String(b, "UTF-8"));
+            JSONArray arr = ChatStore.read(f);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
@@ -1361,7 +1356,7 @@ final class AiChatScreen {
         } catch (Exception ignored) { }
     }
 
-    private void chatReset() {
+    private synchronized void chatReset() {
         chatStopFlag = true;
         HttpURLConnection c = chatConn;
         if (c != null) {
@@ -1377,7 +1372,7 @@ final class AiChatScreen {
     }
 
     /** 从引用页进来：先把上一段对话存好，再开一段新会话（不与主对话混在一起）。 */
-    void beginRefSession(String label) {
+    synchronized void beginRefSession(String label) {
         saveCurrentChat();
         chatMsgs.clear();
         refCtx = a.aiPendingContext;   // 保留引用上下文，历史恢复/继续提问要用
@@ -1422,12 +1417,8 @@ final class AiChatScreen {
     private JSONArray loadRefSessions() {
         JSONArray out = new JSONArray();
         File f = refStoreFile();
-        if (!f.exists() || f.length() < 2) return out;
         try {
-            byte[] b = new byte[(int) f.length()];
-            java.io.FileInputStream fi = new java.io.FileInputStream(f);
-            try { fi.read(b); } finally { fi.close(); }
-            JSONArray arr = new JSONArray(new String(b, "UTF-8"));
+            JSONArray arr = ChatStore.read(f);
             for (int i = 0; i < arr.length() && out.length() < 20; i++)
                 if (arr.optJSONObject(i) != null) out.put(arr.optJSONObject(i));
         } catch (Exception ignored) { }
@@ -1437,7 +1428,6 @@ final class AiChatScreen {
     private void saveRefSession(String label, List<ChatMsg> msgs) { saveRefSession(label, msgs, false); }
 
     private void saveRefSession(String label, List<ChatMsg> msgs, boolean sync) {
-        JSONArray arr = new JSONArray();
         try {
             JSONArray mj = new JSONArray();
             int from = Math.max(0, msgs.size() - 100);
@@ -1461,35 +1451,12 @@ final class AiChatScreen {
             cur.put("time", new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
                     .format(new java.util.Date()));
             cur.put("msgs", mj);
-            arr.put(cur);
-            JSONArray old = loadRefSessions();
-            for (int i = 0; i < old.length() && arr.length() < 20; i++) {
-                JSONObject o = old.optJSONObject(i);
-                if (o != null && !label.equals(o.optString("label", ""))) arr.put(o);
-            }
-        } catch (Exception ignored) { }
-        final JSONArray out = arr;
-        if (sync) {
-            writeRefSessions(out);
-            return;
-        }
-        a.runBg("ai-chat-ref-save", new Runnable() {
-            public void run() {
-                writeRefSessions(out);
-            }
-        });
-    }
-
-    private void writeRefSessions(JSONArray out) {
-        try {
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(refStoreFile());
-            try {
-                fo.write(out.toString().getBytes("UTF-8"));
-                fo.flush();
-            } finally { fo.close(); }
+            ChatStore.stageRef(refStoreFile(), cur);
         } catch (Exception e) {
             a.noteFailure("ai-chat", "save-ref", e);
+            return;
         }
+        flushChat(refStoreFile(), sync, "save-ref");
     }
 
     /** 对话历史：主对话 + 最近 20 条引用对话。深色列表弹窗，样式与「选模型」一致。 */

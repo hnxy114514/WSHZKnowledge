@@ -57,6 +57,7 @@ final class ApkUpdater {
             try {
                 cn = (HttpURLConnection) new URL(u).openConnection();
                 sink.set(cn);
+                if (cancel.cancelled()) throw new Exception("已取消");
                 // 直连只在前面几秒试一下：超过 5 秒还没动静就直接换镜像，别让人干等（反馈 #43）
                 boolean direct = (i == 0);
                 cn.setConnectTimeout(direct ? 5000 : 8000);
@@ -83,6 +84,7 @@ final class ApkUpdater {
                     if (pct != lastPct) {
                         lastPct = pct;
                         progress.show("正在下载 " + tagWithV(tag), progressText(done, total, src), pct);
+                        if (cancel.cancelled()) throw new Exception("已取消");
                     }
                 }
                 is.close();
@@ -91,15 +93,17 @@ final class ApkUpdater {
                 if (total > 0 && done < total) throw new Exception("连接中断");
                 if (done < 200 * 1024) throw new Exception("返回内容不是安装包");
                 File dst = new File(dir, apkFile);
+                if (cancel.cancelled()) throw new Exception("已取消");
                 if (dst.exists() && !dst.delete()) { }
                 if (!tmp.renameTo(dst)) throw new Exception("保存安装包失败");
                 prefs(c).edit().putString("apk_tag", tag).apply();
                 return;
             } catch (Exception e) {
                 lastErr = e.getMessage();
-                if (tmp.exists() && !tmp.delete()) { }
+                if (cancel.cancelled()) throw new Exception("已取消", e);
             } finally {
                 if (fos != null) { try { fos.close(); } catch (Exception ignored) { } }
+                deleteQuietly(tmp);
                 if (cn != null) { try { cn.disconnect(); } catch (Exception ignored) { } }
             }
         }

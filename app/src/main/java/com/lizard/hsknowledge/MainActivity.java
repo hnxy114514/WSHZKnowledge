@@ -730,8 +730,8 @@ public class MainActivity extends Activity {
 
     // ---------- 设置 ----------
     SharedPreferences prefs;
-    private float fontSizeSp = 14f;
-    private float listSizeSp = 15f;
+    private float defaultBodySp() { return isRound || getResources().getConfiguration().smallestScreenWidthDp < 300 ? 16f : 20f; }
+    private float fontSizeSp, listSizeSp;
     private float titleSizeSp = 0f;      // 0 表示按屏型取默认值
     private float subSizeSp = 0f;
     private float uiScale = 1f;          // 界面整体缩放（显示大小）
@@ -791,8 +791,8 @@ public class MainActivity extends Activity {
             // 字号：优先用「显示调节」里的值，未设置时按屏型取默认。
             // 整体缩放必须乘进字号，否则只有间距和图标变大，字还是原样，看着就像没生效。
             float k = uiScale;
-            titleSize = (titleSizeSp > 0 ? titleSizeSp : (round ? 15f : 17f)) * k;
-            subtitleSize = (subSizeSp > 0 ? subSizeSp : (round ? 11f : 12f)) * k;
+            titleSize = (titleSizeSp > 0 ? titleSizeSp : defaultBodySp() + 2f) * k;
+            subtitleSize = (subSizeSp > 0 ? subSizeSp : defaultBodySp() - 3f) * k;
             backSize = Math.max(9f, listSizeSp - 2f) * k;
             secTagSize = Math.max(8f, subtitleSize - 1f);
         }
@@ -823,8 +823,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         try { isRound = getResources().getConfiguration().isScreenRound(); } catch (Exception ignored) { }
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        fontSizeSp = prefs.getFloat("font_size", isRound ? 13f : 14f);
-        listSizeSp = prefs.getFloat("list_size", isRound ? 14f : 15f);
+        fontSizeSp = prefs.getFloat("font_size", defaultBodySp());
+        listSizeSp = prefs.getFloat("list_size", defaultBodySp() + 1f);
         titleSizeSp = prefs.getFloat("title_size", 0f);
         subSizeSp = prefs.getFloat("sub_size", 0f);
         uiScale = prefs.getFloat("ui_scale", 1f);
@@ -8280,8 +8280,8 @@ public class MainActivity extends Activity {
                 .remove("swipe_back").remove("haptic")
                 .remove("subject_order")
                 .apply();
-        fontSizeSp = isRound ? 13f : 14f;
-        listSizeSp = isRound ? 14f : 15f;
+        fontSizeSp = defaultBodySp();
+        listSizeSp = defaultBodySp() + 1f;
         titleSizeSp = 0f;
         subSizeSp = 0f;
         uiScale = 1f;
@@ -13193,11 +13193,11 @@ public class MainActivity extends Activity {
     }
 
     private float curTitleSize() {
-        return titleSizeSp > 0 ? titleSizeSp : (m.round ? 15f : 17f);
+        return titleSizeSp > 0 ? titleSizeSp : defaultBodySp() + 2f;
     }
 
     private float curSubSize() {
-        return subSizeSp > 0 ? subSizeSp : (m.round ? 11f : 12f);
+        return subSizeSp > 0 ? subSizeSp : defaultBodySp() - 3f;
     }
 
     private void saveDisplaySettings() {
@@ -13612,8 +13612,8 @@ public class MainActivity extends Activity {
             skip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     vibrate();
-                    fontSizeSp = m.round ? 13f : 14f;
-                    listSizeSp = m.round ? 14f : 15f;
+                    fontSizeSp = defaultBodySp();
+                    listSizeSp = defaultBodySp() + 1f;
                     titleSizeSp = 0f;
                     subSizeSp = 0f;
                     uiScale = 1f;
@@ -13636,8 +13636,8 @@ public class MainActivity extends Activity {
         reset.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 vibrate();
-                fontSizeSp = m.round ? 13f : 14f;
-                listSizeSp = m.round ? 14f : 15f;
+                fontSizeSp = defaultBodySp();
+                listSizeSp = defaultBodySp() + 1f;
                 titleSizeSp = 0f;
                 subSizeSp = 0f;
                 uiScale = 1f;

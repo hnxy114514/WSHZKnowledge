@@ -37,7 +37,7 @@ echo "== 编译 =="
   "$SRC/SyncPolicy.java" "$SRC/DictFiles.java" "$SRC/ContentValidator.java" "$SRC/CustomPackMerge.java" "$SRC/CustomPacks.java" \
   "$SRC/EquationParser.java" "$SRC/LatexNorm.java" "$SRC/FormulaWrap.java" "$SRC/LatexArgs.java" "$SRC/FormulaEngine.java" "$SRC/FormulaData.java" "$SRC/ChemEqData.java" "$SRC/PtableData.java" "$SRC/SubjectEntryPolicy.java" \
   "$SRC/Eta.java" "$SRC/RoundState.java" \
-  "$SRC/AiClient.java" "$SRC/AiContext.java" "$SRC/AiScene.java" \
+  "$SRC/AiClient.java" "$SRC/AiContext.java" "$SRC/AiScene.java" "$SRC/ChatStore.java" \
   "$SRC/LegalGate.java" "$SRC/StarGate.java" "$SRC/AboutInfo.java" "$SRC/CrownScroll.java" \
   "$SRC/Http.java" \
   tools/tests/*.java
@@ -48,7 +48,9 @@ fi
 
 FAIL=0
 ABSOUT="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
-for t in SemverTest ReviewQueueTest RhythmTest BubbleQueueTest SubjectUpdatePolicyTest SubjectDownloadBatchTest SubjectDownloadProgressTest ScreenRegistryTest SubjectPackInstallerTest UpdatePolicyTest WordSessionTest WordProgressTest WordDayStatsTest SyncPolicyTest DictFilesTest ContentValidatorTest CustomPackMergeTest CustomPacksTest TaskTrackerTest EquationParserTest LatexNormTest FormulaWrapTest FormulaEngineTest FormulaDataTest ChemEqDataTest PtableDataTest SubjectEntryPolicyTest EtaTest RoundStateTest AiClientTest AiContextTest AiSceneTest LegalGateTest StarGateTest AboutInfoTest CrownScrollTest HttpRetryTest; do
+for source in tools/tests/*Test.java; do
+  t=${source##*/}
+  t=${t%.java}
   echo "== $t =="
   "$JAVA" -cp "$ABSOUT;$JAR;$AND" "com.lizard.hsknowledge.$t"
   if [ $? -ne 0 ]; then FAIL=1; fi

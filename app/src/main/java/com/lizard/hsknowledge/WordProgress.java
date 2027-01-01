@@ -241,8 +241,8 @@ public final class WordProgress {
                 if (dst[off] != known) { dst[off] = known; changed = true; }
                 // 忘过几次是累计事实，谁更推进都取大的；否则「这台忘了两次」会被
                 // 「那台没忘」的旧记录洗掉，错词本里就少一个词
-                if (src[off + 6] > dst[off + 6]) {
-                    dst[off + 6] = src[off + 6];
+                if (lapse(src, i) > lapse(dst, i)) {
+                    setLapse(dst, i, lapse(src, i));
                     changed = true;
                 }
                 int sec = Math.max(getByte(dst, i, 7), getByte(src, i, 7));

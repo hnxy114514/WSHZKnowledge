@@ -36,4 +36,8 @@ mapfile -t FILES < <(find app/src/main/java -name '*.java' -print | sort)
 
 echo "== 桌面测试 =="
 HZ_ANDROID_SDK="$SDK" HZ_JAVA_HOME="$JAVA_HOME_USE" bash scripts/test.sh
+echo "== 离线下载回归 =="
+ABSOUT="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
+"$JAVAC" --release 8 -encoding UTF-8 -d "$OUT" -cp "$AND;$ABSOUT" tools/tests/net/DownloadTest.java
+"$JAVA_HOME_USE/bin/java" -cp "$ABSOUT;$AND" com.lizard.hsknowledge.DownloadTest "$OUT"
 echo "check_all 通过"

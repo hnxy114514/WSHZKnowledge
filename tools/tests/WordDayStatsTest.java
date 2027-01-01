@@ -56,6 +56,9 @@ public final class WordDayStatsTest {
             // 两侧都无清单：退回取 max
             T.eq(WordDayStats.mergeToday(today(100, 2, 0, 1L), today(100, 3, 0, 2L)).optInt("new", 0),
                     3, "no lists -> max");
+            JSONObject counts = WordDayStats.mergeToday(today(100, 2, 0, 1L), today(100, 3, 0, 2L));
+            T.eq(WordDayStats.mergeToday(counts, counts).optInt("new", 0), 3,
+                    "repeated merge preserves count without lists");
 
             // 旧协议（fv=0）清单不并，计数仍取 max
             JSONObject old = new JSONObject();

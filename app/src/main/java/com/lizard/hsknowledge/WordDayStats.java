@@ -405,7 +405,8 @@ final class WordDayStats {
             else if (rb > ra) active = b.optInt("active", 0);
             else active = Math.max(a.optInt("active", 0), b.optInt("active", 0));
             out.put("active", active);
-            out.put("newIds", newIds);
+            // 缺失清单不等于明确清空，否则下次合并会把旧版计数归零。
+            if (aIds != null || bIds != null) out.put("newIds", newIds);
             out.put("miss", unionMap(aMiss, bMiss));
             out.put("reviewed", unionMap(aRev, bRev));
             out.put("fv", FV);

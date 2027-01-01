@@ -73,6 +73,12 @@ public final class WordProgressTest {
         WordProgress.mergeInto(ka, kb);
         T.eq(WordProgress.getByte(ka, 0, 0), 0, "known AND when both learned");
 
+        // 遗忘次数跨过有符号字节边界，进度更靠前的一侧也要保留较大值
+        WordProgress.setLapse(ka, 0, 127);
+        WordProgress.setLapse(kb, 0, 128);
+        WordProgress.mergeInto(ka, kb);
+        T.eq(WordProgress.lapse(ka, 0), 128, "lapse unsigned max");
+
         // 学习时长取大
         byte[] da = WordProgress.alloc(1);
         byte[] db = WordProgress.alloc(1);

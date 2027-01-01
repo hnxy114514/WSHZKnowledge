@@ -31,7 +31,8 @@ final class DictDownloader {
             c.setRequestProperty("User-Agent", "HZKnowledge-Android");
             InputStream in = c.getInputStream();
             FileOutputStream fos = new FileOutputStream(out);
-            long total = c.getContentLength() > 0 ? c.getContentLength() : expectSize;
+            int declared = c.getContentLength();
+            long total = declared > 0 ? declared : expectSize;
             long got = 0;
             int last5 = -1;
             byte[] buf = new byte[16 * 1024];
@@ -50,6 +51,7 @@ final class DictDownloader {
             fos.flush();
             fos.close();
             in.close();
+            if (got < declared) throw new java.io.EOFException("文件不完整");
         } finally {
             try { c.disconnect(); } catch (Exception ignored) { }
         }
