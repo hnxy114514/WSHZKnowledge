@@ -223,6 +223,9 @@ final class WordHomeScreen {
         a.wordHomeInner.addView(library, a.wrapGap(6));
         if (ready) {
             TextView history = a.wordBtn("学习统计与日历", false);
+            TextView exam = a.wordBtn("单词测试", false);
+            exam.setOnClickListener(v -> new WordExam(a).show());
+            a.wordHomeInner.addView(exam, a.wrapGap(6));
             history.setOnClickListener(v -> WordStudyScreen.showHistory(a));
             a.wordHomeInner.addView(history, a.wrapGap(6));
         }
