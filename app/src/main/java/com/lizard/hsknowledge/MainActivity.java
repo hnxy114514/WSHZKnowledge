@@ -11901,7 +11901,8 @@ public class MainActivity extends Activity {
         b.setPadding(dp(10), dp(11), dp(10), dp(11));
         b.setTextColor(primary ? C_PRIMARY : 0xFFE8E8E8);   // 次要按钮也用白字，灰字在手表上太虚
         b.setTypeface(primary ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        b.setBackground(primary ? pill(0xFF14384A) : clickBg(C_PILL));
+        // 次要按钮用比卡片更亮的深灰，避免落在 C_PILL 卡片上时和背景融成一片。
+        b.setBackground(primary ? pill(0xFF14384A) : clickBg(0xFF2A2A2A));
         return b;
     }
 
