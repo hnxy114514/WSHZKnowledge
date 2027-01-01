@@ -14,10 +14,13 @@ final class WordPopup {
     }
     interface Start { void run(int count); }
     static void quantity(MainActivity a, int max, Start start) {
+        quantity(a, max, "随机练习数量", start);
+    }
+    static void quantity(MainActivity a, int max, String title, Start start) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12));
-        box.addView(a.pageTitle("随机练习数量"), a.wrap());
+        box.addView(a.pageTitle(title), a.wrap());
         EditText count = new EditText(a);
         count.setSingleLine(true);
         count.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);

@@ -142,6 +142,14 @@ final class PersonalLibrary {
                 else {
                     button("自由练习 · " + filtered.size() + " 个", () -> choose(p, filtered));
                     button("正式学习（更新进度）", () -> formal(filtered));
+                    button("选词 AI 辅学", () -> {
+                        PersonalLibrary picker = new PersonalLibrary(a);
+                        java.util.Set<String> chosen = new java.util.LinkedHashSet<>();
+                        picker.button("选择辅学方式（1–10 词）", () -> WordTutor.menu(a,new java.util.ArrayList<>(chosen),()->{
+                            picker.dialog.dismiss(); dialog.dismiss(); if(parent!=null) parent.dialog.dismiss();
+                        }));
+                        picker.choices(filtered,chosen,0); picker.display();
+                    });
                 }
                 page(p, filtered, 0);
             } else a.padInner(box);
@@ -158,7 +166,7 @@ final class PersonalLibrary {
                     + (selected.size() - ids.size()) + " 个。更新进度和复习日期，新词计入今日已学，不增加计划轮次。",
                     "确认开始", MainActivity.C_PRIMARY, () -> {
                 if (a.curBook == null || !source.equals(a.curBook.id) || !a.ensureWordIndex()) { a.toast("请重新选择词书"); return; }
-                if (a.wSessionRestored || WordSession.pending(a.prefs.getString("word_round_state", ""), source, a.todayDay()) != null) {
+                if (a.wSessionRestored || WordSession.pending(WordSession.local(a), source, a.todayDay()) != null) {
                     a.toast("请先完成正在进行的学习，或选择自由练习"); return;
                 }
                 try {

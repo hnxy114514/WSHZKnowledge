@@ -34,7 +34,7 @@ final class WordStudyScreen {
         a.wordStudyScreen.addView(a.wordStudyScroll, a.lw());
     }
 
-    void startWordSession(int mode) {
+    void startWordSession(int mode, int extra) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         boolean stale = a.hasStaleRound();
         skipped = PersonalWords.skipped(a);
@@ -57,7 +57,7 @@ final class WordStudyScreen {
             nextCard();
             return;
         }
-        buildWordQueue(mode);
+        buildWordQueue(mode, extra);
         a.wQueuePos = 0;
         a.wCurIdx = -1;
         a.wFlipped = false;
@@ -144,12 +144,12 @@ final class WordStudyScreen {
             // 已评词/忘记词必须整份存：只按队列位置推会丢之前轮次的词，重来词会被当成新词（重复计数、变四选一）
             o.put("counted", RoundState.toArray(a.wCounted));
             o.put("missed", RoundState.toArray(a.wMissed));
-            a.prefs.edit().putString("word_round_state", o.toString()).apply();
+            if (a.curBook != null) a.prefs.edit().putString(WordSession.key(a.curBook.id), o.toString()).apply();
         } catch (Throwable ignored) { }
     }
 
     private boolean restoreLocalRound(String brushReq) {
-        String raw = a.prefs.getString("word_round_state", "");
+        String raw = WordSession.local(a);
         if (raw.length() == 0) return false;
         try {
             JSONObject o = new JSONObject(raw);
@@ -207,7 +207,7 @@ final class WordStudyScreen {
     }
 
     void clearLocalRound() {
-        a.prefs.edit().remove("word_round_state").apply();
+        if (a.curBook != null) WordSession.clear(a.prefs, a.curBook.id);
         // 轮结束/清空：进行中标记一起清掉，主页按钮才会转灰（跨设备也同步这个字段）
         WordDayStats.setRoundActive(a, false);
     }
@@ -226,10 +226,13 @@ final class WordStudyScreen {
     }
 
     /** 组今日队列：到期复习在前，再补每日新词（规则见 ReviewQueue）。 */
-    private void buildWordQueue(int mode) {
+    static int roundSize(int mode, int daily, int extra) {
+        return mode == 3 && extra > 0 && extra <= 200 ? extra : daily;
+    }
+    private void buildWordQueue(int mode, int extra) {
         int n = a.wWords.size(), today = a.todayDay();
         ReviewQueue.Plan plan = ReviewQueue.build(a.wProg, n, today, mode,
-                a.wordDailyReview, a.wordDailyNew, a.reviewDoneToday(), a.wordNewToday(), skipped);
+                a.wordDailyReview, roundSize(mode, a.wordDailyNew, extra), a.reviewDoneToday(), a.wordNewToday(), skipped);
 
         // 今日行要显示「复习 10/20」：把今天的计划数记下来（跨设备取大的）
         if (mode == 0) a.bumpReviewTotal(plan.reviewTotal);
@@ -382,6 +385,7 @@ final class WordStudyScreen {
      * 只有走完全部阶段，才统一收尾到明天——这样中途退出不会被误判成「背完了」。
      */
     private void finishSession() {
+        a.stopVoice();
         studying = false;
         pauseClock();
         if (a.wQueue == null || a.wQueue.length == 0) {
@@ -537,6 +541,7 @@ final class WordStudyScreen {
             StudyHistory.Totals t = StudyHistory.range(days, today, span, false);
             box.addView(a.grayTip(StudyHistory.describe(t)), a.wrapGap(6));
             if (span > 0) box.addView(a.grayTip("上个 " + span + " 天\n" + StudyHistory.describe(StudyHistory.range(days, today - span, span, false))), a.wrapGap(6));
+            button("复习间隔表现", v -> ReviewEvidence.show(a));
             box.addView(a.pageTitle("学习日历"), a.wrap());
             box.addView(a.grayTip("仅统计启用后的本机作答，逐词明细保留 90 天。"), a.wrap());
             if (offset > 0) button("较新一周", v -> calendar(days, today, span, offset - 7));
@@ -743,7 +748,7 @@ final class WordStudyScreen {
     private void saveSummary() {
         summary = null;
         android.content.SharedPreferences.Editor edit = a.prefs.edit();
-        if (a.wBrush == null || !a.wBrush.startsWith("vocab:")) edit.remove("word_round_state");
+        if (a.curBook != null && (a.wBrush == null || !a.wBrush.startsWith("vocab:"))) edit.remove(WordSession.key(a.curBook.id));
         try {
             if (a.curBook == null || scores.rows.isEmpty()) return;
             String key = SUMMARY_KEY + a.curBook.id;
@@ -991,7 +996,7 @@ final class WordStudyScreen {
             return;
         }
 
-        if (a.autoSpeakOn()) a.speakWord(head);
+        if (a.autoSpeakOn()) a.speakWord(head, true);
 
         // 题干：词 + 音标（静音时不出喇叭）
         LinearLayout card = new LinearLayout(a);
@@ -1106,7 +1111,7 @@ final class WordStudyScreen {
                 a.wFlipped = true;
                 renderWordCard();
                 // 展开时再读一遍（自动发音开着才做）
-                if (a.autoSpeakOn()) a.speakWord(a.wCurHead);
+                if (a.autoSpeakOn()) a.speakWord(a.wCurHead, true);
             }
         });
         a.wordStudyInner.addView(a.wCardBox, a.wrapGap(10));
@@ -1204,7 +1209,7 @@ final class WordStudyScreen {
         // 自动发音：卡片一出现就读一遍。翻面会再调一次 renderWordCard，靠 wAutoSpoken 挡住不重复响
         if (a.autoSpeakOn() && a.wCurIdx >= 0 && a.wAutoSpoken != a.wCurIdx) {
             a.wAutoSpoken = a.wCurIdx;
-            a.speakWord(headWord);
+            a.speakWord(headWord, true);
         }
 
         if (!a.wFlipped) {
@@ -1436,6 +1441,7 @@ final class WordStudyScreen {
         int reps = a.progByte(i, 5);
         int today = a.todayDay();
         boolean wasNew = (interval == 0 && reps == 0);
+        ReviewEvidence.record(a, i, today, q, quiz, wasNew);
         WeakHistory.save(a.prefs, a.curBook.id, i, today, q);
         scores.record(i, q, quiz, a.wCounted.contains(i) ? RoundScores.UNKNOWN
                 : wasNew ? RoundScores.NEW : RoundScores.REVIEW);

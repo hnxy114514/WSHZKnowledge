@@ -10,6 +10,29 @@ import org.json.JSONObject;
 final class WordSession {
 
     private WordSession() { }
+    private static final String LEGACY = "word_round_state";
+    static String key(String book) { return LEGACY + ":" + book; }
+    static String legacyBook(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        try { return new JSONObject(raw).optString("book", ""); }
+        catch (org.json.JSONException bad) { return ""; }
+    }
+    static String local(MainActivity a) {
+        if (a.curBook == null) return "";
+        String id = a.curBook.id;
+        String raw = a.prefs.getString(LEGACY, null);
+        if (!id.isEmpty() && id.equals(legacyBook(raw))) {
+            android.content.SharedPreferences.Editor edit = a.prefs.edit().remove(LEGACY);
+            if (!a.prefs.contains(key(id))) edit.putString(key(id), raw);
+            edit.apply();
+        }
+        return a.prefs.getString(key(id), "");
+    }
+    static void clear(android.content.SharedPreferences prefs, String book) {
+        android.content.SharedPreferences.Editor edit = prefs.edit().remove(key(book));
+        if (book.equals(legacyBook(prefs.getString(LEGACY, null)))) edit.remove(LEGACY);
+        edit.apply();
+    }
 
     static boolean matches(int saved, int requested) {
         return (saved == -1 ? 0 : saved) == requested && (requested == 0 || requested == 1 || requested == 3);

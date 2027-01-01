@@ -2685,6 +2685,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         foreground = false;
+        stopVoice();
         if (screen == S_WORD_STUDY) {
             wordStudyScreenObj().cancelAndRestoreRating();
             wordStudyScreenObj().pauseClock();
@@ -7512,6 +7513,10 @@ public class MainActivity extends Activity {
     }
 
     /** 记下引用上下文并进聊天页；用户输入问题后才发送。 */
+    void wordDraft(String words, String draft) {
+        openAiRef(AiScene.WORD, "AI 辅学 · " + words, java.util.Collections.singletonMap("word", words), null);
+        if (screen == S_AI_CHAT) aiChatScreenObj().chatAskInput(draft);
+    }
     void openAiRef(String scene, String label, java.util.Map<String, String> vars, String subjectTpl) {
         try {
             JSONObject o = new JSONObject();
@@ -10948,13 +10953,24 @@ public class MainActivity extends Activity {
     }
 
     /** 播一个词的发音：有缓存直接播，没有就下 10 KB 再播。下载在子线程，播放回主线程。 */
-    void speakWord(final String word) {
+    private long voiceGeneration;
+    void speakWord(String word) { speakWord(word, false); }
+    void speakWord(final String word, boolean automatic) {
+        final boolean restricted = automatic && prefs.getBoolean(WordVoice.ONLY, false);
+        if (restricted && WordVoice.output(this) == null) return;
         if (word == null || word.trim().length() == 0) return;
+        stopVoice();
+        final long request = voiceGeneration;
         if (muteOn()) return;      // 静音模式下任何入口都不出声
         final int type = "uk".equals(accent()) ? 1 : 2;
         final File f = new File(voiceDir(), voiceKey(word, type) + ".mp3");
+        if (f.isFile() && f.length() >= 600) {
+            f.setLastModified(System.currentTimeMillis());
+            if (foreground) playVoice(f, restricted);
+            return;
+        }
         if (!online()) {
-            toast("离线模式，发音需要联网");
+            toast("离线且暂无该口音缓存");
             return;
         }
         runBg("speakword", new Runnable() {
@@ -10969,13 +10985,14 @@ public class MainActivity extends Activity {
                     final File target = f;
                     postUi(new Runnable() {
                         public void run() {
+                            if (request != voiceGeneration || !foreground || muteOn()) return;
                             target.setLastModified(System.currentTimeMillis());   // 当最近使用时间
-                            playVoice(target);
+                            playVoice(target, restricted);
                         }
                     });
                 } catch (Throwable e) {
                     postUi(new Runnable() {
-                        public void run() { toast("发音加载失败，检查网络"); }
+                        public void run() { if (request == voiceGeneration && foreground) toast("发音加载失败，检查网络"); }
                     });
                 }
             }
@@ -11053,15 +11070,24 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void playVoice(File f) {
+    private void playVoice(File f, boolean restricted) {
         try {
             stopVoice();
             wPlayer = new android.media.MediaPlayer();
             wPlayer.setDataSource(f.getAbsolutePath());
             wPlayer.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
-                public void onCompletion(android.media.MediaPlayer mp) { stopVoice(); }
+                int remaining = WordVoice.times(prefs.getInt(WordVoice.TIMES, 1));
+                public void onCompletion(android.media.MediaPlayer mp) {
+                    if (mp != wPlayer) return;
+                    if (--remaining <= 0 || !foreground || muteOn() || (restricted && WordVoice.output(MainActivity.this) == null)) { stopVoice(); return; }
+                    try { mp.start(); } catch (IllegalStateException invalid) { stopVoice(); }
+                }
             });
             wPlayer.prepare();
+            final android.media.MediaPlayer current = wPlayer;
+            if (restricted && !WordVoice.route(this, current, () -> { if (current == wPlayer) stopVoice(); })) { stopVoice(); return; }
+            int speed = WordVoice.speed(prefs.getInt(WordVoice.SPEED, 100));
+            if (speed != 100) wPlayer.setPlaybackParams(wPlayer.getPlaybackParams().setSpeed(speed / 100f));
             wPlayer.start();
         } catch (Throwable e) {
             toast("发音播放失败");
@@ -11071,6 +11097,7 @@ public class MainActivity extends Activity {
 
     /** 停掉并释放播放器。播下一个词前必须调，否则两句会叠在一起。 */
     void stopVoice() {
+        voiceGeneration++;
         if (wPlayer == null) return;
         try { wPlayer.stop(); } catch (Throwable ignored) { }
         try { wPlayer.release(); } catch (Throwable ignored) { }
@@ -11934,7 +11961,7 @@ public class MainActivity extends Activity {
 
     /** 有没有「今天」的未完成普通轮。跨天的旧轮不算，按钮不显示「继续背」；刷词轮、别的词书的轮也不算。 */
     boolean hasPendingRound() {
-        String raw = prefs.getString("word_round_state", "");
+        String raw = WordSession.local(this);
         if (raw.length() == 0) return false;
         try {
             JSONObject o = new JSONObject(raw);
@@ -11951,7 +11978,7 @@ public class MainActivity extends Activity {
 
     /** 有昨天或更早没背完的普通轮（同一本书）：今天开新轮时提示一句。 */
     boolean hasStaleRound() {
-        String raw = prefs.getString("word_round_state", "");
+        String raw = WordSession.local(this);
         if (raw.length() == 0) return false;
         try {
             JSONObject o = new JSONObject(raw);
@@ -12017,7 +12044,7 @@ public class MainActivity extends Activity {
 
     /** 切书/删书：把会话状态清干净，别让上一本的「背到哪了」写到新书里（越界会闪退）。 */
     void resetWordSession() {
-        wordStudyScreenObj().clearLocalRound();   // 换书/清空时把本地未完成轮一起清掉，别拿旧书的队列恢复
+        wordStudyScreenObj().cancelRating();   // 切书只重置内存，按书保留未完成轮。
         wBrush = null;
         wSessionDay = 0;
         wQueue = null;
@@ -12042,14 +12069,14 @@ public class MainActivity extends Activity {
     }
 
     /** mode：0 复习+新词 / 1 只复习 / 3 长按继续。刷词走 openWordStudyBrush。 */
-    void openWordStudy(int mode) {
+    void openWordStudy(int mode) { openWordStudy(mode, 0); }
+    void openWordStudy(int mode, int extra) {
         wMode = mode;
         wBrush = null;
         // 这里不再自动上传：刚打开 App 时云同步可能还没拉完，
         // 此刻推本地旧进度会把别的设备刚背的覆盖掉。退出/背完时 autoPush 会推。
-        wordStudyScreenObj().startWordSession(mode);
+        wordStudyScreenObj().startWordSession(mode, extra);
     }
-
     /** 刷词入口：src 是来源（relearn / miss / learned / reviewed），ids 是本次要刷的词号。
      *  刷词不再用 mode 区分，来源字符串只用于「上次没刷完接着刷」的比对。 */
     void openWordStudyBrush(String src, int[] ids) {
@@ -12509,16 +12536,7 @@ public class MainActivity extends Activity {
         ai.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 vibrate();
-                try { d.dismiss(); } catch (Throwable ignored) { }
-                StringBuilder mean = new StringBuilder();
-                if (lines != null) {
-                    for (String line : lines) {
-                        if (line != null && line.length() > 0) mean.append(line).append('\n');
-                    }
-                }
-                java.util.Map<String, String> vars = AiScene.vars(AiScene.WORD, head, "", "",
-                        null, null, null, null, null, head, mean.toString(), "", null);
-                openAiRef(AiScene.WORD, head, vars, null);
+                WordTutor.menu(MainActivity.this, java.util.Collections.singletonList(head), d::dismiss);
             }
         });
         LinearLayout btnRow = new LinearLayout(this);

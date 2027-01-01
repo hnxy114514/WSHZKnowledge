@@ -45,6 +45,28 @@ final class WordHomeScreen {
         return text + String.format(java.util.Locale.ROOT, "%n预计 %tF 学完新词（不含复习）", end);
     }
 
+    private void browsePage(PersonalLibrary panel, String source, int start) {
+        if (a.curBook == null || !source.equals(a.curBook.id) || start >= a.wWords.size()) { panel.dialog.dismiss(); return; }
+        panel.box.removeAllViews();
+        int end = Math.min(start + 15, a.wWords.size());
+        TextView back = a.wordBtn("‹ 返回 · " + (start+1) + "–" + end + " / " + a.wWords.size(), false);
+        back.setOnClickListener(v -> panel.dialog.dismiss()); panel.box.addView(back,a.wrap());
+        if (start > 0) {
+            TextView prev = a.wordBtn("上一页",false);
+            prev.setOnClickListener(v -> browsePage(panel,source,start-15)); panel.box.addView(prev,a.wrapGap(5));
+        }
+        for (int i=start;i<end;i++) {
+            final int index=i; TextView row=a.wordBtn(a.wWords.get(i),false); row.setSingleLine(false);
+            row.setOnClickListener(v -> {
+                if (a.curBook != null && source.equals(a.curBook.id) && index<a.wWords.size()) a.showWordDetail(index);
+            }); panel.box.addView(row,a.wrapGap(5));
+        }
+        if (end<a.wWords.size()) {
+            TextView next=a.wordBtn("下一页",false);
+            next.setOnClickListener(v -> browsePage(panel,source,end)); panel.box.addView(next,a.wrapGap(5));
+        }
+        a.padInner(panel.box); panel.scroll.post(() -> panel.scroll.scrollTo(0,0));
+    }
     void render() {
         a.wordHomeDayTag = a.todayTag();     // 记下这次是按哪个本地日历日算的配额 / 到期数
         a.loadWordBooks();
@@ -110,6 +132,7 @@ final class WordHomeScreen {
             tl.setTextColor(dueNow > 0 ? MainActivity.C_PRIMARY : MainActivity.C_TEXT);
             tl.setPadding(0, a.dp(6), 0, 0);
             card.addView(tl);
+            card.addView(a.grayTip("到期 "+dueNow+" · 每日上限 "+a.wordDailyReview+" · 超出今日额度 "+Math.max(0,dueNow-Math.max(0,a.wordDailyReview-doneRev))),a.wrap());
 
             String progress = bookProgress(a.wWords.size(), available, a.wordDailyNew, doneToday, java.util.Calendar.getInstance());
             if (skippedNew > 0) progress = "已学 " + (st[0] + st[1]) + " · " + progress.replaceFirst("^已学", "覆盖").replace("新词已学完", "暂无待学新词");
@@ -184,7 +207,7 @@ final class WordHomeScreen {
         }
         // 未完成的轮优先续背，完成后才允许追加。
         final int rounds = WordDayStats.rounds(a);
-        int[] local = ready ? WordSession.pending(a.prefs.getString("word_round_state", ""), a.curBook.id, a.todayDay()) : null;
+        int[] local = ready ? WordSession.pending(WordSession.local(a), a.curBook.id, a.todayDay()) : null;
         int cloud = ready && a.wSessionRestored && a.wSessionDay == a.todayDay() && a.wQueue != null
                 && WordSession.matches(a.wSessionMode, Math.max(0, a.wSessionMode))
                 ? WordSession.remaining(a.wQueue.length, a.wQueuePos, a.wStage, a.wMainQueue == null ? 0 : a.wMainQueue.length,
@@ -214,6 +237,19 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+        if (ready && allDone && !noMore && available + a.countDue() > 0) {
+            String bookId = a.curBook.id;
+            int day = a.todayDay(), limit = Math.min(200, available + a.countDue());
+            TextView extra = a.wordBtn("自选追加数量 · 到期优先", false);
+            extra.setOnClickListener(v -> WordPopup.quantity(a, limit, "本轮追加数量", n -> {
+                if (a.curBook == null || !bookId.equals(a.curBook.id) || day != a.todayDay()
+                        || WordDayStats.rounds(a) != rounds || a.hasPendingRound() || a.wSessionRestored) {
+                    a.toast("学习任务已变化，请重新选择"); render(); return;
+                }
+                a.openWordStudy(3, n);
+            }));
+            a.wordHomeInner.addView(extra, a.wrapGap(5));
+        }
         TextView library = a.wordBtn("个人词库", false);
         library.setOnClickListener(v -> {
             PersonalLibrary panel = new PersonalLibrary(a);
@@ -223,6 +259,13 @@ final class WordHomeScreen {
         a.wordHomeInner.addView(library, a.wrapGap(6));
         if (ready) {
             TextView history = a.wordBtn("学习统计与日历", false);
+            TextView browse = a.wordBtn("浏览当前词书", false);
+            browse.setOnClickListener(v -> {
+                if (!a.ensureWordIndex() || a.wWords.isEmpty()) { a.toast("暂无词条"); return; }
+                PersonalLibrary panel = new PersonalLibrary(a);
+                browsePage(panel, a.curBook.id, 0); panel.display();
+            });
+            a.wordHomeInner.addView(browse, a.wrapGap(5));
             TextView exam = a.wordBtn("单词测试", false);
             exam.setOnClickListener(v -> new WordExam(a).show());
             a.wordHomeInner.addView(exam, a.wrapGap(6));

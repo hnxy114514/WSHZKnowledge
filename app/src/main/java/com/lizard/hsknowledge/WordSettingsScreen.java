@@ -217,18 +217,40 @@ final class WordSettingsScreen {
 
         // 我的词书：已下载的都在这里，包括正在用的那本（也能删）
         a.wordSettingInner.addView(a.sectionHeader("我的词书"), a.wrap());
+        TextView search = a.wordBtn(keyword.isEmpty() ? "搜索词书" : "搜索：" + keyword, false);
+        search.setOnClickListener(v -> a.apiInputDialog("搜索词书", "书名或编号", keyword, false, false, false,
+                null, value -> { keyword = value == null ? "" : value.trim(); render(); }));
+        a.wordSettingInner.addView(search, a.wrapGap(4));
+        TextView category = a.wordBtn("分类：" + categories[group], false);
+        category.setOnClickListener(v -> {
+            PersonalLibrary menu = new PersonalLibrary(a);
+            for (int i=0;i<categories.length;i++) {
+                final int choice=i;
+                TextView option=a.wordBtn(categories[i], false);
+                option.setOnClickListener(x -> { group=choice; menu.dialog.dismiss(); render(); });
+                menu.box.addView(option,a.wrapGap(4));
+            }
+            a.padInner(menu.box); menu.display();
+        });
+        a.wordSettingInner.addView(category,a.wrapGap(4));
+        boolean filtering = group != 0 || !keyword.isEmpty();
+        if (filtering) {
+            TextView clear=a.wordBtn("清除筛选",false);
+            clear.setOnClickListener(v -> { keyword=""; group=0; render(); });
+            a.wordSettingInner.addView(clear,a.wrapGap(4));
+        }
         int readyN = 0;
         for (MainActivity.WordBook b : a.wordBooks) {
-            if (!a.bookDownloaded(b)) continue;
+            if (!matchesBook(b.name,b.id,keyword,group) || !a.bookDownloaded(b)) continue;
             a.wordSettingInner.addView(wordBookRow(b), a.wrapGap(4));
             readyN++;
         }
         if (readyN == 0) {
-            a.wordSettingInner.addView(a.grayTip("还没有下载词书。点下面的「下载词书」挑一本开始。"), a.wrap());
+            a.wordSettingInner.addView(a.grayTip(filtering ? "已下载中没有匹配项" : "还没有下载词书。点下面的「下载词书」挑一本开始。"), a.wrap());
         }
 
         // 下载词书：单独一个按钮，点开才列可下载的，不占版面
-        TextView dlBtn = a.wordBtn(a.wordShowDownload ? "收起可下载词书" : "下载词书", true);
+        TextView dlBtn = a.wordBtn(filtering ? "可下载的匹配词书" : a.wordShowDownload ? "收起可下载词书" : "下载词书", true);
         dlBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 a.vibrate();
@@ -236,17 +258,18 @@ final class WordSettingsScreen {
                 render();
             }
         });
-        a.wordSettingInner.addView(dlBtn, a.wrapGap(4));
+        if (filtering) a.wordSettingInner.addView(a.sectionHeader("可下载的匹配词书"),a.wrap());
+        else a.wordSettingInner.addView(dlBtn, a.wrapGap(4));
 
-        if (a.wordShowDownload) {
+        if (filtering || a.wordShowDownload) {
             int free = 0;
             for (MainActivity.WordBook b : a.wordBooks) {
-                if (a.bookDownloaded(b)) continue;
+                if (!matchesBook(b.name,b.id,keyword,group) || a.bookDownloaded(b)) continue;
                 a.wordSettingInner.addView(wordBookRow(b), a.wrapGap(4));
                 free++;
             }
             if (free == 0) {
-                a.wordSettingInner.addView(a.grayTip("全部词书都已经下载了。"), a.wrap());
+                a.wordSettingInner.addView(a.grayTip(filtering ? "未下载中没有匹配项" : "全部词书都已经下载了。"), a.wrap());
             }
         }
         a.wordSettingInner.addView(a.grayTip("词库来自公开词表，仅供个人学习使用。"), a.wrap());
@@ -284,13 +307,27 @@ final class WordSettingsScreen {
         }));
         voiceGroup.addView(rowDivider());
         voiceGroup.addView(accentRow());
+        voiceGroup.addView(rowDivider());
+        voiceGroup.addView(toggleRowFlat("仅耳机自动播放", WordVoice.ONLY, false, () -> a.stopVoice()));
         a.wordSettingInner.addView(voiceGroup, a.wrapGap(5));
+        if (a.prefs.getBoolean(WordVoice.ONLY,false)) a.wordSettingInner.addView(a.grayTip("仅自动发音受限。无法确认耳机类型时不自动播放，包括普通蓝牙音频设备。"),a.wrap());
+        int repeats=WordVoice.times(a.prefs.getInt(WordVoice.TIMES,1));
+        int speed=WordVoice.speed(a.prefs.getInt(WordVoice.SPEED,100));
+        TextView repeatBtn=a.wordBtn("每词播放 · "+repeats+" 次",false);
+        repeatBtn.setOnClickListener(v->{ a.prefs.edit().putInt(WordVoice.TIMES,repeats%3+1).apply(); render(); });
+        a.wordSettingInner.addView(repeatBtn,a.wrapGap(4));
+        TextView speedBtn=a.wordBtn("发音语速 · "+speed+"%",false);
+        speedBtn.setOnClickListener(v->{ a.prefs.edit().putInt(WordVoice.SPEED,speed==125?75:speed+25).apply(); render(); });
+        a.wordSettingInner.addView(speedBtn,a.wrapGap(4));
         a.wordSettingInner.addView(toggleRow("显示助记图", "word_show_pic", true), a.wrapGap(5));
         a.wordSettingInner.addView(toggleRow("复习出选择题", "word_quiz", true), a.wrapGap(5));
         a.wordSettingInner.addView(a.grayTip("助记图来自词库自带的图片索引，约 1160 个常用词有；"
                 + "换哪本词书都能用，命中就显示。"), a.wrap());
 
         a.wordSettingInner.addView(a.sectionHeader("学习节奏"), a.wrap());
+        TextView plans = a.wordBtn("计划预设与目标日期", false);
+        plans.setOnClickListener(v -> plans());
+        a.wordSettingInner.addView(plans, a.wrapGap(5));
         a.wordSettingInner.addView(a.valueRow("每天新词", a.wordDailyNew + " 个",
                 new View.OnClickListener() {
                     public void onClick(View v) {
@@ -346,7 +383,7 @@ final class WordSettingsScreen {
                         }
                         if (n < 1 || n > 200) return "输入 1～200 之间的数字";
                         if (!ready) return "词书还没准备好，先去「背单词」页选一本";
-                        int left = a.wordStats()[2];
+                        int left = WordProgress.freshCount(a.wProg,a.wWords.size(),PersonalWords.skipped(a));
                         if (left <= 0) return "这本书已经背完了";
                         return "还有 " + left + " 个没背，按每天 " + n + " 个算，预计 " + Eta.daysLeft(left, n) + " 天背完";
                     }
@@ -400,6 +437,54 @@ final class WordSettingsScreen {
         t.setTextColor(primary ? MainActivity.C_PRIMARY : 0xFFE8E8E8);
         t.setBackground(primary ? a.pill(0xFF14384A) : a.clickBg(MainActivity.C_PILL));
         return t;
+    }
+
+    private String keyword="";
+    private int group;
+    private static final String[] categories={"全部","中小学","大学与考研","出国考试","其他"};
+    static boolean matchesBook(String name,String id,String query,int group) {
+        String text=(name+" "+id).toLowerCase(java.util.Locale.ROOT);
+        if (!text.contains(query.trim().toLowerCase(java.util.Locale.ROOT))) return false;
+        if (group==0) return true;
+        int kind=text.matches(".*(小学|初中|中考|高中|高考|中学|高一|高二|高三|人教).*") ? 1
+                : text.matches(".*(大学|四级|六级|考研|专四|专八|cet|tem4|tem8).*") ? 2
+                : text.matches(".*(雅思|托福|留学|ielts|toefl|gre|gmat|sat).*") ? 3 : 4;
+        return kind==group;
+    }
+    static int quota(int left, int done, int days) {
+        if (left <= 0 || days <= 0) return 0;
+        for (int n=1;n<=200;n++) if ((long)(days-1)*n + Math.max(0,n-done) >= left) return n;
+        return -1;
+    }
+    private void applyPlan(int fresh,int review) {
+        a.confirmAction("调整每日计划？","每天新词 "+fresh+" 个，复习上限 "+review+" 个。适用于所有词书，不重排进行中的轮次。","应用",MainActivity.C_PRIMARY,()->{
+            a.wordDailyNew=fresh; a.wordDailyReview=review; Rhythm.set(a,fresh,review); render();
+        });
+    }
+    private void plans() {
+        PersonalLibrary panel=new PersonalLibrary(a);
+        String[] labels={"轻松","标准","加强","冲刺"};
+        int[] values={10,20,30,50};
+        for(int i=0;i<4;i++) {
+            int n=values[i]; TextView b=a.wordBtn(labels[i]+" · 新词 "+n+" / 复习 "+(3*n),false);
+            b.setOnClickListener(v->{panel.dialog.dismiss();applyPlan(n,3*n);}); panel.box.addView(b,a.wrapGap(5));
+        }
+        TextView date=a.wordBtn("按学完新词日期计算",false);
+        date.setOnClickListener(v->{
+            if(!a.ensureWordStats()){a.toast("请先选用词书");return;}
+            panel.dialog.dismiss(); java.util.Calendar now=java.util.Calendar.getInstance();
+            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(a,(view,y,m,d)->{
+                java.util.Calendar end=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"),java.util.Locale.ROOT);
+                end.clear(); end.set(y,m,d);
+                int days=(int)(end.getTimeInMillis()/86400000L)-a.todayDay()+1;
+                if(days<1 || !a.ensureWordStats()){a.toast("请重新选择日期和词书");return;}
+                int n=quota(WordProgress.freshCount(a.wProg,a.wWords.size(),PersonalWords.skipped(a)),a.wordNewToday(),days);
+                if(n<=0){a.toast(n==0?"没有待学新词":"每天超过 200 个，请延后目标日期");return;}
+                applyPlan(n,a.wordDailyReview);
+            },now.get(1),now.get(2),now.get(5));
+            picker.getDatePicker().setMinDate(now.getTimeInMillis()); picker.show();
+        });
+        panel.box.addView(date,a.wrapGap(5)); a.padInner(panel.box); panel.display();
     }
 
     /** 一本词书一行：左边名称与规模，右边动作（下载 / 使用中 / 选用 / 删）。
@@ -560,6 +645,7 @@ final class WordSettingsScreen {
                         "删除", 0xFFFF8A80, new Runnable() {
                             public void run() {
                                 a.bookJson(b.id).delete();
+                                WordSession.clear(a.prefs, b.id);
                                 a.bookIdx(b.id).delete();
                                 if (a.curBook != null && a.curBook.id.equals(b.id)) {
                                     a.curBook = null;
@@ -598,6 +684,7 @@ final class WordSettingsScreen {
 
     /** 清空一本词书的进度：删文件 + 内存里立刻按空进度重建，避免还停在学习页时空指针。 */
     private void clearBookProgress(MainActivity.WordBook b) {
+        WordSession.clear(a.prefs, b.id);
         a.bookProg(b.id).delete();
         // 这本今天的所有记录一起清（新词数、复习数、错词清单），今日计数要跟着减回去，
         // 否则清掉一本后主页还显示「今天记住 3 个」，那 3 个已经不存在了

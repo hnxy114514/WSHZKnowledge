@@ -823,7 +823,8 @@ final class AiChatScreen {
     }
 
     /** 输入弹窗：多行，输入法能换行；写完点「发送」。 */
-    private void chatAskInput() {
+    private void chatAskInput() { chatAskInput(""); }
+    void chatAskInput(String draft) {
         if (chatBusy) {
             a.toast("还在回复，先点停止");
             return;
@@ -850,6 +851,7 @@ final class AiChatScreen {
 
         final EditText ed = new EditText(a);
         ed.setHint("输入问题");
+        if (!draft.isEmpty()) { ed.setText(draft); ed.setSelection(draft.length()); }
         ed.setTextSize(a.chatBodySize());
         ed.setTextColor(Color.WHITE);
         ed.setHintTextColor(a.C_SUB);
