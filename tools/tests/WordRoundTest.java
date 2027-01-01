@@ -8,6 +8,10 @@ public final class WordRoundTest {
         if (!ok) throw new AssertionError(label);
     }
     public static void main(String[] args) throws Exception {
+        WordStudyScreen.Drill drill = new WordStudyScreen.Drill(java.util.Arrays.asList(2,2,3,4,5));
+        check(drill.ids.size() == 4 && drill.advance(2, 3) && !drill.advance(2, 1), "薄弱去重与防重复评分");
+        check(drill.advance(3, 1) && drill.advance(4, 5) && drill.advance(5, 0), "巩固自评与缺词跳过");
+        check(drill.skipped == 1 && drill.retry.equals(java.util.Arrays.asList(2,3)) && !drill.advance(5, 5), "仅重练模糊与不认识");
         java.util.Calendar date = new java.util.GregorianCalendar(2026, 11, 31);
         check(WordHomeScreen.bookProgress(0, 0, 10, 0, date).equals("词书暂无单词"), "空词书");
         check(!WordHomeScreen.bookProgress(10, 10, 0, 0, date).contains("预计"), "零计划不预测");
@@ -28,6 +32,14 @@ public final class WordRoundTest {
         check(WordStudyScreen.hasProgress(1, 0), "旧会话按位置续背");
         check(!WordStudyScreen.hasProgress(-1, 1), "非法位置");
         RoundScores r = new RoundScores(false);
+        WordStudyScreen.PendingRating ticket = new WordStudyScreen.PendingRating(r, 1, 10, 2, "A");
+        check(ticket.take(r, 1, 10, 2, "A") && !ticket.take(r, 1, 10, 2, "A"), "末题只结算一次");
+        ticket = new WordStudyScreen.PendingRating(r, 1, 10, 2, "A");
+        ticket.resolved = true;
+        check(!ticket.take(r, 1, 10, 2, "A") && r.rows.isEmpty(), "撤销后延迟提交无效");
+        check(!new WordStudyScreen.PendingRating(r, 1, 10, 2, "A").take(r, 1, 11, 2, "A"), "跨天拒绝提交");
+        check(!new WordStudyScreen.PendingRating(r, 1, 10, 2, "A").take(r, 1, 10, 2, "B"), "切书拒绝提交");
+        check(!new WordStudyScreen.PendingRating(r, 1, 10, 2, "A").take(new RoundScores(false), 1, 10, 2, "A"), "换轮拒绝提交");
         StringBuilder empty = new StringBuilder();
         r.appendTo(empty);
         check(empty.indexOf("暂无") >= 0 && empty.indexOf("%") < 0, "无评分");

@@ -459,6 +459,33 @@ final class WordStudyScreen {
         TextView button = a.wordBtn("查看本轮单词", false);
         button.setOnClickListener(v -> new RoundList(a, round).show());
         box.addView(button, a.wrapGap(6));
+        java.util.List<Integer> weak = filtered(round, 3);
+        if (!weak.isEmpty()) {
+            TextView drill = a.wordBtn("巩固薄弱词 · " + weak.size() + " 个", false);
+            drill.setOnClickListener(v -> {
+                RoundList list = new RoundList(a, round);
+                list.drill(new Drill(weak));
+                list.display();
+            });
+            box.addView(drill, a.wrapGap(6));
+        }
+    }
+
+    // 只持有本次练习的词号副本，不接触正常学习队列或进度。
+    static final class Drill {
+        final java.util.List<Integer> ids;
+        final java.util.List<Integer> retry = new java.util.ArrayList<>();
+        int pos, skipped;
+        Drill(java.util.List<Integer> source) {
+            ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(source));
+        }
+        boolean advance(int expected, int q) {
+            if (pos >= ids.size() || ids.get(pos) != expected || (q != 0 && !RoundScores.valid(q))) return false;
+            if (q == 0) skipped++;
+            else if (q != 5) retry.add(expected);
+            pos++;
+            return true;
+        }
     }
 
     static java.util.List<Integer> filtered(RoundScores round, int filter) {
@@ -523,6 +550,49 @@ final class WordStudyScreen {
             button("返回列表", v -> dialog.dismiss());
             a.padInner(box);
             display();
+        }
+        void drill(Drill state) {
+            a.stopVoice();
+            box.removeAllViews();
+            scroll.scrollTo(0, 0);
+            button("‹ 返回总结", v -> dialog.dismiss());
+            if (state.pos == state.ids.size()) {
+                box.addView(a.pageTitle("巩固结束"), a.wrap());
+                box.addView(a.grayTip("认识 " + (state.pos - state.skipped - state.retry.size())
+                        + " · 待巩固 " + state.retry.size() + " · 跳过 " + state.skipped), a.wrap());
+                if (!state.retry.isEmpty()) button("再练待巩固词", v -> drill(new Drill(state.retry)));
+            } else {
+                int id = state.ids.get(state.pos);
+                box.addView(a.grayTip("巩固 " + (state.pos + 1) + " / " + state.ids.size() + " · 不计入计划"), a.wrap());
+                JSONObject o = a.readWordLine(id);
+                JSONObject c = o == null ? null : o.optJSONObject("content");
+                JSONObject w = c == null ? null : c.optJSONObject("word");
+                JSONObject body = w == null ? null : w.optJSONObject("content");
+                org.json.JSONArray tr = body == null ? null : body.optJSONArray("trans");
+                StringBuilder answer = new StringBuilder();
+                for (int i = 0; tr != null && i < tr.length(); i++) {
+                    JSONObject t = tr.optJSONObject(i);
+                    if (t != null) answer.append(t.optString("tranCn")).append('\n');
+                }
+                String head = w == null ? "" : w.optString("wordHead");
+                if (head.isEmpty() || answer.toString().trim().isEmpty()) {
+                    button("词条不可用 · 跳过", v -> { if (state.advance(id, 0)) drill(state); });
+                } else {
+                    button(head + " · 发音", v -> a.speakWord(head));
+                    button("查看释义", v -> {
+                        v.setEnabled(false);
+                        ((TextView)v).setText(answer.toString().trim());
+                        for (int q : new int[]{5, 3, 1}) {
+                            button(q == 5 ? "认识" : q == 3 ? "模糊" : "不认识", b -> {
+                                if (state.advance(id, q)) drill(state);
+                            });
+                        }
+                        a.padInner(box);
+                    });
+                    return;
+                }
+            }
+            a.padInner(box);
         }
         void render(int filter, int start) {
             a.stopVoice();
@@ -908,7 +978,7 @@ final class WordStudyScreen {
             b.setBackground(a.pill(MainActivity.C_PILL));
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (a.wQuizAnswered) return;
+                    if (a.wQuizAnswered || pending != null) return;
                     a.wQuizAnswered = true;
                     a.vibrate();
                     boolean ok = (idx == a.wQuizAnswer);
@@ -921,14 +991,7 @@ final class WordStudyScreen {
                         btns[a.wQuizAnswer].setTextColor(MainActivity.C_PRIMARY);
                         btns[a.wQuizAnswer].setBackground(a.pill(0xFF14384A));
                     }
-                    final boolean good = ok;
-                    a.wQuizNext = new Runnable() {
-                        public void run() {
-                            if (a.screen != MainActivity.S_WORD_STUDY) return;
-                            rateWord(good ? 5 : 1, true);
-                        }
-                    };
-                    a.wQuizHandler.postDelayed(a.wQuizNext, ok ? 650 : 1700);
+                    stageRating(ok ? 5 : 1, true, ok ? "答对了" : "正确答案：" + opts[a.wQuizAnswer]);
                 }
             });
             btns[i] = b;
@@ -1192,7 +1255,68 @@ final class WordStudyScreen {
         }
     }
     private RoundScores scores = new RoundScores(false);
-    void rateWord(int q) { rateWord(q, false); }
+    static final class PendingRating {
+        final RoundScores owner;
+        final int id, day, position;
+        final String book;
+        boolean resolved;
+        PendingRating(RoundScores owner, int id, int day, int position, String book) {
+            this.owner = owner; this.id = id; this.day = day; this.position = position; this.book = book;
+        }
+        boolean take(RoundScores current, int index, int today, int pos, String currentBook) {
+            if (resolved) return false;
+            resolved = true;
+            return owner == current && !owner.finished && id == index && day == today
+                    && position == pos && book.equals(currentBook);
+        }
+    }
+    private PendingRating pending;
+    void cancelAndRestoreRating() {
+        if (pending == null) return;
+        cancelRating();
+        renderWordStudy(false);
+    }
+    void cancelRating() {
+        if (pending == null) return;
+        pending.resolved = true;
+        pending = null;
+        if (a.wQuizNext != null) a.wQuizHandler.removeCallbacks(a.wQuizNext);
+        a.wQuizNext = null;
+        a.wQuizAnswered = false;
+    }
+    void rateWord(int q) { stageRating(q, false, q == 5 ? "认识" : q == 3 ? "模糊" : "不认识"); }
+    private void stageRating(int q, boolean quiz, String feedback) {
+        if (pending != null || !studying || a.curBook == null || scores.finished) return;
+        PendingRating ticket = new PendingRating(scores, a.wCurIdx, a.todayDay(), a.wQueuePos, a.curBook.id);
+        pending = ticket;
+        studying = false;
+        pauseClock();
+        a.wordStudyInner.removeAllViews();
+        TextView undo = a.wordBtn("撤销评分", false);
+        TextView next = a.wordBtn("继续 · 3 秒后自动提交", true);
+        a.wordStudyInner.addView(undo, a.wrapGap(6));
+        a.wordStudyInner.addView(next, a.wrapGap(6));
+        a.wordStudyInner.addView(a.grayTip(feedback), a.wrapGap(6));
+        a.padInner(a.wordStudyInner);
+        a.wordStudyScroll.scrollTo(0, 0);
+        undo.setOnClickListener(v -> {
+            if (pending != ticket) return;
+            cancelRating();
+            renderWordStudy(false);
+        });
+        Runnable submit = () -> {
+            if (pending != ticket) return;
+            boolean valid = ticket.take(scores, a.wCurIdx, a.todayDay(), a.wQueuePos,
+                    a.curBook == null ? "" : a.curBook.id);
+            cancelRating();
+            if (a.screen != MainActivity.S_WORD_STUDY) return;
+            if (!valid) { a.goBack(MainActivity.S_WORD_HOME); return; }
+            rateWord(q, quiz);
+        };
+        next.setOnClickListener(v -> submit.run());
+        a.wQuizNext = submit;
+        a.wQuizHandler.postDelayed(submit, 3000L);
+    }
     private void rateWord(int q, boolean quiz) {
         int i = a.wCurIdx;
         int interval = a.progShort(i, 1);

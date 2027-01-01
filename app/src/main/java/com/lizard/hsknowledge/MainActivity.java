@@ -2686,6 +2686,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         foreground = false;
         if (screen == S_WORD_STUDY) {
+            wordStudyScreenObj().cancelAndRestoreRating();
             wordStudyScreenObj().pauseClock();
             wordStudyScreenObj().saveLocalRound();   // 中途退出：记住这一轮背到哪，回来接着背
             autoPush();   // 背完直接切后台/锁屏，也要把进度推上去
@@ -8579,6 +8580,7 @@ public class MainActivity extends Activity {
         final int old = screen;
         crownScrollStop();       // 切页时停掉旧页还没滚完的表冠动画
         if (old == S_WORD_STUDY && s != S_WORD_STUDY) {
+            wordStudyScreenObj().cancelRating();
             wordStudyScreenObj().pauseClock();
             stopVoice();
         }
