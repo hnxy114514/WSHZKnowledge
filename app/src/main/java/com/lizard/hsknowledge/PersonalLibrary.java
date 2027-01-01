@@ -73,13 +73,13 @@ final class PersonalLibrary {
         else {
             TextView more = a.wordBtn("加载更多", false);
             more.setOnClickListener(v -> { box.removeView(v); choices(ids, chosen, end); });
-            box.addView(more, a.wrap());
+            box.addView(more, a.wrapGap(8));
         }
     }
     void render() {
         box.removeAllViews();
         TextView back = a.wordBtn("‹ 返回", false);
-        back.setOnClickListener(v -> dialog.dismiss()); box.addView(back, a.wrap());
+        back.setOnClickListener(v -> dialog.dismiss()); box.addView(back, a.wrapGap(8));
         try {
             PersonalWords p = PersonalWords.load(a.prefs);
             if (book != null && p.get("book:" + book).isEmpty()) book = null;
@@ -325,9 +325,9 @@ final class PersonalLibrary {
         try {
             PersonalWords data = PersonalWords.load(a.prefs);
             TextView star = a.wordBtn(data.get(key).isEmpty() ? "☆ 收藏" : "★ 取消收藏", false);
-            parent.addView(star, a.wrapGap(4));
+            parent.addView(star, a.wrapGap(8));
             TextView addBook = a.wordBtn("加入单词本", false);
-            parent.addView(addBook, a.wrapGap(4));
+            parent.addView(addBook, a.wrapGap(8));
             addBook.setOnClickListener(v -> {
                 try {
                     PersonalWords snapshot = PersonalWords.load(a.prefs);
@@ -359,7 +359,7 @@ final class PersonalLibrary {
                 } catch (JSONException bad) { a.toast("收藏未保存"); }
             });
             TextView note = a.wordBtn("备注：" + data.get("note:" + id), false);
-            note.setSingleLine(false); parent.addView(note, a.wrapGap(4));
+            note.setSingleLine(false); parent.addView(note, a.wrapGap(8));
             note.setOnClickListener(v -> {
                 PersonalLibrary editor = new PersonalLibrary(a);
                 EditText input = new EditText(a); input.setTextColor(MainActivity.C_TEXT); input.setTextSize(a.m.subtitleSize);

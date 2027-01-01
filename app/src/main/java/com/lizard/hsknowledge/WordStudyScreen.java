@@ -805,6 +805,7 @@ final class WordStudyScreen {
     }
 
     void renderWordStudy(boolean finished) {
+        showingResult = false;
         a.wordStudyInner.removeAllViews();
         a.wordStudyInner.addView(a.makeBack("‹ 返回", new View.OnClickListener() {
             public void onClick(View v) { a.goBack(a.backTarget()); }
@@ -1095,7 +1096,8 @@ final class WordStudyScreen {
                         btns[a.wQuizAnswer].setTextColor(MainActivity.C_PRIMARY);
                         btns[a.wQuizAnswer].setBackground(a.pill(0xFF14384A));
                     }
-                    stageRating(ok ? 5 : 1, true, ok ? "答对了" : "正确答案：" + opts[a.wQuizAnswer]);
+                    stageRating(ok ? 5 : 1, true, ok ? "答对了" : "答错了",
+                            ok ? "" : "正确答案：" + opts[a.wQuizAnswer]);
                 }
             });
             btns[i] = b;
@@ -1113,21 +1115,21 @@ final class WordStudyScreen {
         cbg.setColor(MainActivity.C_PILL);
         cbg.setCornerRadius(a.dp(16));
         a.wCardBox.setBackgroundDrawable(cbg);
-        a.wCardBox.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                a.vibrate();
-                // 只能展开，不能收回：收回去只会让人以为「还得再看一遍」
-                if (a.wFlipped) return;
-                a.wFlipped = true;
-                renderWordCard();
-                // 展开时再读一遍（自动发音开着才做）
-                if (a.autoSpeakOn()) a.speakWord(a.wCurHead, true);
-            }
-        });
         a.wordStudyInner.addView(a.wCardBox, a.wrapGap(10));
         renderWordCard();
 
-        // 三档评分：翻面前只给「看释义」，避免瞎点
+        if (!a.wFlipped) {
+            TextView reveal = a.wordBtn("查看释义", true);
+            reveal.setOnClickListener(v -> {
+                a.vibrate();
+                a.wFlipped = true;
+                renderWordStudy(false);
+            });
+            a.wordStudyInner.addView(reveal, a.wrapGap(8));
+            return;
+        }
+
+        // 三档评分只出现在释义下方。
         LinearLayout bar = new LinearLayout(a);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
@@ -1146,7 +1148,6 @@ final class WordStudyScreen {
             b.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     a.vibrate();
-                    if (!a.wFlipped) { a.wFlipped = true; renderWordCard(); return; }
                     rateWord(q);
                 }
             });
@@ -1223,13 +1224,6 @@ final class WordStudyScreen {
         }
 
         if (!a.wFlipped) {
-            TextView hint = new TextView(a);
-            hint.setText("轻点卡片看释义");
-            hint.setTextSize(a.m.subtitleSize - 2f);
-            hint.setTextColor(0xFF666666);
-            hint.setGravity(Gravity.CENTER);
-            hint.setPadding(0, a.dp(12), 0, a.dp(2));
-            a.wCardBox.addView(hint, a.wrap());
             return;
         }
 
@@ -1254,7 +1248,7 @@ final class WordStudyScreen {
         }
 
         PersonalLibrary.actions(a, a.wCardBox, headWord, savedMeaning.toString(), null);
-        if (!a.isBrush() && !headWord.trim().isEmpty() && a.curBook != null) {
+        if (!showingResult && !a.isBrush() && !headWord.trim().isEmpty() && a.curBook != null) {
             final int index = a.wCurIdx;
             final String source = a.curBook.id;
             final RoundScores owner = scores;
@@ -1387,9 +1381,18 @@ final class WordStudyScreen {
         final RoundScores owner;
         final int id, day, position;
         final String book;
+        final int q;
+        final boolean quiz;
+        final String title, detail;
         boolean resolved;
+        boolean committed;
         PendingRating(RoundScores owner, int id, int day, int position, String book) {
+            this(owner, id, day, position, book, 5, false, "答对了", "");
+        }
+        PendingRating(RoundScores owner, int id, int day, int position, String book,
+                      int q, boolean quiz, String title, String detail) {
             this.owner = owner; this.id = id; this.day = day; this.position = position; this.book = book;
+            this.q = q; this.quiz = quiz; this.title = title; this.detail = detail;
         }
         boolean take(RoundScores current, int index, int today, int pos, String currentBook) {
             if (resolved) return false;
@@ -1399,53 +1402,116 @@ final class WordStudyScreen {
         }
     }
     private PendingRating pending;
+    private boolean showingResult;
     void cancelAndRestoreRating() {
         if (pending == null) return;
-        cancelRating();
-        renderWordStudy(false);
+        PendingRating ticket = pending;
+        if (ticket.committed) {
+            cancelRating();
+            nextCard();
+        } else {
+            cancelRating();
+            renderWordStudy(false);
+        }
     }
     void cancelRating() {
         if (pending == null) return;
         pending.resolved = true;
         pending = null;
+        showingResult = false;
         if (a.wQuizNext != null) a.wQuizHandler.removeCallbacks(a.wQuizNext);
         a.wQuizNext = null;
         a.wQuizAnswered = false;
     }
-    void rateWord(int q) { stageRating(q, false, q == 5 ? "认识" : q == 3 ? "模糊" : "不认识"); }
-    private void stageRating(int q, boolean quiz, String feedback) {
+    private static String resultTitle(int q) { return q == 5 ? "答对了" : q == 3 ? "模糊" : "答错了"; }
+    void rateWord(int q) { stageRating(q, false, resultTitle(q), ""); }
+    private void stageRating(int q, boolean quiz, String title, String detail) {
         if (pending != null || !studying || a.curBook == null || scores.finished) return;
-        PendingRating ticket = new PendingRating(scores, a.wCurIdx, a.todayDay(), a.wQueuePos, a.curBook.id);
+        PendingRating ticket = new PendingRating(scores, a.wCurIdx, a.todayDay(), a.wQueuePos,
+                a.curBook.id, q, quiz, title, detail);
         pending = ticket;
         studying = false;
         pauseClock();
-        a.wordStudyInner.removeAllViews();
-        TextView undo = a.wordBtn("撤销评分", false);
-        TextView next = a.wordBtn("继续 · 3 秒后自动提交", true);
-        a.wordStudyInner.addView(undo, a.wrapGap(6));
-        a.wordStudyInner.addView(next, a.wrapGap(6));
-        a.wordStudyInner.addView(a.grayTip(feedback), a.wrapGap(6));
-        a.padInner(a.wordStudyInner);
-        a.wordStudyScroll.scrollTo(0, 0);
-        undo.setOnClickListener(v -> {
-            if (pending != ticket) return;
-            cancelRating();
-            renderWordStudy(false);
-        });
-        Runnable submit = () -> {
-            if (pending != ticket) return;
-            boolean valid = ticket.take(scores, a.wCurIdx, a.todayDay(), a.wQueuePos,
-                    a.curBook == null ? "" : a.curBook.id);
-            cancelRating();
-            if (a.screen != MainActivity.S_WORD_STUDY) return;
-            if (!valid) { a.goBack(MainActivity.S_WORD_HOME); return; }
-            rateWord(q, quiz);
-        };
-        next.setOnClickListener(v -> submit.run());
+        renderResultPage(ticket);
+        Runnable submit = () -> { if (pending == ticket) commitPending(ticket); };
         a.wQuizNext = submit;
         a.wQuizHandler.postDelayed(submit, 3000L);
     }
-    private void rateWord(int q, boolean quiz) {
+    private void commitPending(PendingRating ticket) {
+        if (pending != ticket || ticket.committed) return;
+        boolean valid = ticket.take(scores, a.wCurIdx, a.todayDay(), a.wQueuePos,
+                a.curBook == null ? "" : a.curBook.id);
+        if (!valid) {
+            cancelRating();
+            if (a.screen == MainActivity.S_WORD_STUDY) a.goBack(MainActivity.S_WORD_HOME);
+            return;
+        }
+        applyRating(ticket.q, ticket.quiz);
+        ticket.committed = true;
+        saveLocalRound();
+        if (a.screen == MainActivity.S_WORD_STUDY) renderResultPage(ticket);
+    }
+    private void continuePending(PendingRating ticket) {
+        if (pending != ticket) return;
+        if (!ticket.committed) {
+            commitPending(ticket);
+            if (pending != ticket) return;
+        }
+        cancelRating();
+        nextCard();
+    }
+    private void renderResultPage(PendingRating ticket) {
+        showingResult = true;
+        a.wordStudyInner.removeAllViews();
+        TextView back = a.makeBack("‹ 返回", v -> {
+            if (pending != ticket) { a.goBack(MainActivity.S_WORD_HOME); return; }
+            if (ticket.committed) { cancelRating(); nextCard(); }
+            else { cancelRating(); renderWordStudy(false); }
+        });
+        a.wordStudyInner.addView(back, a.wrapM());
+        TextView big = new TextView(a);
+        big.setText(ticket.title);
+        big.setTextSize(a.m.backSize + 8f);
+        big.setTypeface(Typeface.DEFAULT_BOLD);
+        big.setGravity(Gravity.CENTER);
+        big.setTextColor(ticket.q == 5 ? 0xFF66BB6A : ticket.q == 3 ? 0xFFFFB74D : 0xFFFF8A80);
+        big.setPadding(0, a.dp(16), 0, a.dp(6));
+        a.wordStudyInner.addView(big, a.wrapGap(4));
+        if (!ticket.detail.isEmpty()) {
+            TextView detail = a.grayTip(ticket.detail);
+            detail.setGravity(Gravity.CENTER);
+            a.wordStudyInner.addView(detail, a.wrapGap(6));
+        }
+        a.wCardBox = new LinearLayout(a);
+        a.wCardBox.setOrientation(LinearLayout.VERTICAL);
+        a.wCardBox.setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(MainActivity.C_PILL);
+        bg.setCornerRadius(a.dp(16));
+        a.wCardBox.setBackgroundDrawable(bg);
+        a.wFlipped = true;
+        renderWordCard();
+        a.wordStudyInner.addView(a.wCardBox, a.wrapGap(10));
+        TextView next = a.wordBtn("继续下一题", true);
+        next.setOnClickListener(v -> continuePending(ticket));
+        a.wordStudyInner.addView(next, a.wrapGap(8));
+        TextView undo = a.wordBtn(ticket.committed ? "撤销已超时" : "撤销上一次评分", false);
+        if (ticket.committed) {
+            undo.setTextColor(0xFF666666);
+            undo.setEnabled(false);
+        }
+        undo.setOnClickListener(v -> {
+            if (pending != ticket) return;
+            if (ticket.committed) { a.toast("已超过撤销时间"); return; }
+            cancelRating();
+            renderWordStudy(false);
+        });
+        a.wordStudyInner.addView(undo, a.wrapGap(8));
+        a.padInner(a.wordStudyInner);
+        a.wordStudyScroll.scrollTo(0, 0);
+    }
+    private void rateWord(int q, boolean quiz) { applyRating(q, quiz); nextCard(); }
+    private void applyRating(int q, boolean quiz) {
         int i = a.wCurIdx;
         int interval = a.progShort(i, 1);
         int reps = a.progByte(i, 5);
@@ -1506,6 +1572,5 @@ final class WordStudyScreen {
         }
         a.wQueuePos++;
         StudyHistory.save(a, scores);
-        nextCard();
     }
 }
