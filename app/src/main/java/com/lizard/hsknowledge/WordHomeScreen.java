@@ -206,6 +206,11 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+        if (ready) {
+            TextView history = a.wordBtn("学习统计与日历", false);
+            history.setOnClickListener(v -> WordStudyScreen.showHistory(a));
+            a.wordHomeInner.addView(history, a.wrapGap(6));
+        }
         if (ready && WordStudyScreen.hasSummary(a)) {
             TextView recent = a.wordBtn("查看上轮总结", false);
             recent.setOnClickListener(v -> WordStudyScreen.showSummary(a));

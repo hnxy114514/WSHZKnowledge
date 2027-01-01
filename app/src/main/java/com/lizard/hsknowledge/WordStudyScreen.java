@@ -393,6 +393,7 @@ final class WordStudyScreen {
             }
             a.saveWordProgress();
         }
+        StudyHistory.save(a, scores);
         saveSummary();
         // 背完自动推一次云端，换设备能接着背（没绑定就什么都不做）。
         // 必须走后台线程：原来直接调 WordCloud.push，主线程发网络会抛
@@ -498,7 +499,75 @@ final class WordStudyScreen {
         return ids;
     }
 
+    static void showHistory(MainActivity a) {
+        if (a.curBook == null || !a.ensureWordIndex()) return;
+        try {
+            int today = a.todayDay();
+            JSONObject days = StudyHistory.load(a.prefs, a.curBook.id, today);
+            RoundList panel = new RoundList(a, new RoundScores(false));
+            panel.calendar(days, today, 7, 0);
+            panel.display();
+        } catch (org.json.JSONException bad) { a.toast("学习记录无法读取"); }
+    }
+
     private static final class RoundList {
+        void calendar(JSONObject days, int today, int span, int offset) {
+            box.removeAllViews();
+            button("‹ 返回背单词", v -> dialog.dismiss());
+            box.addView(a.pageTitle("本机 · " + a.curBook.name), a.wrap());
+            button((span == 0 ? "全部记录" : "近 " + span + " 天") + " · 切换范围", v ->
+                    calendar(days, today, span == 7 ? 30 : span == 30 ? 90 : span == 90 ? 0 : 7, 0));
+            StudyHistory.Totals t = StudyHistory.range(days, today, span, false);
+            box.addView(a.grayTip(StudyHistory.describe(t)), a.wrapGap(6));
+            if (span > 0) box.addView(a.grayTip("上个 " + span + " 天\n" + StudyHistory.describe(StudyHistory.range(days, today - span, span, false))), a.wrapGap(6));
+            box.addView(a.pageTitle("学习日历"), a.wrap());
+            box.addView(a.grayTip("仅统计启用后的本机作答，逐词明细保留 90 天。"), a.wrap());
+            if (offset > 0) button("较新一周", v -> calendar(days, today, span, offset - 7));
+            int earliest = today;
+            for (java.util.Iterator<String> it = days.keys(); it.hasNext();) {
+                try { earliest = Math.min(earliest, Integer.parseInt(it.next())); }
+                catch (NumberFormatException ignored) { continue; }
+            }
+            java.util.Calendar date = java.util.Calendar.getInstance();
+            date.add(java.util.Calendar.DATE, -offset);
+            for (int i = 0; i < 7; i++, date.add(java.util.Calendar.DATE, -1)) {
+                int day = today - offset - i;
+                StudyHistory.Totals d = StudyHistory.range(days, day, 1, false);
+                String stamp = String.format(java.util.Locale.ROOT, "%tF", date);
+                String state = d.state == 3 ? "追加" : d.state == 2 ? "完成" : d.state == 1 ? "部分完成" : day < earliest || t.days == 0 && days.length() == 0 ? "无记录" : "未学";
+                if (d.days == 0) box.addView(a.grayTip(stamp + " · " + state), a.wrapGap(5));
+                else button(stamp + " · " + state + "\n新学 " + d.fresh + " · 复习 " + d.review, v -> {
+                    RoundList detail = new RoundList(a, round);
+                    detail.dayView(stamp, d, days.optJSONObject(String.valueOf(day)));
+                });
+            }
+            if (today - offset - 7 >= earliest) button("较早一周", v -> calendar(days, today, span, offset + 7));
+            a.padInner(box);
+            scroll.post(() -> scroll.scrollTo(0, 0));
+        }
+        void dayView(String stamp, StudyHistory.Totals totals, JSONObject rounds) {
+            button("‹ 返回日历", v -> dialog.dismiss());
+            box.addView(a.pageTitle(stamp), a.wrap());
+            box.addView(a.grayTip(StudyHistory.describe(totals)), a.wrapGap(6));
+            java.util.Set<Integer> ids = new java.util.LinkedHashSet<>();
+            int n = 0;
+            for (java.util.Iterator<String> it = rounds.keys(); it.hasNext();) {
+                JSONObject item = rounds.optJSONObject(it.next());
+                if (item == null) continue;
+                RoundScores saved = RoundScores.unpack(item.optJSONArray("rows"), a.wWords.size());
+                if (saved.rows.isEmpty()) continue;
+                ids.addAll(saved.rows.keySet());
+                button("记录 " + (++n) + " · " + saved.rows.size() + " 个词", v -> new RoundList(a, saved).show());
+            }
+            if (ids.isEmpty()) box.addView(a.grayTip("仅保留汇总，暂无可用明细"), a.wrap());
+            else button("重练当天单词 · " + ids.size() + " 个", v -> {
+                RoundList practice = new RoundList(a, round);
+                practice.drill(new Drill(new java.util.ArrayList<>(ids)));
+                practice.display();
+            });
+            a.padInner(box);
+            display();
+        }
         final MainActivity a;
         final RoundScores round;
         final android.widget.LinearLayout box;
@@ -1378,6 +1447,7 @@ final class WordStudyScreen {
             }
         }
         a.wQueuePos++;
+        StudyHistory.save(a, scores);
         nextCard();
     }
 }
