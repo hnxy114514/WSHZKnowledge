@@ -32,6 +32,19 @@ final class WordHomeScreen {
         a.wordHomeScreen.addView(a.wordHomeScroll, a.lw());
     }
 
+    static String bookProgress(int total, int left, int daily, int done, java.util.Calendar today) {
+        if (total <= 0) return "词书暂无单词";
+        left = Math.max(0, Math.min(total, left));
+        int learned = total - left;
+        String text = "已学 " + learned + "/" + total + " · " + (100L * learned / total) + "%";
+        if (left == 0) return text + "\n新词已学完";
+        if (daily <= 0) return text;
+        int remaining = left - Math.max(0, daily - Math.max(0, done));
+        java.util.Calendar end = (java.util.Calendar) today.clone();
+        if (remaining > 0) end.add(java.util.Calendar.DAY_OF_YEAR, 1 + (remaining - 1) / daily);
+        return text + String.format(java.util.Locale.ROOT, "%n预计 %tF 学完新词（不含复习）", end);
+    }
+
     void render() {
         a.wordHomeDayTag = a.todayTag();     // 记下这次是按哪个本地日历日算的配额 / 到期数
         a.loadWordBooks();
@@ -59,6 +72,7 @@ final class WordHomeScreen {
         big.setTextColor(hasBook ? MainActivity.C_PRIMARY : MainActivity.C_SUB);
         card.addView(big);
         final int[] st = ready ? a.wordStats() : new int[]{0, 0, 0};
+        boolean reviewOnly = false;
         TextView sub = new TextView(a);
         if (ready) {
             sub.setText("已掌握 " + st[0] + " · 学习中 " + st[1] + " · 未学 " + st[2]);
@@ -76,22 +90,25 @@ final class WordHomeScreen {
             int doneToday = a.wordNewToday();
             int doneRev = a.reviewDoneToday();
             int planRev = Math.max(a.wordReviewTotalToday(), doneRev);
+            int freshLeft = Math.min(st[2], Math.max(0, a.wordDailyNew - doneToday));
+            int reviewLeft = Math.min(dueNow, Math.max(0, planRev - doneRev));
+            reviewOnly = freshLeft == 0 && reviewLeft > 0;
             int newToday = a.todayNewIds().size();
             int knownToday = a.knownTodayCount();
             TextView tl = new TextView(a);
-            tl.setText("今日　新词 " + doneToday + "/" + a.wordDailyNew
-                    + " · 复习 " + doneRev + "/" + planRev
+            tl.setText("今日还剩新词 " + freshLeft + " · 复习 " + reviewLeft
+                    + "\n已学新词 " + doneToday + " · 已复习 " + doneRev
                     + "\n记住 " + knownToday + "/" + newToday + "（今天新学的）");
             tl.setTextSize(a.m.subtitleSize - 1f);
             tl.setTextColor(dueNow > 0 ? MainActivity.C_PRIMARY : MainActivity.C_TEXT);
             tl.setPadding(0, a.dp(6), 0, 0);
             card.addView(tl);
 
-            // 已学进度条：不写百分比文字，条本身就能看出大概
+            sub.setText(bookProgress(a.wWords.size(), st[2], a.wordDailyNew, doneToday,
+                    java.util.Calendar.getInstance()) + "\n" + sub.getText());
             int learned = a.wWords.size() - st[2];
             float frac = a.wWords.size() > 0 ? (float) learned / a.wWords.size() : 0f;
-            if (frac < 0.002f) frac = 0.002f;
-            if (frac > 0.998f) frac = 0.998f;
+            frac = Math.max(0f, Math.min(1f, frac));
             LinearLayout bar = new LinearLayout(a);
             bar.setOrientation(LinearLayout.HORIZONTAL);
             GradientDrawable bgbg = new GradientDrawable();
@@ -112,7 +129,7 @@ final class WordHomeScreen {
             if (st[0] == 0 && st[1] > 0) {
                 // 刚背的词间隔只有 1 天，全算「学习中」，这里说清口径，免得以为坏了
                 TextView note = new TextView(a);
-                note.setText("连着记住 6 次才算「已掌握」；新背时一次都没点「模糊/不认识」的词算「记住了」");
+                note.setText("复习间隔达到 21 天才算已掌握");
                 note.setTextSize(a.m.subtitleSize - 2.5f);
                 note.setTextColor(0xFF6A6A6A);
                 note.setPadding(0, a.dp(6), 0, 0);
@@ -157,25 +174,22 @@ final class WordHomeScreen {
             }
             ciCard.addView(line);
         }
-        a.wordHomeInner.addView(ciCard, a.wrapGap(8));
-
-        // 按当前学习节奏估算还要几天背完（回头改节奏时弹窗里也有实时提示）
-        if (ready && st[2] > 0) {
-            int days = Eta.daysLeft(st[2], a.wordDailyNew);
-            if (days > 0) {
-                a.wordHomeInner.addView(a.grayTip("按每天 " + a.wordDailyNew + " 个新词，预计还要 " + days + " 天背完"), a.wrap());
-            }
-        }
-
-        // 开始背单词（没选词书时禁用态）
-        // 颜色只看「今天背完几轮 + 有没有一轮正在进行」，两者都跨设备同步：
-        //   第一轮没背 / 有进行中的轮 → 蓝；轮都背完、没有进行中的轮 → 灰。
+        // 未完成的轮优先续背，完成后才允许追加。
         final int rounds = WordDayStats.rounds(a);
-        final boolean active = WordDayStats.isRoundActive(a) || a.hasPendingRound();   // 本地轮或云端同步来的进行中轮
+        int[] local = ready ? WordSession.pending(a.prefs.getString("word_round_state", ""), a.curBook.id, a.todayDay()) : null;
+        int cloud = ready && a.wSessionRestored && a.wSessionDay == a.todayDay() && a.wQueue != null
+                && WordSession.matches(a.wSessionMode, Math.max(0, a.wSessionMode))
+                ? WordSession.remaining(a.wQueue.length, a.wQueuePos, a.wStage, a.wMainQueue == null ? 0 : a.wMainQueue.length,
+                    a.wDueCount, a.wRetryN, a.wRound) : 0;
+        int left = local == null ? cloud : local[1];
+        final int resumeMode = local == null ? Math.max(0, a.wSessionMode) : local[0];
+        final boolean active = left > 0;
         final boolean allDone = !active && rounds >= 1;
         final boolean noMore = allDone && rounds >= 3;
-        TextView start = a.wordBtn("开始背单词", true);
-        if (!ready || allDone) {
+        String label = !ready ? "选择单词书" : active ? (resumeMode == 1 ? "继续复习" : "继续学习") + " · 剩余 " + left + " 个" : noMore ? "今日三轮已完成"
+                : allDone ? "再学一轮 · 第 " + (rounds + 1) + " 轮" : reviewOnly ? "开始复习" : "开始背单词";
+        TextView start = a.wordBtn(label, true);
+        if (ready && noMore) {
             start.setTextColor(0xFF4A4A4A);
             start.setTypeface(Typeface.DEFAULT);
             start.setBackground(a.pill(0xFF141414));
@@ -184,30 +198,19 @@ final class WordHomeScreen {
             public void onClick(View v) {
                 a.vibrate();
                 if (a.curBook == null || !a.bookDownloaded(a.curBook)) {
-                    a.toast("先选一本单词书");
+                    showBookPicker();
                     return;
                 }
-                if (active) { a.openWordStudy(0); return; }   // 接着没背完的这一轮
-                if (allDone) {
-                    a.toast(noMore ? "今天 3 轮背完了，明天继续" : "长按按钮继续背下一轮");
-                    return;
-                }
-                a.openWordStudy(0);
-            }
-        });
-        start.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                if (a.curBook == null || !a.bookDownloaded(a.curBook)) return false;
-                a.vibrate();
-                if (active) { a.openWordStudy(0); return true; }   // 先接着背完这一轮
-                if (!allDone) { a.toast("先背完这一轮"); return true; }
-                if (noMore) { a.toast("今天 3 轮背完了，明天继续"); return true; }
-                a.toast("继续背 " + a.wordDailyNew + " 个（先轮到期的）");
-                a.openWordStudy(3);
-                return true;
+                if (noMore) { a.toast("今天 3 轮背完了，明天继续"); return; }
+                a.openWordStudy(active ? resumeMode : allDone ? 3 : 0);
             }
         });
         a.wordHomeInner.addView(start, a.wrapGap(6));
+        if (ready && WordStudyScreen.hasSummary(a)) {
+            TextView recent = a.wordBtn("查看上轮总结", false);
+            recent.setOnClickListener(v -> WordStudyScreen.showSummary(a));
+            a.wordHomeInner.addView(recent, a.wrapGap(6));
+        }
 
         // 今天背了的词：今天新学的 / 今天复习的，两段都能刷，第二天自动清空
         final int learnedNow = ready ? a.reviewNewIds().size() : 0;
@@ -226,13 +229,8 @@ final class WordHomeScreen {
         });
         a.wordHomeInner.addView(done, a.wrapGap(6));
 
-        // 第一轮背完后才出现的小字：长按能再来一轮（放按钮下面，不塞进按钮里）
-        if (allDone) {
-            String tip = noMore
-                    ? "今天 3 轮背完了 · 明天再来"
-                    : "长按「开始背单词」可再来一轮（今天已 " + rounds + "/3 轮）";
-            a.wordHomeInner.addView(a.grayTip(tip), a.wrap());
-        }
+        if (ready && allDone) a.wordHomeInner.addView(a.grayTip(noMore
+                ? "明天再来" : "今天已完成 " + rounds + "/3 轮 · 优先复习到期词"), a.wrap());
 
         // 只复习：独立入口，只做到期的词，不掺新词；最多做到「每天复习」上限
         final int dueNow = ready ? a.countDue() : 0;
@@ -269,6 +267,7 @@ final class WordHomeScreen {
             }
         });
         a.wordHomeInner.addView(vocab, a.wrapGap(6));
+        a.wordHomeInner.addView(ciCard, a.wrapGap(8));
 
         // 选择 / 更换单词书
         TextView pick = a.wordBtn(ready ? "更换单词书" : "选择单词书", false);
@@ -278,7 +277,7 @@ final class WordHomeScreen {
                 showBookPicker();
             }
         });
-        a.wordHomeInner.addView(pick, a.wrapGap(6));
+        if (ready) a.wordHomeInner.addView(pick, a.wrapGap(6));
 
         // 设置（与设置页里那个入口同一个界面）
         TextView cfg = a.wordBtn("背单词设置", false);

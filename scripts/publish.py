@@ -515,11 +515,12 @@ def main():
         code, out = git("rm", "--cached", "--ignore-unmatch", "--", *del_list)
         if code != 0:
             raise Fail("git rm --cached 失败:\n%s" % out[-800:])
-    code, out = git("commit", "-m", "发布 %s" % new_ver)
+    attribution = "\n\nCo-Authored-By: Warp <agent@warp.dev>"
+    code, out = git("commit", "-m", ("发布 %s" % new_ver) + attribution)
     if code != 0:
         raise Fail("git commit 失败:\n%s" % out[-800:])
     print("== 提交代码（API）==")
-    sha = api_commit(token, files, "发布 %s：%s" % (new_ver, notes[0]))
+    sha = api_commit(token, files, ("发布 %s：%s" % (new_ver, notes[0])) + attribution)
     print("  commit", sha)
 
     tag = "v" + new_ver

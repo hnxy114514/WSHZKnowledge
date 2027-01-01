@@ -31,7 +31,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "== 编译 =="
 "$JAVAC" --release 8 -encoding UTF-8 -nowarn -d "$OUT" \
-  -cp "$AND;$JAR" \
+  -cp "$AND;$JAR" -sourcepath app/src/main/java \
   "$SRC/WordProgress.java" "$SRC/WordDayStats.java" "$SRC/WordSession.java" \
   "$SRC/Semver.java" "$SRC/ReviewQueue.java" "$SRC/Rhythm.java" "$SRC/BubbleQueue.java" "$SRC/SubjectUpdatePolicy.java" "$SRC/SubjectDownloadBatch.java" "$SRC/SubjectDownloadProgress.java" "$SRC/ScreenRegistry.java" "$SRC/TaskTracker.java" "$SRC/SubjectStore.java" "$SRC/SubjectPackInstaller.java" "$SRC/UpdatePolicy.java" \
   "$SRC/SyncPolicy.java" "$SRC/DictFiles.java" "$SRC/ContentValidator.java" "$SRC/CustomPackMerge.java" "$SRC/CustomPacks.java" \

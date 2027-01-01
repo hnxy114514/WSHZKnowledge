@@ -11,6 +11,31 @@ final class WordSession {
 
     private WordSession() { }
 
+    static boolean matches(int saved, int requested) {
+        return (saved == -1 ? 0 : saved) == requested && (requested == 0 || requested == 1 || requested == 3);
+    }
+
+    static int remaining(int length, int pos, int stage, int main, int due, int retry, int round) {
+        if (pos < 0 || pos >= length) return 0;
+        return length - pos + (stage == 0 ? Math.max(0, main - Math.max(0, due)) : 0)
+                + (round < 3 ? Math.max(0, retry) : 0);
+    }
+
+    static int[] pending(String raw, String book, int today) {
+        if (raw.isEmpty() || book.isEmpty()) return null;
+        try {
+            JSONObject o = new JSONObject(raw);
+            int mode = o.optInt("mode", 0);
+            if (!matches(mode, mode) || !sameDay(o, today) || !book.equals(o.optString("book"))
+                    || !o.optString("brush").isEmpty()) return null;
+            int pos = o.optInt("pos", -1);
+            if (pos == 0 && (o.optJSONArray("counted") == null || o.optJSONArray("counted").length() == 0)) return null;
+            int n = remaining(o.getJSONArray("queue").length(), pos, o.optInt("stage"),
+                    o.getJSONArray("main").length(), o.optInt("due"), o.optInt("retryN"), o.optInt("round", 1));
+            return n > 0 ? new int[]{mode, n} : null;
+        } catch (org.json.JSONException invalid) { return null; }
+    }
+
     /** 会话超过两天就过期：旧设备残留的会话不该把现在正在背的盖掉。 */
     static final long EXPIRE_MS = 2L * 86400000L;
 

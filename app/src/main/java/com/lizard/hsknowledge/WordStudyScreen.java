@@ -37,7 +37,7 @@ final class WordStudyScreen {
     void startWordSession(int mode) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         boolean stale = a.hasStaleRound();
-        // 本地保存的未完成轮：接着背，不重新组队列（长按追加轮也先走这里）
+        // 仅接续同一模式的本地轮。
         if (restoreLocalRound(null)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
             nextCard();
@@ -48,8 +48,9 @@ final class WordStudyScreen {
         // 刷词轮不接云端会话；跨天的会话也不接（昨天没背完，今天新开一轮）
         if (a.wBrush == null && a.wSessionRestored && a.wQueue != null && a.wQueuePos < a.wQueue.length
                 && a.wSessionDay == a.todayDay()
-                && (a.wSessionMode < 0 || mode == 3 || a.wSessionMode == mode)) {
+                && WordSession.matches(a.wSessionMode, mode)) {
             a.wSessionRestored = false;
+            scores = new RoundScores(true);
             a.wMode = mode;
             a.showScreen(MainActivity.S_WORD_STUDY);
             nextCard();
@@ -99,6 +100,7 @@ final class WordStudyScreen {
         a.wStatNewDone = 0;
         a.wStatReviewDone = 0;
         a.wStatHard = 0;
+        scores = new RoundScores(false);
         a.wCounted.clear();
         a.wMissed.clear();
     }
@@ -107,9 +109,9 @@ final class WordStudyScreen {
 
     void saveLocalRound() {
         // 刷词轮本地也存一份（只作备份），但云端不推；重进时不接这份状态，从第一个开始
-        // 一个词都没背就退出（刚点进来 / 长按开轮后误触）：不算开启这一轮，别留轮状态，
+        // 一个词都没背就退出（刚点进来 / 误点追加）：不算开启这一轮，别留轮状态，
         // 否则主页会以为有进行中的轮、按钮一直蓝（v5.1.6）
-        if (a.wQueue == null || a.wQueue.length == 0 || a.wQueuePos <= 0
+        if (a.wQueue == null || a.wQueue.length == 0 || !hasProgress(a.wQueuePos, a.wCounted.size())
                 || a.wQueuePos >= a.wQueue.length) {
             clearLocalRound();
             return;
@@ -134,6 +136,9 @@ final class WordStudyScreen {
             o.put("statNewDone", a.wStatNewDone);
             o.put("statReviewDone", a.wStatReviewDone);
             o.put("statHard", a.wStatHard);
+            o.put("scoresV2", scores.pack());
+            o.put("activeMs", scores.elapsed);
+            o.put("eventId", scores.eventId);
             // 已评词/忘记词必须整份存：只按队列位置推会丢之前轮次的词，重来词会被当成新词（重复计数、变四选一）
             o.put("counted", RoundState.toArray(a.wCounted));
             o.put("missed", RoundState.toArray(a.wMissed));
@@ -156,13 +161,15 @@ final class WordStudyScreen {
             }
             int[] queue = toIntArray(o.optJSONArray("queue"));
             int pos = o.optInt("pos", 0);
-            if (queue.length == 0 || pos >= queue.length) { clearLocalRound(); return false; }
+            if (queue.length == 0 || pos < 0 || pos >= queue.length) { clearLocalRound(); return false; }
             int[] savedMain = toIntArray(o.optJSONArray("main"));
             int[] savedRetry = toIntArray(o.optJSONArray("retry"));
             if (!inRange(queue) || !inRange(savedMain) || !inRange(savedRetry)) {
                 clearLocalRound();
                 return false;
             }
+            if (brushReq == null ? !o.optString("brush").isEmpty() || !WordSession.matches(o.optInt("mode", 0), a.wMode)
+                    : !brushReq.equals(o.optString("brush"))) return false;
             a.wMainQueue = savedMain;
             a.wQueue = queue;
             a.wQueuePos = pos;
@@ -179,18 +186,10 @@ final class WordStudyScreen {
             a.wStatHard = o.optInt("statHard", 0);
             int saved = o.optInt("mode", 0);
             String savedBrush = o.optString("brush", "");
-            // 刷词轮只在刷同一来源时接着刷；普通轮不接刷词轮（反之亦然）。
-            // 旧版本没有 brush 字段、用 mode 2/4/5/6 记刷词：这类状态直接丢弃。
-            if (savedBrush.length() == 0 && (saved == 2 || saved == 4 || saved == 5 || saved == 6)) {
-                clearLocalRound();
-                return false;
-            }
-            if (brushReq != null) {
-                if (!brushReq.equals(savedBrush)) return false;
-            } else if (savedBrush.length() > 0) {
-                return false;
-            }
             a.wMode = saved;
+            scores = RoundScores.unpack(o.optJSONArray(o.has("scoresV2") ? "scoresV2" : "scoresV1"), a.wWords.size());
+            scores.elapsed = Math.max(0L, o.optLong("activeMs", 0L));
+            scores.eventId = o.optString("eventId", scores.eventId);
             a.wBrush = savedBrush.length() == 0 ? null : savedBrush;
             RoundState.toSet(o.optJSONArray("counted"), a.wCounted);
             RoundState.toSet(o.optJSONArray("missed"), a.wMissed);
@@ -259,6 +258,7 @@ final class WordStudyScreen {
         a.wStatNewDone = 0;
         a.wStatReviewDone = 0;
         a.wStatHard = 0;
+        scores = new RoundScores(false);
         a.wCounted.clear();
         a.wMissed.clear();
     }
@@ -344,6 +344,8 @@ final class WordStudyScreen {
                 return;
             }
         }
+        // 切到重试或新学阶段后位置归零，但此前作答必须随新队列一起保存。
+        if (!a.wCounted.isEmpty()) saveLocalRound();
         a.wCurIdx = a.wQueue[a.wQueuePos];
         a.wFlipped = false;
         if (a.wQuizNext != null) {
@@ -364,9 +366,17 @@ final class WordStudyScreen {
      * 只有走完全部阶段，才统一收尾到明天——这样中途退出不会被误判成「背完了」。
      */
     private void finishSession() {
+        studying = false;
+        pauseClock();
+        if (a.wQueue == null || a.wQueue.length == 0) {
+            renderWordStudy(true);
+            return;
+        }
+        if (scores.finished) return;
+        scores.finished = true;
+        if (!a.isBrush()) doCheckin();
         // 这一轮背完了：清掉本地轮状态，轮次 +1（第一轮/追加轮都算，每天最多 3 轮）
         int mode = a.wMode;
-        clearLocalRound();
         if (!a.isBrush() && (mode == 0 || mode == 3)) {
             WordDayStats.bumpRound(a);
             WordDayStats.setPlanDone(a);
@@ -382,12 +392,242 @@ final class WordStudyScreen {
             }
             a.saveWordProgress();
         }
+        saveSummary();
         // 背完自动推一次云端，换设备能接着背（没绑定就什么都不做）。
         // 必须走后台线程：原来直接调 WordCloud.push，主线程发网络会抛
         // NetworkOnMainThreadException，异常被 req() 吞掉就永远传不上去。
         a.autoPush();
         if (!a.isBrush()) a.clearCloudSession();   // 这轮已背完，云端别再留着「进行中」
         renderWordStudy(true);
+    }
+
+    private static final String SUMMARY_KEY = "word_local_summary_v1_";
+    static boolean hasSummary(MainActivity a) {
+        return a.curBook != null && a.prefs.contains(SUMMARY_KEY + a.curBook.id);
+    }
+
+    static RoundScores readSummary(JSONObject data, String book, int size) {
+        if (data.optInt("v") != 1 || !book.equals(data.optString("book"))
+                || data.optString("eventId").isEmpty() || data.optInt("day") <= 0) return null;
+        RoundScores saved = RoundScores.unpack(data.optJSONArray("scoresV2"), size);
+        if (saved.rows.isEmpty() || data.optLong("activeMs", -1) < 0) return null;
+        saved.elapsed = data.optLong("activeMs");
+        saved.eventId = data.optString("eventId");
+        saved.finished = true;
+        return saved;
+    }
+
+    static void showSummary(MainActivity a) {
+        if (!hasSummary(a) || a.wWords == null) { a.toast("词书尚未加载"); return; }
+        JSONObject data;
+        try { data = new JSONObject(a.prefs.getString(SUMMARY_KEY + a.curBook.id, "")); }
+        catch (org.json.JSONException invalid) { a.toast("总结记录无法读取"); return; }
+        RoundScores saved = readSummary(data, a.curBook.id, a.wWords.size());
+        if (saved == null) { a.toast("总结与当前词书不匹配"); return; }
+        boolean today = data.optInt("day") == a.todayDay();
+        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
+        String mode = data.optBoolean("brush") ? "专项练习" : data.optInt("mode") == 1 ? "只复习"
+                : data.optInt("mode") == 3 ? "追加学习" : "每日计划";
+        box.addView(a.pageTitle((today ? "今天" : "上次") + " · " + mode), a.wrap());
+        StringBuilder text = new StringBuilder("新学 ").append(data.optInt("fresh"))
+                .append(" · 复习 ").append(data.optInt("review"));
+        saved.appendTo(text);
+        if (!data.optBoolean("brush")) text.append("\n当时连续打卡 ").append(data.optInt("streak")).append(" 天");
+        text.append("\n当时预计次日复习 ").append(data.optInt("tomorrow")).append(" 个");
+        box.addView(a.grayTip(text.toString()), a.wrapGap(6));
+        StringBuilder times = new StringBuilder();
+        appendTimes(times, data);
+        box.addView(a.grayTip(times.toString().replace("今日", "学习当天")), a.wrapGap(6));
+        addDetails(a, box, saved);
+        TextView close = a.wordBtn("返回", false);
+        box.addView(close, a.wrapGap(6));
+        a.padInner(box);
+        android.widget.ScrollView sc = new android.widget.ScrollView(a);
+        sc.addView(box, a.wrap());
+        a.tuneDialogScroll(sc, box);
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(a).setView(sc).create();
+        close.setOnClickListener(v -> d.dismiss());
+        a.tuneDialogWindow(d);
+        a.showDialog(d);
+        a.sizeDialog(d, 0.9f);
+    }
+
+    private static void addDetails(MainActivity a, android.widget.LinearLayout box, RoundScores round) {
+        if (round.rows.isEmpty()) return;
+        TextView button = a.wordBtn("查看本轮单词", false);
+        button.setOnClickListener(v -> new RoundList(a, round).show());
+        box.addView(button, a.wrapGap(6));
+    }
+
+    static java.util.List<Integer> filtered(RoundScores round, int filter) {
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        for (int id : round.rows.keySet()) {
+            int[] row = round.rows.get(id);
+            if (filter == 0 || (filter == 3 ? row[2] == 1 : row[5] == filter)) ids.add(id);
+        }
+        return ids;
+    }
+
+    private static final class RoundList {
+        final MainActivity a;
+        final RoundScores round;
+        final android.widget.LinearLayout box;
+        final android.widget.ScrollView scroll;
+        final android.app.AlertDialog dialog;
+        final String[] names = {"全部", "新学", "复习", "薄弱"};
+        RoundList(MainActivity a, RoundScores round) {
+            this.a = a; this.round = round;
+            box = new android.widget.LinearLayout(a);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8));
+            scroll = new android.widget.ScrollView(a);
+            scroll.addView(box, a.wrap());
+            a.tuneDialogScroll(scroll, box);
+            dialog = new android.app.AlertDialog.Builder(a).setView(scroll).create();
+            dialog.setOnDismissListener(d -> a.stopVoice());
+        }
+        void show() {
+            render(0, 0);
+            display();
+        }
+        void display() {
+            a.tuneDialogWindow(dialog);
+            a.showDialog(dialog);
+            a.sizeDialog(dialog, 0.9f);
+        }
+        void button(String label, View.OnClickListener click) {
+            TextView t = a.wordBtn(label, false);
+            t.setSingleLine(false);
+            t.setMaxLines(Integer.MAX_VALUE);
+            t.setEllipsize(null);
+            t.setOnClickListener(click);
+            box.addView(t, a.wrapGap(5));
+        }
+        String grade(int q) { return q == 5 ? "通过" : q == 3 ? "模糊" : "未通过"; }
+        // 单独自测只翻面核对，不进入学习队列，也不写入本轮评分。
+        void practice(String head, String meaning) {
+            box.addView(a.pageTitle("单词自测"), a.wrap());
+            box.addView(a.grayTip("先回想释义 · 不计入学习进度"), a.wrapGap(4));
+            button(head + " · 发音", v -> a.speakWord(head));
+            TextView answer = a.grayTip(meaning);
+            answer.setVisibility(View.GONE);
+            box.addView(answer, a.wrapGap(6));
+            button("查看释义", v -> {
+                boolean reveal = answer.getVisibility() != View.VISIBLE;
+                answer.setVisibility(reveal ? View.VISIBLE : View.GONE);
+                ((TextView) v).setText(reveal ? "再练一次" : "查看释义");
+                scroll.post(() -> scroll.scrollTo(0, 0));
+            });
+            button("返回列表", v -> dialog.dismiss());
+            a.padInner(box);
+            display();
+        }
+        void render(int filter, int start) {
+            a.stopVoice();
+            box.removeAllViews();
+            java.util.List<Integer> ids = filtered(round, filter);
+            button("‹ 返回总结", v -> dialog.dismiss());
+            button("筛选：" + names[filter] + " · " + ids.size() + " 个 ▾", v -> {
+                RoundList menu = new RoundList(a, round);
+                for (int i = 0; i < names.length; i++) {
+                    final int selected = i;
+                    menu.button(names[i], item -> { menu.dialog.dismiss(); render(selected, 0); });
+                }
+                a.padInner(menu.box);
+                menu.display();
+            });
+            if (ids.isEmpty()) box.addView(a.grayTip("此分类暂无单词"), a.wrap());
+            if (start > 0) button("上一页", v -> render(filter, start - 12));
+            int end = Math.min(start + 12, ids.size());
+            for (int i = start; i < end; i++) {
+                int id = ids.get(i);
+                JSONObject o = a.readWordLine(id);
+                JSONObject c = o == null ? null : o.optJSONObject("content");
+                JSONObject w = c == null ? null : c.optJSONObject("word");
+                if (w == null) { box.addView(a.grayTip("词条暂不可用"), a.wrap()); continue; }
+                JSONObject body = w.optJSONObject("content");
+                org.json.JSONArray tr = body == null ? null : body.optJSONArray("trans");
+                JSONObject first = tr == null ? null : tr.optJSONObject(0);
+                int[] row = round.rows.get(id);
+                String head = w.optString("wordHead");
+                button(head + (first == null ? "" : "\n" + first.optString("tranCn")), v -> a.showWordDetail(id));
+                if (!head.isEmpty()) {
+                    button("播放发音", v -> a.speakWord(head));
+                    String meaning = first == null ? "" : first.optString("tranCn").trim();
+                    if (!meaning.isEmpty()) button("单独自测", v -> new RoundList(a, round).practice(head, meaning));
+                }
+                String type = row[5] == 0 ? "分类未知" : names[row[5]];
+                box.addView(a.grayTip(type + (row[2] == 1 ? " · 薄弱" : "") + " · " + row[3] + " 次\n首次"
+                        + (row[4] == 1 ? "选择" : "自评") + grade(row[0]) + " · 最终" + grade(row[1])), a.wrap());
+            }
+            if (end < ids.size()) button("下一页", v -> render(filter, end));
+            a.padInner(box);
+            scroll.post(() -> scroll.scrollTo(0, 0));
+        }
+    }
+
+    private JSONObject summary;
+
+    static JSONObject settle(JSONObject old, String book, int day, RoundScores r) throws org.json.JSONException {
+        if (r.rows.isEmpty() || book.isEmpty()) return null;
+        if (old == null || old.optInt("v") != 1 || !book.equals(old.optString("book"))) old = new JSONObject();
+        if (r.eventId.equals(old.optString("eventId"))) return old;
+        long today = old.optInt("day") == day ? old.optLong("todayMs") : 0;
+        return new JSONObject().put("v", 1).put("book", book).put("day", day)
+                .put("eventId", r.eventId).put("scoresV2", r.pack())
+                .put("activeMs", r.elapsed).put("todayMs", today + r.elapsed)
+                .put("totalMs", old.optLong("totalMs") + r.elapsed)
+                .put("words", old.optLong("words") + r.rows.size());
+    }
+
+    private void saveSummary() {
+        summary = null;
+        android.content.SharedPreferences.Editor edit = a.prefs.edit().remove("word_round_state");
+        try {
+            if (a.curBook == null || scores.rows.isEmpty()) return;
+            String key = SUMMARY_KEY + a.curBook.id;
+            JSONObject old = new JSONObject(a.prefs.getString(key, "{}"));
+            JSONObject next = settle(old, a.curBook.id, a.todayDay(), scores);
+            if (next == null) return;
+            next.put("mode", a.wMode).put("brush", a.isBrush())
+                    .put("fresh", a.wStatNewDone).put("review", a.wStatReviewDone)
+                    .put("hard", a.wStatHard).put("streak", a.prefs.getInt("word_ci_streak", 0))
+                    .put("tomorrow", a.countDueAt(a.todayDay() + 1));
+            edit.putString(key, next.toString());
+            summary = next;
+        } catch (org.json.JSONException invalid) {
+            a.toast("本轮总结未保存，原统计已保留");
+        } finally { edit.apply(); }
+    }
+
+    static void appendTimes(StringBuilder out, JSONObject data) {
+        if (data == null || data.optLong("words") <= 0) return;
+        out.append("\n本机本书 · 已完成轮次");
+        for (String key : new String[]{"todayMs", "totalMs"}) {
+            long seconds = data.optLong(key) / 1000;
+            out.append(key.equals("todayMs") ? "\n今日 " : " · 累计 ")
+                    .append(seconds / 60).append(" 分 ").append(seconds % 60).append(" 秒");
+        }
+        out.append("\n平均每词 ").append(String.format(java.util.Locale.ROOT, "%.1f",
+                data.optLong("totalMs") / 1000.0 / data.optLong("words"))).append(" 秒");
+    }
+
+    private void summaryCard(String title, CharSequence body) {
+        if (body.length() == 0) return;
+        TextView card = new TextView(a);
+        card.setText(title + "\n" + body.toString().trim());
+        card.setTextSize(a.m.subtitleSize);
+        card.setTextColor(MainActivity.C_TEXT);
+        card.setGravity(Gravity.CENTER);
+        card.setLineSpacing(a.dp(2), 1.12f);
+        card.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(a.dp(14));
+        bg.setColor(MainActivity.C_PILL);
+        card.setBackground(bg);
+        a.wordStudyInner.addView(card, a.wrapGap(6));
     }
 
     void renderWordStudy(boolean finished) {
@@ -398,16 +638,20 @@ final class WordStudyScreen {
 
         int total = (a.wQueue == null) ? 0 : a.wQueue.length;
         // 今天这一轮「进行中」标记：至少背过一个词、且还有词没走完才算。
-        // 误触长按开轮后一个词没背就退出，不算开启这一轮（v5.1.6）。
+        studying = !finished && total > 0;
+        if (studying && !a.isFinishing()) touchClock(); else pauseClock();
+        // 误点追加后一个词没背就退出，不算开启这一轮。
         if (!a.isBrush()) {
-            boolean shouldActive = !finished && total > 0 && a.wQueuePos > 0;
+            boolean shouldActive = !finished && total > 0 && hasProgress(a.wQueuePos, a.wCounted.size());
             if (WordDayStats.isRoundActive(a) != shouldActive) WordDayStats.setRoundActive(a, shouldActive);
         }
         if (finished || total == 0) {
             // 错词本是单独刷词，不算当天任务完成，也不计打卡
-            if (total > 0 && !a.isBrush()) doCheckin();   // 刷词不计打卡
             TextView done = new TextView(a);
-            done.setText(total == 0 ? "今天没有要背的词" : "今天的都背完了");
+            done.setText(total == 0 ? "本次没有待学单词"
+                    : a.isBrush() ? "专项练习完成"
+                    : a.wMode == 1 ? "本次复习完成"
+                    : a.wMode == 3 ? "追加学习完成" : "今日计划已完成");
             done.setTextSize(a.m.backSize);
             done.setTextColor(MainActivity.C_PRIMARY);
             done.setGravity(Gravity.CENTER);
@@ -423,21 +667,36 @@ final class WordStudyScreen {
                     if (sb.length() > 0) sb.append(" · ");
                     sb.append("新学 ").append(a.wStatNewDone).append(" 个");
                 }
-                if (a.wStatHard > 0) sb.append(" · ").append(a.wStatHard).append(" 次没记住");
+                if (a.wStatHard > 0) {
+                    if (sb.length() > 0) sb.append("\n");
+                    sb.append("未记住 ").append(a.wStatHard).append(" 次");
+                }
+                if (!a.isBrush()) {
+                    if (sb.length() > 0) sb.append("\n");
+                    sb.append("连续打卡 ").append(a.prefs.getInt("word_ci_streak", 0)).append(" 天");
+                }
                 int tomorrowDue = a.countDueAt(a.todayDay() + 1);
-                sb.append("\n明天要复习 ").append(tomorrowDue).append(" 个");
+                if (sb.length() > 0) sb.append("\n");
+                sb.append("明日预计复习 ").append(tomorrowDue).append(" 个");
                 if (a.wordDailyReview > 0 && tomorrowDue > a.wordDailyReview) {
                     sb.append("（先做 ").append(a.wordDailyReview).append(" 个）");
                 }
                 if (a.wStatHard > 0) sb.append("\n没记住的已经记进错词本");
-                tip.setText(sb.toString());
-                tip.setLineSpacing(a.dp(2), 1.2f);
+                if (a.wStatNewDone > 0 && a.wordStats()[2] == 0) sb.append("\n全书新词已学完，继续按期复习");
+                summaryCard("本轮学习", sb);
+                StringBuilder results = new StringBuilder();
+                scores.appendTo(results);
+                summaryCard("作答表现", results);
+                addDetails(a, a.wordStudyInner, scores);
+                StringBuilder times = new StringBuilder();
+                appendTimes(times, summary);
+                summaryCard("有效用时", times);
             }
             tip.setTextSize(a.m.subtitleSize - 1f);
             tip.setTextColor(MainActivity.C_SUB);
             tip.setGravity(Gravity.CENTER);
             tip.setPadding(a.dp(12), 0, a.dp(12), a.dp(16));
-            a.wordStudyInner.addView(tip, a.wrap());
+            if (total == 0) a.wordStudyInner.addView(tip, a.wrap());
             TextView back = new TextView(a);
             back.setText("回到背单词");
             back.setTextSize(a.m.subtitleSize);
@@ -666,7 +925,7 @@ final class WordStudyScreen {
                     a.wQuizNext = new Runnable() {
                         public void run() {
                             if (a.screen != MainActivity.S_WORD_STUDY) return;
-                            rateWord(good ? 5 : 1);
+                            rateWord(good ? 5 : 1, true);
                         }
                     };
                     a.wQuizHandler.postDelayed(a.wQuizNext, ok ? 650 : 1700);
@@ -857,12 +1116,91 @@ final class WordStudyScreen {
 
     /** 记忆曲线 1 → 2 → 4 → 7 → 15 → 30 → 60 天。q=5 认识 / 3 模糊 / 1 不认识。
      *  「不认识」不往后推，而是明天再见 + 本轮进重来池，当天就要再碰一次。 */
-    void rateWord(int q) {
+    static boolean hasProgress(int position, int counted) {
+        return position > 0 || (position == 0 && counted > 0);
+    }
+    private boolean studying;
+    void touchClock() {
+        if (studying && a.canTimeStudy()) scores.tick(android.os.SystemClock.elapsedRealtime(), true);
+    }
+    void pauseClock() { scores.tick(android.os.SystemClock.elapsedRealtime(), false); }
+    static final class RoundScores {
+        String eventId = java.util.UUID.randomUUID().toString();
+        boolean finished;
+        long elapsed, last = -1;
+        void tick(long now, boolean running) {
+            if (last >= 0) elapsed += Math.min(60000L, Math.max(0L, now - last));
+            last = running ? now : -1;
+        }
+        final java.util.LinkedHashMap<Integer, int[]> rows = new java.util.LinkedHashMap<>();
+        final boolean partial;
+        RoundScores(boolean partial) { this.partial = partial; }
+        static final int UNKNOWN = 0, NEW = 1, REVIEW = 2;
+        void record(int id, int q, boolean quiz, int source) {
+            int[] row = rows.get(id);
+            // 首次评分、末次评分、是否薄弱、作答次数、首次题型、首次作答前的分类。
+            if (row == null) rows.put(id, row = new int[]{q, q, 0, 0, quiz ? 1 : 0, source});
+            row[1] = q;
+            if (q != 5) row[2] = 1;
+            row[3]++;
+        }
+        org.json.JSONArray pack() {
+            org.json.JSONArray out = new org.json.JSONArray().put(partial);
+            for (int id : rows.keySet()) {
+                org.json.JSONArray item = new org.json.JSONArray().put(id);
+                for (int v : rows.get(id)) item.put(v);
+                out.put(item);
+            }
+            return out;
+        }
+        static RoundScores unpack(org.json.JSONArray data, int size) {
+            if (data == null || data.length() < 1 || data.length() > size + 1) return new RoundScores(true);
+            RoundScores result = new RoundScores(data.optBoolean(0, true));
+            for (int i = 1; i < data.length(); i++) {
+                org.json.JSONArray item = data.optJSONArray(i);
+                if (item == null || (item.length() != 6 && item.length() != 7)) return new RoundScores(true);
+                int id = item.optInt(0, -1);
+                if (id < 0 || id >= size || result.rows.containsKey(id)) return new RoundScores(true);
+                int[] row = new int[6];
+                for (int j = 0; j < item.length() - 1; j++) row[j] = item.optInt(j + 1, -1);
+                if (row[5] < UNKNOWN || row[5] > REVIEW) return new RoundScores(true);
+                if (!valid(row[0]) || !valid(row[1]) || row[2] < 0 || row[2] > 1 || row[3] < 1
+                        || row[4] < 0 || row[4] > 1) return new RoundScores(true);
+                result.rows.put(id, row);
+            }
+            return result;
+        }
+        static boolean valid(int q) { return q == 1 || q == 3 || q == 5; }
+        void appendTo(StringBuilder out) {
+            if (partial) out.append("\n仅统计本机续背后的作答");
+            out.append("\n本轮有效用时 ").append(elapsed / 60000).append(" 分 ").append(elapsed / 1000 % 60).append(" 秒");
+            if (rows.isEmpty()) { out.append("\n暂无作答数据"); return; }
+            int[] total = new int[2], first = new int[2];
+            int passed = 0, weak = 0, extra = 0;
+            for (int[] row : rows.values()) {
+                total[row[4]]++;
+                if (row[0] == 5) first[row[4]]++;
+                if (row[1] == 5) passed++;
+                weak += row[2]; extra += row[3] - 1;
+            }
+            for (int i = 0; i < 2; i++) if (total[i] > 0) {
+                out.append(i == 0 ? "\n首次自评认识 " : "\n选择题首次答对 ").append(first[i]).append('/').append(total[i])
+                        .append(" · ").append(Math.round(100f * first[i] / total[i])).append('%');
+            }
+            out.append("\n最终通过率 ").append(Math.round(100f * passed / rows.size())).append('%')
+                    .append("\n薄弱词 ").append(weak).append(" 个 · 加练 ").append(extra).append(" 次");
+        }
+    }
+    private RoundScores scores = new RoundScores(false);
+    void rateWord(int q) { rateWord(q, false); }
+    private void rateWord(int q, boolean quiz) {
         int i = a.wCurIdx;
         int interval = a.progShort(i, 1);
         int reps = a.progByte(i, 5);
         int today = a.todayDay();
         boolean wasNew = (interval == 0 && reps == 0);
+        scores.record(i, q, quiz, a.wCounted.contains(i) ? RoundScores.UNKNOWN
+                : wasNew ? RoundScores.NEW : RoundScores.REVIEW);
 
         if (q >= 3) {
             int next;
@@ -913,7 +1251,6 @@ final class WordStudyScreen {
             }
         }
         a.wQueuePos++;
-        saveLocalRound();
         nextCard();
     }
 }

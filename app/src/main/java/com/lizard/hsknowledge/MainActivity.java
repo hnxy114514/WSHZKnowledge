@@ -2623,6 +2623,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if (screen == S_WORD_STUDY) wordStudyScreenObj().touchClock();
         if (pendingDownload && Build.VERSION.SDK_INT >= 26
                 && getPackageManager().canRequestPackageInstalls()) {
             // 刚授权完「安装未知应用」，回来接着下载，不用再点一次检查更新
@@ -2667,10 +2668,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    boolean canTimeStudy() { return foreground && screen == S_WORD_STUDY && hasWindowFocus(); }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (screen != S_WORD_STUDY) return;
+        if (focused) wordStudyScreenObj().touchClock();
+        else wordStudyScreenObj().pauseClock();
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        if (foreground && screen == S_WORD_STUDY) wordStudyScreenObj().touchClock();
+    }
+
     @Override
     protected void onPause() {
         foreground = false;
         if (screen == S_WORD_STUDY) {
+            wordStudyScreenObj().pauseClock();
             wordStudyScreenObj().saveLocalRound();   // 中途退出：记住这一轮背到哪，回来接着背
             autoPush();   // 背完直接切后台/锁屏，也要把进度推上去
         }
@@ -8562,7 +8578,10 @@ public class MainActivity extends Activity {
     void showScreen(int s) {
         final int old = screen;
         crownScrollStop();       // 切页时停掉旧页还没滚完的表冠动画
-        if (old == S_WORD_STUDY && s != S_WORD_STUDY) stopVoice();   // 离开学习页就闭嘴
+        if (old == S_WORD_STUDY && s != S_WORD_STUDY) {
+            wordStudyScreenObj().pauseClock();
+            stopVoice();
+        }
         ensureScreenBuilt(s);     // 懒建的页在这里补上内容，后面的渲染分支才不会拿到空容器
         // 右滑返回：preparePrev 已经把「要退回的那一页」渲染好、摆在离开时的滚动位置并露出来了。
         // 这条路径只做可见性确认，绝不重新 bind / 重新定位，否则列表会被清空重载（闪一下）或弹回顶端。
