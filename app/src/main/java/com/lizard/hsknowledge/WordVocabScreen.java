@@ -53,57 +53,73 @@ final class WordVocabScreen {
             return;
         }
 
-        final ArrayList<Integer> missToday = missToday();
-        final ArrayList<Integer> list = a.vocabIndexes();
-
-        if (missToday.isEmpty() && list.isEmpty()) {
-            a.wordVocabInner.addView(a.grayTip("错词本还是空的。今天点过「不认识 / 模糊」的词会进「今天不认识的」；"
-                    + "累计忘过两次以上的词会进「反复错的词」。"), a.wrap());
-            a.padInner(a.wordVocabInner);
-            return;
+        WeakHistory.Groups g = new WeakHistory.Groups();
+        java.util.Set<Integer> today = new java.util.HashSet<>(missToday());
+        java.util.Set<Integer> repeated = new java.util.HashSet<>(a.vocabIndexes());
+        int day = a.todayDay();
+        for (int i = 0; i < a.wWords.size(); i++) {
+            if (a.progShort(i, 1) == 0 && a.progByte(i, 6) == 0) continue;
+            String raw = a.prefs.getString(WeakHistory.key(a.curBook.id, i), null);
+            g.add(i, raw == null ? null : WeakHistory.decode(raw), day, today.contains(i), repeated.contains(i));
         }
-
-        // 两段各用一个卡片框，标题前有彩色竖条：蓝=今天的，红=反复错的，一眼分得开
-        if (!missToday.isEmpty()) {
-            LinearLayout day = a.sectionBox("今天不认识的", missToday.size(), MainActivity.C_PRIMARY);
-            day.addView(a.grayTip("当天点过「不认识 / 模糊」的词。可以刷，刷完仍留在这里，明天自动清空。"),
-                    a.wrapGap(6));
-            day.addView(brushBtn("刷这些词（" + missToday.size() + " 个）", "miss",
-                    MainActivity.toInts(missToday)), a.wrapGap(8));
-            for (int i = 0; i < missToday.size(); i++) {
-                day.addView(vocabRow(missToday.get(i), false), a.wrapGap(6));
-            }
-            a.wordVocabInner.addView(day, a.wrapGap(14));
-        } else {
-            a.wordVocabInner.addView(a.grayTip("今天还没有点「不认识 / 模糊」的词。"), a.wrap());
-        }
-
-        if (!list.isEmpty()) {
-            LinearLayout again = a.sectionBox("反复错的词", list.size(), 0xFFFF8A80);
-            again.addView(a.grayTip("累计忘过两次以上的词。可以刷，刷完仍留在这里；"
-                    + "点右侧「移出」可以把它拿掉，该词进度会清零。"), a.wrapGap(6));
-            again.addView(brushBtn("刷反复错的词（" + list.size() + " 个）", "relearn",
-                    MainActivity.toInts(list)), a.wrapGap(8));
-            for (int i = 0; i < list.size(); i++) {
-                again.addView(vocabRow(list.get(i), true), a.wrapGap(6));
-            }
-            a.wordVocabInner.addView(again, a.wrapGap(14));
-        } else {
-            a.wordVocabInner.addView(a.grayTip("反复错的词还没有。累计忘过两次以上才会收进这里。"), a.wrap());
-        }
+        a.wordVocabInner.addView(a.grayTip(g.all.isEmpty() ? "暂无错词" : "共 " + g.all.size() + " 个 · 分类可重叠，合计已去重。连续三个学习日答对后列为已巩固。跨日记录仅保存在本机。"), a.wrap());
+        group("全部错词", g.all, false);
+        group("今天不认识", g.missed, false);
+        group("今天仅模糊", g.fuzzy, false);
+        group("今日未分类", g.legacy, false);
+        group("累计遗忘至少两次", g.repeated, true);
+        group("跨日薄弱", g.across, false);
+        group("已巩固", g.stable, false);
         a.padInner(a.wordVocabInner);
     }
 
-    /** 一键刷词按钮：src = relearn（反复错的词）/ miss（今天不认识的）。 */
-    private TextView brushBtn(String text, final String src, final int[] ids) {
-        TextView b = a.wordBtn(text, true);
-        b.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                a.vibrate();
-                a.openWordStudyBrush(src, ids);
+    private void group(String title, java.util.Set<Integer> ids, boolean removable) {
+        if (ids.isEmpty()) return;
+        TextView toggle = a.wordBtn(title + " · " + ids.size(), false);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setVisibility(View.GONE);
+        a.wordVocabInner.addView(toggle, a.wrapGap(6));
+        a.wordVocabInner.addView(box, a.wrap());
+        toggle.setOnClickListener(v -> {
+            box.setVisibility(box.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            if (box.getChildCount() > 0) return;
+            ArrayList<Integer> words = new ArrayList<>(ids);
+            for (int n : new int[]{0, 10, 20}) {
+                if (n > words.size()) continue;
+                TextView b = a.wordBtn(n == 0 ? "练习全部" : "随机 " + n + " 个", n == 0);
+                b.setOnClickListener(x -> train(n == 0 ? words : WeakHistory.sample(words, n)));
+                box.addView(b, a.wrapGap(5));
             }
+            android.widget.EditText count = new android.widget.EditText(a);
+            count.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            count.setHint("数量 1–" + words.size());
+            count.setTextSize(a.m.subtitleSize);
+            count.setTextColor(MainActivity.C_TEXT);
+            count.setHintTextColor(MainActivity.C_SUB);
+            box.addView(count, a.wrap());
+            TextView custom = a.wordBtn("按数量随机练习", false);
+            custom.setOnClickListener(x -> {
+                int n;
+                try { n = Integer.parseInt(count.getText().toString()); }
+                catch (NumberFormatException invalid) { n = 0; }
+                if (n < 1 || n > words.size()) { a.toast("请输入 1 到 " + words.size()); return; }
+                train(WeakHistory.sample(words, n));
+            });
+            box.addView(custom, a.wrapGap(5));
+            more(box, words, removable, 0);
         });
-        return b;
+    }
+    private void more(LinearLayout box, ArrayList<Integer> words, boolean removable, int start) {
+        int end = Math.min(start + 15, words.size());
+        for (int i = start; i < end; i++) box.addView(vocabRow(words.get(i), removable), a.wrapGap(6));
+        if (end >= words.size()) return;
+        TextView next = a.wordBtn("加载更多", false);
+        next.setOnClickListener(v -> { box.removeView(next); more(box, words, removable, end); });
+        box.addView(next, a.wrapGap(6));
+    }
+    private void train(ArrayList<Integer> ids) {
+        a.openWordStudyBrush("vocab:selection", MainActivity.toInts(ids));
     }
 
     /** 今天没记住的词。进度已被手动移除（整词归零）的词要滤掉：
@@ -209,6 +225,7 @@ final class WordVocabScreen {
                 "「" + head + "」会从错词本消失，这个词的学习进度也会清零（当作没学过）。",
                 "确认移出", 0xFFFF8A80, new Runnable() {
                     public void run() {
+                        a.prefs.edit().remove(WeakHistory.key(a.curBook.id, idx)).apply();
                         a.removeFromVocab(idx);
                         render();
                     }

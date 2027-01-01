@@ -70,7 +70,7 @@ final class WordStudyScreen {
     void startBrush(String src, int[] ids) {
         if (!a.ensureWordIndex()) { a.toast("词书还没准备好"); return; }
         // 刷词轮本地接着刷（同一来源才接）；刷词不进云端，会话由 buildSessionJson 跳过
-        if (restoreLocalRound(src)) {
+        if (!src.startsWith("vocab:") && restoreLocalRound(src)) {
             a.showScreen(MainActivity.S_WORD_STUDY);
             nextCard();
             return;
@@ -108,6 +108,7 @@ final class WordStudyScreen {
     // ---- 本地轮状态：退出再进接着这一轮，不重新抽词 ----
 
     void saveLocalRound() {
+        if (a.wBrush != null && a.wBrush.startsWith("vocab:")) return;
         // 刷词轮本地也存一份（只作备份），但云端不推；重进时不接这份状态，从第一个开始
         // 一个词都没背就退出（刚点进来 / 误点追加）：不算开启这一轮，别留轮状态，
         // 否则主页会以为有进行中的轮、按钮一直蓝（v5.1.6）
@@ -654,7 +655,8 @@ final class WordStudyScreen {
 
     private void saveSummary() {
         summary = null;
-        android.content.SharedPreferences.Editor edit = a.prefs.edit().remove("word_round_state");
+        android.content.SharedPreferences.Editor edit = a.prefs.edit();
+        if (a.wBrush == null || !a.wBrush.startsWith("vocab:")) edit.remove("word_round_state");
         try {
             if (a.curBook == null || scores.rows.isEmpty()) return;
             String key = SUMMARY_KEY + a.curBook.id;
@@ -1323,6 +1325,7 @@ final class WordStudyScreen {
         int reps = a.progByte(i, 5);
         int today = a.todayDay();
         boolean wasNew = (interval == 0 && reps == 0);
+        WeakHistory.save(a.prefs, a.curBook.id, i, today, q);
         scores.record(i, q, quiz, a.wCounted.contains(i) ? RoundScores.UNKNOWN
                 : wasNew ? RoundScores.NEW : RoundScores.REVIEW);
 
